@@ -1,4 +1,5 @@
 #include <editor/documents/scene/scene_panel.h>
+#include <editor/ui/toolbar_row.h>
 #include <editor/application/editor_context.h>
 #include <editor/ui/ui_style.h>
 #include <editor/ui/ui_widgets.h>
@@ -29,6 +30,32 @@ static const char* _entity_icon(const Scene& world, Entity p_entity, bool p_open
     if (world.has<TemplateInstanceComponent>(p_entity) && !world.has<TemplatePartComponent>(p_entity)) return ICON_FA_BOX;
     if (world.has<MeshInstanceComponent>(p_entity)) return ICON_FA_CUBES;
     return ICON_FA_CIRCLE_DOT;
+}
+
+static void _disclosure(ImDrawList* p_dl, ImVec2 p_center, bool p_open, bool p_hovered)
+{
+    const UiStyle& ui = ui_style();
+    const float size = ImFloor(ImGui::GetFontSize() * 0.45f);
+    ui_chevron(p_dl, ImVec2(ImFloor(p_center.x) + 0.5f, ImFloor(p_center.y) + 0.5f), size, p_open ? ImGuiDir_Down : ImGuiDir_Right, p_hovered ? ui.color.text_hi : ui.color.text_dim, ui.stroke.thin);
+}
+
+static void _row_back(ImVec2 p_min, ImVec2 p_max, bool p_selected, bool p_hovered)
+{
+    if (!p_selected && !p_hovered) return;
+    const UiStyle& ui = ui_style();
+    const float inset = ui.space.xs;
+    const float pad = ui.outliner.row_pad_y;
+    ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(p_min.x + inset, p_min.y - pad + 1.0f), ImVec2(p_max.x - inset, p_max.y + pad - 1.0f), p_selected ? ui.color.selection : ui.color.list_hover, ui.radius.md);
+}
+
+static void _indent_guides(float p_x0, float p_indent, float p_y0, float p_y1, int p_depth)
+{
+    const ImU32 col = ui_with_alpha(ui_style().color.text, 0.07f);
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    for (int k = 0; k < p_depth; k++) {
+        const float x = ImFloor(p_x0 + (float)k * p_indent + p_indent * 0.5f);
+        dl->AddLine(ImVec2(x + 0.5f, p_y0), ImVec2(x + 0.5f, p_y1), col);
+    }
 }
 
 static const char* _entity_name(const Scene& world, Entity p_entity)
@@ -206,23 +233,17 @@ void ScenePanel::draw_contents(EditorContext& ctx)
 
     _refresh(world);
 
-    _draw_toolbar(ctx);
     const float footer_h = ImGui::GetTextLineHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y;
     _draw_table(ctx, footer_h);
     _draw_footer(ctx);
 }
 
-void ScenePanel::_draw_toolbar(EditorContext& ctx)
+void ScenePanel::draw_header(EditorContext& ctx, ToolbarRow& r_row)
 {
-    const UiStyle& ui = ui_style();
-    const ImVec2 origin = ImGui::GetCursorScreenPos();
-    const float bw = ImGui::GetFrameHeight();
-    ImGui::SetCursorScreenPos(ImVec2(origin.x, origin.y + ImFloor((ui.row - bw) * 0.5f)));
-    ImGui::SetNextItemWidth(ImMax(1.0f, ImGui::GetContentRegionAvail().x - bw - 1.0f));
-    if (ImGui::InputTextWithHint("##outliner_search", ICON_FA_MAGNIFYING_GLASS "  Search", filter, sizeof(filter))) dirty = true;
-    ImGui::SameLine(0.0f, 1.0f);
-    if (ImGui::Button(ICON_FA_PLUS "##outliner_add", ImVec2(bw, bw))) ImGui::OpenPopup("##outliner_add");
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Add entity or folder");
+    if (!ctx.template_doc && ctx.scene_document && !ctx.scene_document->has_world()) return;
+    if (!ctx.scene) return;
+    if (r_row.search("##outliner_search", filter, sizeof(filter), r_row.remaining() - r_row.icon_width() - ui_style().header.item_gap)) dirty = true;
+    if (r_row.icon("##outliner_add", ICON_FA_PLUS, "Add entity or folder")) ImGui::OpenPopup("##outliner_add");
     ui_context_menu_push_style();
     if (ImGui::BeginPopup("##outliner_add")) {
         if (ImGui::MenuItem(ICON_FA_FOLDER "  Folder")) _add(ctx, SpawnType::FOLDER);
@@ -231,18 +252,6 @@ void ScenePanel::_draw_toolbar(EditorContext& ctx)
         ImGui::EndPopup();
     }
     ui_context_menu_pop_style();
-
-    const ImVec2 h0(origin.x, origin.y + ui.row);
-    const float full_w = ImGui::GetWindowWidth();
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(h0, ImVec2(h0.x + full_w, h0.y + ui.row), ui.color.header);
-    const float row_h = ImGui::GetFontSize() + ui.outliner.row_pad_y * 2.0f;
-    const float ty = ImFloor(h0.y + (ui.row - ImGui::GetFontSize()) * 0.5f);
-    const float eye_w = row_h + ui.outliner.cell_pad_x * 2.0f;
-    const float eye_x = h0.x + full_w - eye_w;
-    ui_text_centered(dl, ImVec2(eye_x, h0.y), ImVec2(eye_x + eye_w, h0.y + ui.row), ui.color.text, ICON_FA_EYE);
-    dl->AddText(ImVec2(h0.x + ui.outliner.cell_pad_x + ui.space.sm, ty), ui.color.text, "Entity");
-    ImGui::SetCursorScreenPos(ImVec2(origin.x, h0.y + ui.row));
 }
 
 void ScenePanel::_draw_table(EditorContext& ctx, float p_footer_h)
@@ -253,7 +262,11 @@ void ScenePanel::_draw_table(EditorContext& ctx, float p_footer_h)
     const ImGuiTableFlags flags = ImGuiTableFlags_ScrollY | ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_NoSavedSettings;
     ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(style.cell_pad_x, style.row_pad_y));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, style.row_pad_y * 2.0f));
+    ImGui::PushStyleColor(ImGuiCol_Header, 0);
+    ImGui::PushStyleColor(ImGuiCol_HeaderHovered, 0);
+    ImGui::PushStyleColor(ImGuiCol_HeaderActive, 0);
     if (!ImGui::BeginTable("##outliner", 2, flags, ImVec2(0.0f, -p_footer_h))) {
+        ImGui::PopStyleColor(3);
         ImGui::PopStyleVar(2);
         return;
     }
@@ -306,6 +319,7 @@ void ScenePanel::_draw_table(EditorContext& ctx, float p_footer_h)
     ui_menu_pop_style();
 
     ImGui::EndTable();
+    ImGui::PopStyleColor(3);
     ImGui::PopStyleVar(2);
 }
 
@@ -344,6 +358,7 @@ void ScenePanel::_draw_world_rows(EditorContext& ctx, float p_row_h)
         else selection.select_scene();
         if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) root_open = !root_open;
     }
+    _row_back(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), !ctx.template_doc && selection.scene, ImGui::IsItemHovered());
     if (ImGui::BeginDragDropTarget()) {
         if (ImGui::AcceptDragDropPayload(PAYLOAD)) _drop(ctx, ENTITY_NULL);
         _asset_drop(ctx, ENTITY_NULL);
@@ -351,7 +366,7 @@ void ScenePanel::_draw_world_rows(EditorContext& ctx, float p_row_h)
     }
     ImGui::SetCursorScreenPos(cell);
     if (ImGui::InvisibleButton("##root_arrow", ImVec2(font, content_h))) root_open = !root_open;
-    ui_tree_box(dl, ImVec2(cell.x + ImFloor(font * 0.5f), cell.y + ImFloor(content_h * 0.5f)), open_root, ImGui::IsItemHovered());
+    _disclosure(dl, ImVec2(cell.x + ImFloor(font * 0.5f), cell.y + ImFloor(content_h * 0.5f)), open_root, ImGui::IsItemHovered());
     folder_icon(cell.x + font + gap, cell.y);
     const std::string root_name = ctx.template_doc ? ctx.template_doc->name() : std::string("Scene");
     dl->AddText(ImVec2(cell.x + font + gap + icon_w + ui.outliner.icon_gap, text_y), text_col, root_name.c_str());
@@ -381,6 +396,7 @@ void ScenePanel::_draw_row(EditorContext& ctx, int p_index, float p_row_h)
     const char* icon = _entity_icon(world, row.entity, open);
 
     ImGui::TableNextRow(ImGuiTableRowFlags_None, p_row_h);
+    if ((p_index & 1) == 0) ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, ui_style().color.row_alternate);
     ImGui::PushID((int)row.entity.index);
 
     ImGui::TableSetColumnIndex(0);
@@ -392,6 +408,7 @@ void ScenePanel::_draw_row(EditorContext& ctx, int p_index, float p_row_h)
         _click(ctx, p_index, io.KeyCtrl, io.KeyShift);
         if (row.has_children && !io.KeyCtrl && !io.KeyShift && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) _set_expanded(world, row.entity, !open);
     }
+    _row_back(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), selected, ImGui::IsItemHovered());
     const bool context = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByPopup) && (ImGui::IsMouseClicked(ImGuiMouseButton_Right) || ImGui::IsMouseReleased(ImGuiMouseButton_Right));
     if (context && !selected) _select_only(ctx, p_index);
     if (rename_entity != row.entity && ImGui::BeginDragDropSource()) {
@@ -419,24 +436,23 @@ void ScenePanel::_draw_row(EditorContext& ctx, int p_index, float p_row_h)
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const bool template_root = world.has<TemplateInstanceComponent>(row.entity) && !world.has<TemplatePartComponent>(row.entity);
     const bool template_part = world.has<TemplatePartComponent>(row.entity);
-    ImU32 text_col = ImGui::GetColorU32(hidden ? ImGuiCol_TextDisabled : ImGuiCol_Text);
+    ImU32 text_col = hidden ? ui.color.text_dim : selected ? ui.color.text_hi : ui.color.text;
     if (template_root || template_part) text_col = ui_with_alpha(ui.color.asset_template, hidden ? ui.alpha.disabled : template_root ? 1.0f : 0.8f);
     float x = cell.x + (float)row.depth * font;
-    ui_tree_lines(dl, cell.x, font, cell.y - ui.outliner.row_pad_y, cell.y - ui.outliner.row_pad_y + p_row_h, row.depth, row.lines, row.last, row.has_children ? x + ImFloor(font * 0.5f) - ui_tree_box_half() : x + font + ui.outliner.box_gap);
+    _indent_guides(cell.x, font, cell.y - ui.outliner.row_pad_y, cell.y - ui.outliner.row_pad_y + p_row_h, row.depth);
     if (row.has_children) {
         ImGui::SetCursorScreenPos(ImVec2(x, cell.y));
         if (ImGui::InvisibleButton("##arrow", ImVec2(font, content_h))) _set_expanded(world, row.entity, !open);
-        ui_tree_box(dl, ImVec2(x + font * 0.5f, cell.y + content_h * 0.5f), open, ImGui::IsItemHovered());
+        _disclosure(dl, ImVec2(x + font * 0.5f, cell.y + content_h * 0.5f), open, ImGui::IsItemHovered());
     }
     x += font + ui.outliner.box_gap;
 
     const float icon_w = font * ui.outliner.icon_width_scale;
-    if (folder) {
-        const float icon_px = ImFloor(font * 1.2f);
-        ui_icon_folder(dl, ImVec2(x + ImFloor((icon_w - icon_px) * 0.5f), cell.y + ImFloor((content_h - icon_px) * 0.5f)), icon_px);
-    } else {
+    {
+        ImU32 icon_col = folder ? ui.color.folder : (template_root || template_part) ? ui.color.asset_template : selected ? ui.color.accent : ui.color.text_dim;
+        if (hidden) icon_col = ui_with_alpha(icon_col, ui.alpha.disabled);
         const ImVec2 icon_size = ImGui::CalcTextSize(icon);
-        dl->AddText(ImVec2(ImFloor(x + (icon_w - icon_size.x) * 0.5f), text_y), ImGui::GetColorU32(hidden ? ImGuiCol_TextDisabled : ImGuiCol_Text), icon);
+        dl->AddText(ImVec2(ImFloor(x + (icon_w - icon_size.x) * 0.5f), text_y), icon_col, icon);
     }
     x += icon_w + ui.outliner.icon_gap;
 
@@ -464,7 +480,7 @@ void ScenePanel::_draw_row(EditorContext& ctx, int p_index, float p_row_h)
     if (hidden || selected || row_hovered || eye_hovered) {
         const char* eye = hidden ? ICON_FA_EYE_SLASH : ICON_FA_EYE;
         const ImVec2 ts = ImGui::CalcTextSize(eye);
-        ImGui::GetWindowDrawList()->AddText(ImVec2(ImFloor(eye_pos.x + (eye_w - ts.x) * 0.5f), text_y), ImGui::GetColorU32(eye_hovered ? ImGuiCol_Text : ImGuiCol_TextDisabled), eye);
+        ImGui::GetWindowDrawList()->AddText(ImVec2(ImFloor(eye_pos.x + (eye_w - ts.x) * 0.5f), text_y), eye_hovered ? ui.color.text_hi : ui.color.text_dim, eye);
     }
 
     ImGui::PopID();

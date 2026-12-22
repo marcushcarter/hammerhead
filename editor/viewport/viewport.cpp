@@ -11,7 +11,6 @@
 #include <core/rendering/render_graph.h>
 #include <core/rendering/render_path/editor_render_path.h>
 #include <core/rendering/features/editor/debug_view.h>
-#include <core/rendering/features/editor/debug_view_menu.h>
 #include <core/scene/scene.h>
 #include <core/scene/components.h>
 #include <core/scene/template.h>
@@ -190,127 +189,6 @@ void Viewport::_draw_cull_frustum(EditorContext& ctx)
     draw.point(eye, 4.0f, style);
 }
 
-struct ViewBar
-{
-    float x = 0.0f;
-    float y = 0.0f;
-    float h = 0.0f;
-
-    bool combo(const char* p_id, const char* p_preview, float p_width)
-    {
-        const UiStyle& ui = ui_style();
-        const ImVec2 a(x, y);
-        const ImVec2 b(x + p_width, y + h);
-        x = b.x + 1.0f;
-        ImGui::SetCursorScreenPos(a);
-        const ImGuiID popup = ImGui::GetID(p_id);
-        const bool open_now = ImGui::IsPopupOpen(popup, ImGuiPopupFlags_None);
-        if (ImGui::InvisibleButton(p_id, ImVec2(p_width, h), ImGuiButtonFlags_PressedOnClick) && !open_now) ImGui::OpenPopupEx(popup);
-        const bool hovered = ImGui::IsItemHovered();
-        ImDrawList* dl = ImGui::GetWindowDrawList();
-        dl->AddRectFilled(a, b, (hovered || open_now) ? ui.color.field_hover : ui.color.field, ui.radius.sm);
-        const float pad = ui.space.sm;
-        const float arrow = ImFloor(ImGui::GetFontSize() * 0.32f);
-        const ImVec2 ts = ImGui::CalcTextSize(p_preview);
-        const ImVec2 tmin(a.x + pad, ImFloor(a.y + (h - ts.y) * 0.5f));
-        const ImVec2 tmax(b.x - pad - arrow * 3.0f, b.y);
-        ImGui::PushStyleColor(ImGuiCol_Text, ui.color.text);
-        ImGui::RenderTextEllipsis(dl, tmin, tmax, tmax.x, p_preview, nullptr, &ts);
-        ImGui::PopStyleColor();
-        ui_chevron(dl, ImVec2(ImFloor(b.x - pad - arrow) + 0.5f, ImFloor(a.y + h * 0.5f) + 0.5f), arrow * 2.0f, ImGuiDir_Down, ui.color.text, ui.stroke.thin);
-        ImGui::SetNextWindowPos(ImVec2(a.x, b.y), ImGuiCond_Always);
-        ImGui::SetNextWindowSizeConstraints(ImVec2(p_width, 0.0f), ImVec2(FLT_MAX, FLT_MAX));
-        ui_dropdown_push_style();
-        const bool open = ImGui::BeginPopupEx(popup, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoSavedSettings);
-        if (!open) ui_dropdown_pop_style();
-        return open;
-    }
-
-    void end_combo()
-    {
-        ImGui::EndPopup();
-        ui_dropdown_pop_style();
-    }
-
-    bool toggle(const char* p_id, const char* p_label, const char* p_tip, bool p_on)
-    {
-        const UiStyle& ui = ui_style();
-        const float w = ImMax(h, ImGui::CalcTextSize(p_label).x + ui.space.sm * 2.0f);
-        const ImVec2 a(x, y);
-        const ImVec2 b(x + w, y + h);
-        x = b.x + 1.0f;
-        ImGui::SetCursorScreenPos(a);
-        const bool pressed = ImGui::InvisibleButton(p_id, ImVec2(w, h));
-        const bool hovered = ImGui::IsItemHovered();
-        if (p_tip && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("%s", p_tip);
-        ImDrawList* dl = ImGui::GetWindowDrawList();
-        if (p_on) dl->AddRectFilled(a, b, ui.color.accent, ui.radius.sm);
-        else if (hovered) {
-            dl->AddRectFilled(a, b, ui.color.tool_hover, ui.radius.sm);
-            dl->AddRect(a, b, ui.color.accent, ui.radius.sm);
-        }
-        ui_text_centered(dl, a, b, p_on ? ui.color.active_icon : ui.color.text, p_label);
-        return pressed;
-    }
-};
-
-void Viewport::draw_bar(ImVec2 p_min, ImVec2 p_max, bool p_overlay)
-{
-    ViewportView& view = viewport_view();
-    ImGui::SetCursorScreenPos(p_min);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-    ImGui::BeginChild("##viewport_bar", ImVec2(p_max.x - p_min.x, p_max.y - p_min.y), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground);
-    ImGui::PopStyleVar();
-
-    ViewBar bar;
-    bar.h = p_max.y - p_min.y;
-    bar.x = p_min.x;
-    bar.y = p_min.y;
-    const float combo_w = ImFloor(ImGui::GetFontSize() * 7.0f);
-
-    const int selected_view = std::clamp(view.debug_view, 0, DEBUG_VIEW_COUNT - 1);
-    if (bar.combo("##render_view", DEBUG_VIEWS[selected_view].name, combo_w * 1.4f)) {
-        view.debug_view = selected_view;
-        debug_view_menu_items(view.debug_view);
-        bar.end_combo();
-    }
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Render buffer");
-
-    char overlay_label[64];
-    std::snprintf(overlay_label, sizeof(overlay_label), "Overlay: %s", view_overlay_name(view.overlay));
-    if (p_overlay && bar.combo("##overlay", overlay_label, combo_w * 1.8f)) {
-        for (int i = 0; i < (int)ViewOverlay::COUNT; i++) {
-            if (ImGui::MenuItem(VIEW_OVERLAY_NAMES[i], nullptr, (int)view.overlay == i)) view.overlay = (ViewOverlay)i;
-        }
-        bar.end_combo();
-    }
-    if (p_overlay && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Debug drawn for everything nearby in view.");
-
-    if (p_overlay) {
-        static constexpr const char* SIM_TOOL_NAMES[] = { "Select", "Shape Spawn", "Physics Debugging" };
-        static_assert(std::size(SIM_TOOL_NAMES) == (size_t)SimTool::COUNT);
-        if (bar.combo("##sim_tool", SIM_TOOL_NAMES[(int)view.sim_tool], combo_w * 1.4f)) {
-            for (int i = 0; i < (int)SimTool::COUNT; i++) {
-                if (ImGui::MenuItem(SIM_TOOL_NAMES[i], nullptr, (int)view.sim_tool == i)) view.sim_tool = (SimTool)i;
-            }
-            bar.end_combo();
-        }
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("What left click does while simulating (game running, not in the player)");
-        if (view.sim_tool == SimTool::SPAWN && bar.combo("##spawn_shape", spawn_shape_name(view.spawn_shape), combo_w)) {
-            for (int i = 0; i < (int)SpawnShape::COUNT; i++) {
-                if (ImGui::MenuItem(spawn_shape_name((SpawnShape)i), nullptr, (int)view.spawn_shape == i)) view.spawn_shape = (SpawnShape)i;
-            }
-            bar.end_combo();
-        }
-    }
-
-    if (bar.toggle("##freeze_culling", ICON_FA_SNOWFLAKE "  Freeze Culling", view.culling_paused ? "Culling is frozen where you paused it" : "Freeze culling", view.culling_paused)) view.culling_paused = !view.culling_paused;
-    if (bar.toggle("##wireframe", ICON_FA_CUBE "  Wireframe", "Draw geometry as wireframe", view.wireframe)) view.wireframe = !view.wireframe;
-    if (bar.toggle("##stats", "IM", "Frame stats", view.stats)) view.stats = !view.stats;
-    ImGui::Dummy(ImVec2(0.0f, 0.0f));
-    ImGui::EndChild();
-}
-
 void Viewport::draw_stats(EditorContext& ctx, ImVec2 p_pos)
 {
     const UiStyle& ui = ui_style();
@@ -430,10 +308,11 @@ void Viewport::_draw_image(EditorContext& ctx, ImVec2 p_pos, ImVec2 p_size)
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const ImVec2 p_end(p_pos.x + p_size.x, p_pos.y + p_size.y);
     ImGui::SetCursorScreenPos(p_pos);
+    ImGui::SetNextItemAllowOverlap();
     ImGui::InvisibleButton("##scene_image", p_size, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight | ImGuiButtonFlags_MouseButtonMiddle);
     const bool item_hovered = ImGui::IsItemHovered();
-    if (set) dl->AddImage((ImTextureID)set, p_pos, p_end, ImVec2(0.0f, 1.0f), ImVec2(1.0f, 0.0f));
-    else dl->AddRectFilled(p_pos, p_end, ui.color.viewport_back);
+    if (set) dl->AddImageRounded((ImTextureID)set, p_pos, p_end, ImVec2(0.0f, 1.0f), ImVec2(1.0f, 0.0f), IM_COL32_WHITE, ui.dock.rounding, ImDrawFlags_RoundCornersBottom);
+    else dl->AddRectFilled(p_pos, p_end, ui.color.viewport_back, ui.dock.rounding, ImDrawFlags_RoundCornersBottom);
     const bool axis_hot = !playing && _draw_axis_gizmo(ctx, p_pos, p_size, item_hovered && !popup_open_last_frame && !camera_drag.active() && !ImGui::IsMouseDown(ImGuiMouseButton_Right) && !ImGui::IsMouseDown(ImGuiMouseButton_Middle));
     const bool image_hovered = item_hovered && !axis_hot;
     const bool image_clicked = image_hovered && ImGui::IsItemClicked(ImGuiMouseButton_Left);
@@ -800,19 +679,12 @@ bool Viewport::_draw_axis_gizmo(EditorContext& ctx, ImVec2 p_pos, ImVec2 p_size,
 void Viewport::draw(EditorContext& ctx, ImVec2 p_min, ImVec2 p_max)
 {
     const UiStyle& ui = ui_style();
-    const float bar_h = ui.row;
-    if (p_max.y - p_min.y < bar_h + 2.0f || p_max.x - p_min.x < 2.0f) return;
-
-    const ImVec2 bar_min = p_min;
-    const ImVec2 bar_max(p_max.x, bar_min.y + bar_h);
-    ImGui::GetWindowDrawList()->AddRectFilled(bar_min, bar_max, ui.color.view_bar);
-    draw_bar(bar_min, bar_max);
-
-    const bool live = play && play->active();
+    if (p_max.y - p_min.y < 2.0f || p_max.x - p_min.x < 2.0f) return;
+    _draw_image(ctx, p_min, ImVec2(p_max.x - p_min.x, p_max.y - p_min.y));
+    if (!play || !play->active()) return;
     const float border = ui.viewport.play_border;
-    const ImVec2 img_min(p_min.x, bar_max.y);
-    _draw_image(ctx, img_min, ImVec2(ImMax(1.0f, p_max.x - img_min.x), ImMax(1.0f, p_max.y - img_min.y)));
-    if (live) ImGui::GetWindowDrawList()->AddRect(ImVec2(p_min.x + border * 0.5f, bar_max.y + border * 0.5f), ImVec2(p_max.x - border * 0.5f, p_max.y - border * 0.5f), ui.color.play_border, 0.0f, 0, border);
+    const float half = border * 0.5f;
+    ImGui::GetWindowDrawList()->AddRect(ImVec2(p_min.x + half, p_min.y + half), ImVec2(p_max.x - half, p_max.y - half), ui.color.play_border, ui.dock.rounding, ImDrawFlags_RoundCornersBottom, border);
 }
 
 }

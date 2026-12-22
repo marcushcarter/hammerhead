@@ -111,21 +111,13 @@ struct EditorApplication : Application
     bool renders_scene() const override;
     const Scene& render_scene() const override;
 
-    struct TitlebarLayout {
-        ImVec2 origin;
-        float width = 0;
-        float height = 0;
-        float btn_w = 0;
-        float logo = 0;
-    };
+    std::string _window_title;
 
-    void _titlebar_block(const TitlebarLayout& p_layout, ImVec2 p_min, ImVec2 p_max);
-    void _titlebar_menus();
-    void _titlebar_caption_buttons(const TitlebarLayout& p_layout);
-    void _titlebar_logo(const TitlebarLayout& p_layout);
-    void _titlebar_title(const TitlebarLayout& p_layout, float p_menus_end, float p_right);
-    float _titlebar_search(const TitlebarLayout& p_layout, float p_right);
-    void _draw_titlebar();
+    void _update_window_title();
+    void _draw_top_bar();
+    void _top_bar_logo(ImVec2 p_origin, float p_height);
+    void _top_bar_menus();
+    void _top_bar_caption_buttons(ImVec2 p_origin, float p_width, float p_height);
 
     bool wants_docking() const override { return false; }
     bool wants_custom_titlebar() const override { return false; }

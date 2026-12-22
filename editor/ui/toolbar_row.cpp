@@ -24,9 +24,87 @@ void ToolbarRow::begin()
     dl->AddLine(ImVec2(min.x, max.y - 1.0f), ImVec2(max.x, max.y - 1.0f), ui.color.line);
 }
 
+void ToolbarRow::begin(ImVec2 p_min, ImVec2 p_max)
+{
+    min = p_min;
+    max = p_max;
+    x = min.x + ui_style().dock.header_pad;
+    ImGui::PushClipRect(min, max, true);
+}
+
 void ToolbarRow::end()
 {
     ImGui::PopClipRect();
+}
+
+float ToolbarRow::icon_width() const
+{
+    return ImGui::GetFrameHeight();
+}
+
+float ToolbarRow::remaining() const
+{
+    return ImMax(0.0f, max.x - ui_style().dock.header_pad - x);
+}
+
+void ToolbarRow::backdrop(float p_width)
+{
+    const UiStyle& ui = ui_style();
+    const float h = ImGui::GetFrameHeight();
+    const float y = _row_y();
+    ImGui::GetWindowDrawList()->AddRectFilled(ImVec2(x - 1.0f, y - 1.0f), ImVec2(x + p_width + 1.0f, y + h + 1.0f), ui.color.group, ui.radius.md);
+}
+
+void ToolbarRow::align_right(float p_width)
+{
+    x = ImMax(x, max.x - ui_style().dock.header_pad - p_width);
+}
+
+void ToolbarRow::align_center(float p_width)
+{
+    x = ImMax(x, ImFloor((min.x + max.x - p_width) * 0.5f));
+}
+
+bool ToolbarRow::icon(const char* p_id, const char* p_icon, const char* p_tooltip, bool p_active, bool p_enabled)
+{
+    const UiStyle& ui = ui_style();
+    const float h = ImGui::GetFrameHeight();
+    const ImVec2 p(x, _row_y());
+    const ImVec2 bmax(p.x + h, p.y + h);
+    x += h + ui.header.item_gap;
+
+    ImGui::SetCursorScreenPos(p);
+    const bool pressed = ImGui::InvisibleButton(p_id, ImVec2(h, h));
+    const bool hovered = p_enabled && ImGui::IsItemHovered();
+    const bool held = p_enabled && ImGui::IsItemActive();
+    if (p_tooltip && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal | ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", p_tooltip);
+
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    if (p_active || held) dl->AddRectFilled(p, bmax, ui.color.selection, ui.radius.md);
+    else if (hovered) dl->AddRectFilled(p, bmax, ui.color.header_hover, ui.radius.md);
+    ImU32 col = (p_active || held) ? ui.color.text_hi : ui.color.text;
+    if (!p_enabled) col = ui_with_alpha(ui.color.text, ui.alpha.disabled);
+    ui_text_centered(dl, p, bmax, col, p_icon);
+    return pressed && p_enabled;
+}
+
+bool ToolbarRow::search(const char* p_id, char* r_buf, size_t p_size, float p_width)
+{
+    const UiStyle& ui = ui_style();
+    const float w = p_width > 0.0f ? p_width : remaining();
+    if (w < ImGui::GetFrameHeight()) return false;
+    const ImVec2 p(x, _row_y());
+    x += w + ui.header.item_gap;
+    ImGui::SetCursorScreenPos(p);
+    ImGui::SetNextItemWidth(w);
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, ui.color.search);
+    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ui.color.field_hover);
+    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ui.color.search);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, ui.radius.md);
+    const bool changed = ImGui::InputTextWithHint(p_id, ICON_FA_MAGNIFYING_GLASS "  Search", r_buf, p_size);
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor(3);
+    return changed;
 }
 
 ImVec2 ToolbarRow::inner_max() const
@@ -131,8 +209,7 @@ bool ToolbarRow::dropdown(const char* p_id, const char* p_preview, float p_width
     if (pressed && !open_now) ImGui::OpenPopupEx(popup_id);
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(p, bmax, open_now ? ui.color.accent : (hovered ? ui.color.menu_field_hover : ui.color.menu_field));
-    dl->AddRect(p, bmax, ui.color.outline);
+    dl->AddRectFilled(p, bmax, open_now ? ui.color.selection : (hovered ? ui.color.menu_field_hover : ui.color.menu_field), ui.radius.md);
     const ImU32 text = open_now ? ui.color.text_hi : ui.color.text;
     const ImVec2 ts = ImGui::CalcTextSize(p_preview, preview_end);
     const ImVec2 tmin(p.x + pad, ImFloor(p.y + (h - ts.y) * 0.5f));

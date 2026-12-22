@@ -68,15 +68,94 @@ bool ResourceViewerPanel::_close_current(EditorContext& ctx)
 
 bool ResourceViewerPanel::close(EditorContext& ctx)
 {
+    const Guid closing = guid;
     if (!_close_current(ctx)) return false;
+    const int tab = _find_tab(closing);
+    if (tab >= 0) tabs.erase(tabs.begin() + tab);
     inspecting = false;
+    return true;
+}
+
+int ResourceViewerPanel::_find_tab(Guid p_guid) const
+{
+    for (size_t i = 0; i < tabs.size(); i++) if (tabs[i].guid == p_guid) return (int)i;
+    return -1;
+}
+
+void ResourceViewerPanel::_park(EditorContext& ctx)
+{
+    if (kind == ViewerKind::NONE) return;
+    const int tab = _find_tab(guid);
+    if (document) {
+        if (tab >= 0 && document->dirty()) {
+            tabs[tab].document = std::move(document);
+        } else {
+            document->destroy(ctx);
+            document.reset();
+        }
+    }
+    scrubbing = false;
+    _release_views(ctx);
+    kind = ViewerKind::NONE;
+    guid = {};
+    path.clear();
+    _title.clear();
+}
+
+bool ResourceViewerPanel::activate(EditorContext& ctx, size_t p_index)
+{
+    if (p_index >= tabs.size()) return false;
+    const Tab& t = tabs[p_index];
+    const Guid g = t.guid;
+    const std::filesystem::path p = t.path;
+    return t.kind == ViewerKind::TEXTURE ? open_texture(ctx, g, p) : open_document(ctx, t.kind, g, p);
+}
+
+bool ResourceViewerPanel::close_tab(EditorContext& ctx, size_t p_index)
+{
+    if (p_index >= tabs.size()) return false;
+    if (tabs[p_index].guid == guid && kind != ViewerKind::NONE) return close(ctx);
+    if (AssetDocument* d = tabs[p_index].document.get()) {
+        if (d->dirty() && !DocumentManager::_confirm_discard(ctx, *d)) return false;
+        d->destroy(ctx);
+    }
+    tabs.erase(tabs.begin() + p_index);
+    return true;
+}
+
+bool ResourceViewerPanel::tab_dirty(size_t p_index) const
+{
+    if (p_index >= tabs.size()) return false;
+    if (tabs[p_index].guid == guid && kind != ViewerKind::NONE) return dirty();
+    return tabs[p_index].document && tabs[p_index].document->dirty();
+}
+
+bool ResourceViewerPanel::any_dirty() const
+{
+    for (size_t i = 0; i < tabs.size(); i++) if (tab_dirty(i)) return true;
+    return dirty();
+}
+
+void ResourceViewerPanel::save_all(EditorContext& ctx)
+{
+    if (dirty()) save(ctx);
+    for (Tab& t : tabs) if (t.document && t.document->dirty()) t.document->save(ctx);
+}
+
+bool ResourceViewerPanel::confirm_discard_all(EditorContext& ctx)
+{
+    if (dirty() && !DocumentManager::_confirm_discard(ctx, *document)) return false;
+    for (Tab& t : tabs) {
+        if (t.document && t.document->dirty() && !DocumentManager::_confirm_discard(ctx, *t.document)) return false;
+    }
     return true;
 }
 
 bool ResourceViewerPanel::open_texture(EditorContext& ctx, Guid p_guid, const std::filesystem::path& p_path)
 {
     if (kind == ViewerKind::TEXTURE && guid == p_guid) return true;
-    if (!_close_current(ctx)) return false;
+    _park(ctx);
+    if (_find_tab(p_guid) < 0) tabs.push_back({ ViewerKind::TEXTURE, p_guid, p_path, nullptr });
     kind = ViewerKind::TEXTURE;
     guid = p_guid;
     path = p_path;
@@ -111,7 +190,17 @@ static std::unique_ptr<AssetDocument> _make_document()
 bool ResourceViewerPanel::open_document(EditorContext& ctx, ViewerKind p_kind, Guid p_guid, const std::filesystem::path& p_path)
 {
     if (kind == p_kind && guid == p_guid) return true;
-    if (!_close_current(ctx)) return false;
+    _park(ctx);
+    const int tab = _find_tab(p_guid);
+    if (tab >= 0 && tabs[tab].document) {
+        document = std::move(tabs[tab].document);
+        kind = p_kind;
+        guid = p_guid;
+        path = p_path;
+        _title = p_path.filename().string();
+        preview.reset();
+        return true;
+    }
     std::unique_ptr<AssetDocument> doc;
     switch (p_kind) {
         case ViewerKind::ANIMATION: doc = _make_document<AnimationDocument>(); break;
@@ -131,6 +220,7 @@ bool ResourceViewerPanel::open_document(EditorContext& ctx, ViewerKind p_kind, G
     doc->viewport.drag.can_pan = p_kind == ViewerKind::MESH;
     doc->viewport.drag.can_zoom = p_kind == ViewerKind::MESH;
     document = std::move(doc);
+    if (tab < 0) tabs.push_back({ p_kind, p_guid, p_path, nullptr });
     kind = p_kind;
     guid = p_guid;
     path = p_path;
@@ -145,6 +235,8 @@ void ResourceViewerPanel::release(EditorContext& ctx)
         document->destroy(ctx);
         document.reset();
     }
+    for (Tab& t : tabs) if (t.document) t.document->destroy(ctx);
+    tabs.clear();
     _release_views(ctx);
     preview.destroy(ctx);
     kind = ViewerKind::NONE;

@@ -5,7 +5,10 @@
 #include <editor/assets/resource_viewer_panel.h>
 #include <editor/documents/scene/scene_document.h>
 #include <editor/export/build_panel.h>
-#include <editor/layout/editor_layout.h>
+#include <editor/layout/dock_layout.h>
+#include <editor/layout/stack_panel.h>
+#include <editor/modes/editor_mode.h>
+#include <editor/workspace/viewport_panel.h>
 #include <editor/tools/gpu_profiler_panel.h>
 #include <editor/tools/graph_view_panel.h>
 #include <editor/tools/memory_panel.h>
@@ -19,11 +22,13 @@ struct EditorDocument;
 
 struct Workspace
 {
-    static constexpr int LAYOUT_VERSION = 5;
-
-    EditorLayout layout;
-    std::vector<EditorLayout::Slot> _default_slots;
+    DockLayout layout;
+    std::vector<DockLayout::Slot> _default_slots;
     SceneDocument scene;
+    ViewportPanel viewport{ *this };
+    StackPanel workbench{ "Workbench", ICON_FA_TABLE_COLUMNS };
+    std::vector<std::unique_ptr<EditorMode>> modes;
+    uint32_t mode = 0;
     ContentBrowserPanel content;
     ResourceViewerPanel resource_viewer;
     BuildPanel build;
@@ -34,15 +39,15 @@ struct Workspace
     std::unique_ptr<ToolPanel> editor_settings;
     std::unique_ptr<ToolPanel> project_settings;
     EditorDocument* active_document = nullptr;
+    bool viewing_asset = false;
     Guid _restore_viewer;
 
     void _release_tools(EditorContext& ctx);
     void _sync_documents(EditorContext& ctx);
     void _restore_viewer_asset(EditorContext& ctx);
     void _sync_document_panels(EditorContext& ctx);
-    void _draw_toolbar(EditorContext& ctx, ImVec2 p_min, ImVec2 p_max);
-    void _draw_tabs(EditorContext& ctx, ImVec2 p_min, ImVec2 p_max);
-    void _draw_center(EditorContext& ctx, ImVec2 p_min, ImVec2 p_max);
+    EditorMode& active_mode() { return *modes[mode < modes.size() ? mode : 0]; }
+    float draw_tabs(EditorContext& ctx, ImVec2 p_min, ImVec2 p_max);
 
     bool view_asset(EditorContext& ctx, AssetType p_type, Guid p_guid, const std::filesystem::path& p_path);
     bool confirm_discard_viewer(EditorContext& ctx);

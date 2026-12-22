@@ -656,6 +656,7 @@ LRESULT CALLBACK WindowDriverWin32::_wnd_proc(HWND p_hwnd, UINT p_msg, WPARAM p_
             break;
         }
 
+        case WM_NCLBUTTONDBLCLK:
         case WM_NCLBUTTONDOWN: {
             if (framed && (p_wparam == HTCLOSE || p_wparam == HTMAXBUTTON || p_wparam == HTMINBUTTON))
                 return 0;

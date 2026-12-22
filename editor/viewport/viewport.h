@@ -110,7 +110,6 @@ struct Viewport
     int axis_press = -1;
 
     bool _draw_axis_gizmo(EditorContext& ctx, ImVec2 p_pos, ImVec2 p_size, bool p_hover_ok);
-    static void draw_bar(ImVec2 p_min, ImVec2 p_max, bool p_overlay = true);
     static void draw_stats(EditorContext& ctx, ImVec2 p_pos);
     void _draw_image(EditorContext& ctx, ImVec2 p_pos, ImVec2 p_size);
     void _asset_drop(EditorContext& ctx, ImVec2 p_pos, ImVec2 p_size);

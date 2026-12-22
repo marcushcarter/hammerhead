@@ -5,8 +5,14 @@
 
 namespace hh {
 
+enum class PropertiesTab : uint8_t { SCENE, ENTITY, GAME, ASSET };
+
 struct PropertiesPanel : Panel
 {
+    PropertiesTab tab = PropertiesTab::ENTITY;
+    uint64_t _seen_selection = UINT64_MAX;
+    bool _was_inspecting = false;
+
     Entity rotation_entity = ENTITY_NULL;
     quat rotation_seen = quat(1.0f, 0.0f, 0.0f, 0.0f);
     vec3 rotation_euler = vec3(0.0f);
@@ -16,7 +22,13 @@ struct PropertiesPanel : Panel
     ImVec2 window_padding() const override { return ImVec2(0.0f, 0.0f); }
     ImGuiWindowFlags window_flags() const override { return ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse; }
 
+    void _sync_tab(EditorContext& ctx);
+    void _draw_tabs(EditorContext& ctx, ImVec2 p_min, ImVec2 p_max);
     void _draw_asset(EditorContext& ctx);
+    void _draw_game(EditorContext& ctx);
+    void _draw_world(EditorContext& ctx, bool p_scene);
+    void _draw_scene(EditorContext& ctx, Scene& world);
+    void _draw_entity(EditorContext& ctx, Scene& world, Entity selected);
     void draw_contents(EditorContext& ctx) override;
 };
 

@@ -25,6 +25,8 @@ struct TransformGizmo
         MOVE_SCREEN,
         ROTATE_X, ROTATE_Y, ROTATE_Z,
         SCALE_X, SCALE_Y, SCALE_Z,
+        MOVE_PLANE_X, MOVE_PLANE_Y, MOVE_PLANE_Z,
+        SCALE_PLANE_X, SCALE_PLANE_Y, SCALE_PLANE_Z,
     };
 
     struct Frame {
@@ -67,7 +69,7 @@ struct TransformGizmo
     float rotate_sign = 1.0f;
     float rotate_prev = 0.0f;
     float rotate_total = 0.0f;
-    uint32_t scale_axis = 0;
+    uint8_t scale_mask = 0;
 
     bool update(const Frame& p_frame, bool p_world, bool p_hover_ok, TransformComponent& r_xf, bool& r_changed);
     void reset();

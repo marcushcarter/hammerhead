@@ -248,12 +248,9 @@ void EditorApplication::_save_focused()
 
 void EditorApplication::on_update(float)
 {
-    if (settings.theme_pending) {
-        settings.theme_pending = false;
-        _apply_theme();
-    }
     run.poll();
-    _draw_titlebar();
+    _draw_top_bar();
+    _update_window_title();
 
     EditorContext& ctx = _context();
     if (project.loaded()) {
@@ -267,7 +264,6 @@ void EditorApplication::on_update(float)
         workspace.scene.bind(ctx);
         workspace.draw(ctx);
         settings_detect_support(dd);
-        viewport_windows_draw(ctx);
         _apply_game_settings();
         texture_viewer.collect(ctx.renderer->frame_number, ctx.renderer->frame_count);
         import_dialog.draw(ctx);
@@ -485,7 +481,7 @@ void EditorApplication::save_all()
     for (auto& w : documents.documents) {
         if (w->dirty() && !w->locked(ctx)) w->save(ctx);
     }
-    if (workspace.resource_viewer.dirty()) workspace.resource_viewer.save(ctx);
+    workspace.resource_viewer.save_all(ctx);
 }
 
 void EditorApplication::reload_project(std::function<void()> p_while_closed)
@@ -535,13 +531,7 @@ uint64_t EditorApplication::_documents_hash() const
     }
     h = hash_fnv_step(h, workspace.scene.guid.value);
     h = hash_fnv_step(h, workspace.resource_viewer.guid.value);
-    h = hash_fnv_step(h, (uint64_t)(workspace.layout.left_w * 4.0f));
-    h = hash_fnv_step(h, (uint64_t)(workspace.layout.right_w * 4.0f));
-    h = hash_fnv_step(h, (uint64_t)(workspace.layout.left_split_y * 1000.0f));
-    h = hash_fnv_step(h, (uint64_t)(workspace.layout.right_split_y * 1000.0f));
-    h = hash_fnv_step(h, (uint64_t)(workspace.layout.bottom_h * 4.0f));
-    for (const EditorLayout::Slot& slot : workspace.layout.slots) h = hash_fnv_step(hash_fnv_step(h, (uint64_t)slot.zone), slot.open ? 1u : 0u);
-    for (const auto& [name, zone] : workspace.layout.document_zones) h = hash_fnv_step(h, (uint64_t)zone);
+    h = hash_fnv_step(h, workspace.layout.hash());
     return h;
 }
 
@@ -597,7 +587,6 @@ void EditorApplication::_load_state()
     const toml::table& tbl = parsed;
 
     settings.fps_cap = (int)tbl.at_path("display.fps_cap").value_or((int64_t)settings.fps_cap);
-    settings.theme.light = tbl.at_path("appearance.theme").value_or(std::string("dark")) == "light";
 
 
     settings.reopen_last_project = tbl.at_path("session.reopen_last_project").value_or(settings.reopen_last_project);
@@ -609,9 +598,6 @@ void EditorApplication::_save_state()
     toml::table display;
     display.insert_or_assign("fps_cap", (int64_t)settings.fps_cap);
 
-    toml::table appearance;
-    appearance.insert_or_assign("theme", settings.theme.light ? "light" : "dark");
-
     toml::table session;
     session.insert_or_assign("reopen_last_project", settings.reopen_last_project);
     session.insert_or_assign("last_project", session_project.generic_string());
@@ -619,7 +605,6 @@ void EditorApplication::_save_state()
     toml::table root;
     root.insert_or_assign("session", std::move(session));
     root.insert_or_assign("display", std::move(display));
-    root.insert_or_assign("appearance", std::move(appearance));
 
     std::ofstream out(Paths::roaming_data() / FILE_EDITOR_STATE, std::ios::binary);
     if (!out) return;
@@ -662,27 +647,6 @@ void EditorApplication::_save_project_state()
 
 toml::table EditorApplication::_project_state_write()
 {
-    const EditorLayout& L = workspace.layout;
-    toml::table layout;
-    layout.insert_or_assign("version", (int64_t)Workspace::LAYOUT_VERSION);
-    layout.insert_or_assign("left_width", (double)L.left_w);
-    layout.insert_or_assign("right_width", (double)L.right_w);
-    layout.insert_or_assign("left_split_y", (double)L.left_split_y);
-    layout.insert_or_assign("right_split_y", (double)L.right_split_y);
-    layout.insert_or_assign("bottom_height", (double)L.bottom_h);
-    toml::table panels;
-    toml::table panels_open;
-    for (const EditorLayout::Slot& slot : L.slots) {
-        panels.insert_or_assign(slot.panel->name(), std::string(to_string(slot.zone)));
-        panels_open.insert_or_assign(slot.panel->name(), slot.open);
-    }
-    for (const auto& [name, zone] : L.document_zones) panels.insert_or_assign(name, std::string(to_string(zone)));
-    layout.insert_or_assign("panels", std::move(panels));
-    layout.insert_or_assign("panels_open", std::move(panels_open));
-    toml::table active;
-    for (size_t i = 0; i < EditorLayout::ZONES; i++) active.insert_or_assign(to_string((DockZone)i), L.active[i]);
-    layout.insert_or_assign("active", std::move(active));
-
     toml::array open;
     for (const auto& w : documents.documents) {
         toml::table tt;
@@ -692,7 +656,7 @@ toml::table EditorApplication::_project_state_write()
     }
 
     toml::table root;
-    root.insert_or_assign("layout", std::move(layout));
+    root.insert_or_assign("layout", workspace.layout.save());
     root.insert_or_assign("scene", workspace.scene.guid.to_string());
     if (workspace.resource_viewer.guid.valid()) root.insert_or_assign("viewer", workspace.resource_viewer.guid.to_string());
     root.insert_or_assign("documents", std::move(open));
@@ -701,27 +665,7 @@ toml::table EditorApplication::_project_state_write()
 
 void EditorApplication::_project_state_read(const toml::table& p_tbl)
 {
-    auto lv = p_tbl.at_path("layout");
-    if ((int)lv["version"].value_or((int64_t)-1) == Workspace::LAYOUT_VERSION) {
-        EditorLayout& L = workspace.layout;
-        L.left_w = (float)lv["left_width"].value_or((double)L.left_w);
-        L.right_w = (float)lv["right_width"].value_or((double)L.right_w);
-        L.left_split_y = (float)lv["left_split_y"].value_or((double)L.left_split_y);
-        L.right_split_y = (float)lv["right_split_y"].value_or((double)L.right_split_y);
-        L.bottom_h = (float)lv["bottom_height"].value_or((double)L.bottom_h);
-        for (EditorLayout::Slot& slot : L.slots) {
-            if (auto z = lv["panels"][slot.panel->name()].value<std::string>()) slot.zone = dock_zone_from_string(*z, slot.zone);
-            if (auto o = lv["panels_open"][slot.panel->name()].value<bool>()) slot.open = *o;
-        }
-        if (const toml::table* panels = lv["panels"].as_table()) {
-            for (const auto& [key, value] : *panels) {
-                const std::string name(key.str());
-                if (L.find(name)) continue;
-                if (auto z = value.value<std::string>()) L.document_zones[name] = dock_zone_from_string(*z, DockZone::LEFT_TOP);
-            }
-        }
-        for (size_t i = 0; i < EditorLayout::ZONES; i++) L.active[i] = lv["active"][to_string((DockZone)i)].value_or(L.active[i]);
-    }
+    if (const toml::table* layout = p_tbl["layout"].as_table()) workspace.layout.load(*layout);
 
     _saved_scene = Guid::from_string(p_tbl["scene"].value_or(std::string{}));
     workspace._restore_viewer = Guid::from_string(p_tbl["viewer"].value_or(std::string{}));
@@ -750,14 +694,6 @@ void EditorApplication::_project_state_read(const toml::table& p_tbl)
 /**** TITLEBAR ****/
 /******************/
 
-void EditorApplication::_titlebar_block(const TitlebarLayout& p_layout, ImVec2 p_min, ImVec2 p_max)
-{
-    win32.window_titlebar_add_rect(main_window,
-        (long)(p_min.x - p_layout.origin.x), (long)(p_min.y - p_layout.origin.y),
-        (long)(p_max.x - p_layout.origin.x), (long)(p_max.y - p_layout.origin.y)
-    );
-}
-
 struct TopbarMenus
 {
     float x = 0.0f;
@@ -785,8 +721,8 @@ static bool _topbar_menu(const char* p_label)
     else if (hovered && !open_now && g_topbar.open != 0 && g_topbar.open != id && ImGui::IsPopupOpen(g_topbar.open, ImGuiPopupFlags_None)) ImGui::OpenPopupEx(id);
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    if (open_now || hovered) dl->AddRectFilled(a, b, ui.color.topbar_hover);
-    ui_text_centered(dl, a, b, ui.color.text, p_label);
+    if (open_now || hovered) dl->AddRectFilled(a, b, ui.color.topbar_hover, ui.radius.md);
+    ui_text_centered(dl, a, b, open_now || hovered ? ui.color.text : ui.color.text_dim, p_label);
 
     ImGui::SetNextWindowPos(ImVec2(a.x, b.y), ImGuiCond_Always);
     ui_menu_push_style();
@@ -805,97 +741,104 @@ static void _topbar_menu_end()
     ui_menu_pop_style();
 }
 
-void EditorApplication::_draw_titlebar()
+void EditorApplication::_update_window_title()
+{
+    std::string title = "Hammerhead Editor";
+    if (project.loaded()) {
+        const std::string doc = workspace.document_name();
+        title = project.name + " - " + (doc.empty() ? std::string("Untitled") : doc) + (workspace.dirty() ? "*" : "") + " - Hammerhead Editor";
+    }
+    if (title == _window_title) return;
+    _window_title = title;
+    win32.window_set_title(main_window, _window_title.c_str());
+}
+
+void EditorApplication::_draw_top_bar()
 {
     const UiStyle& ui = ui_style();
-    const bool loaded = project.loaded();
     const float H = ui.titlebar.height;
-
     ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
     ImGui::PushStyleColor(ImGuiCol_WindowBg, ui.color.topbar);
     const ImGuiWindowFlags flags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNavFocus;
-    const bool titlebar_open = ImGui::BeginViewportSideBar("##Titlebar", ImGui::GetMainViewport(), ImGuiDir_Up, H, flags);
+    const bool open = ImGui::BeginViewportSideBar("##TopBar", ImGui::GetMainViewport(), ImGuiDir_Up, H, flags);
     ImGui::PopStyleColor();
     ImGui::PopStyleVar(2);
-    if (titlebar_open) {
-        TitlebarLayout L;
-        L.origin = ImGui::GetWindowPos();
-        L.width = ImGui::GetWindowWidth();
-        L.height = H;
-        L.btn_w = ui.titlebar.caption_width;
-        L.logo = H;
+    if (open) {
+        const ImVec2 origin = ImGui::GetWindowPos();
+        const float width = ImGui::GetWindowWidth();
+        const float caption_x = origin.x + width - ui.titlebar.caption_width * 3.0f;
         win32.window_titlebar_reset(main_window, (int)H);
-
-        ImDrawList* dl = ImGui::GetWindowDrawList();
-        dl->AddRectFilled(L.origin, ImVec2(L.origin.x + L.width, L.origin.y + H), ui.color.topbar);
-
-        float right = L.origin.x + L.width - L.btn_w * 3.0f;
-        float menus_end = L.origin.x + L.logo;
-        if (loaded) {
-            g_topbar.x = L.origin.x + L.logo;
-            g_topbar.y = L.origin.y;
-            g_topbar.h = H - 1.0f;
-            const float menus_x = g_topbar.x;
-            _titlebar_menus();
-            menus_end = g_topbar.x;
-            _titlebar_block(L, ImVec2(menus_x, L.origin.y), ImVec2(menus_end, L.origin.y + H));
-            right = _titlebar_search(L, right);
+        const auto block = [&](float p_x0, float p_x1) { win32.window_titlebar_add_rect(main_window, (long)(p_x0 - origin.x), 0, (long)(p_x1 - origin.x), (long)H); };
+        _top_bar_logo(origin, H);
+        if (project.loaded()) {
+            g_topbar.x = origin.x + H;
+            g_topbar.y = origin.y;
+            g_topbar.h = H;
+            _top_bar_menus();
+            block(origin.x + H, g_topbar.x);
+            EditorContext& ctx = _context();
+            const float tabs_x = g_topbar.x + ui.space.xxxl;
+            const float tabs_end = workspace.draw_tabs(ctx, ImVec2(tabs_x, origin.y), ImVec2(caption_x - ui.space.xxxl, origin.y + H));
+            block(tabs_x, tabs_end);
         }
-        _titlebar_title(L, menus_end, right);
-        _titlebar_logo(L);
-        _titlebar_caption_buttons(L);
+        _top_bar_caption_buttons(origin, width, H);
     }
     ImGui::End();
 }
 
-void EditorApplication::_titlebar_title(const TitlebarLayout& p_layout, float p_menus_end, float p_right)
+void EditorApplication::_top_bar_caption_buttons(ImVec2 p_origin, float p_width, float p_height)
 {
     const UiStyle& ui = ui_style();
-    std::string title = "Hammerhead Editor";
-    if (project.loaded()) {
-        const std::string doc = workspace.document_name();
-        title = doc.empty() ? project.name : doc;
-        if (workspace.dirty()) title += "*";
-    }
-    const ImVec2 ts = ImGui::CalcTextSize(title.c_str());
-    float x = ImFloor(p_layout.origin.x + (p_layout.width - ts.x) * 0.5f);
-    x = ImClamp(x, p_menus_end + ui.space.xl, ImMax(p_menus_end + ui.space.xl, p_right - ts.x - ui.space.xl));
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->PushClipRect(ImVec2(p_menus_end, p_layout.origin.y), ImVec2(p_right, p_layout.origin.y + p_layout.height), true);
-    dl->AddText(ImVec2(x, ImFloor(p_layout.origin.y + (p_layout.height - ts.y) * 0.5f)), ui.color.text_dim, title.c_str());
-    dl->PopClipRect();
+    const float btn_w = ui.titlebar.caption_width;
+    const float x0 = p_origin.x + p_width - btn_w * 3.0f;
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    const auto rect = [&](float p_x) { return RECT{ (long)(p_x - p_origin.x), 0, (long)(p_x + btn_w - p_origin.x), (long)p_height }; };
+    const auto button = [&](float p_x, int p_glyph) {
+        const ImVec2 a(p_x, p_origin.y);
+        const ImVec2 b(p_x + btn_w, p_origin.y + p_height);
+        const bool hovered = mouse.x >= a.x && mouse.x < b.x && mouse.y >= a.y && mouse.y < b.y;
+        if (hovered) dl->AddRectFilled(a, b, p_glyph == 3 ? ui.color.danger_strong : ui.color.topbar_hover);
+        const ImVec2 c(ImFloor((a.x + b.x) * 0.5f), ImFloor((a.y + b.y) * 0.5f));
+        const ImU32 col = hovered ? ui.color.text_hi : ui.color.text;
+        const float s = ui.titlebar.caption_glyph;
+        const float o = ui.titlebar.caption_glyph_offset;
+        const float w = ui.titlebar.caption_stroke;
+        switch (p_glyph) {
+            case 0: dl->AddLine(ImVec2(c.x - s, c.y), ImVec2(c.x + s, c.y), col, w); break;
+            case 1: dl->AddRect(ImVec2(c.x - s, c.y - s), ImVec2(c.x + s, c.y + s), col, 0.0f, w); break;
+            case 2:
+                dl->AddRect(ImVec2(c.x - s + o, c.y - s - o), ImVec2(c.x + s + o, c.y + s - o), col, 0.0f, w);
+                dl->AddRectFilled(ImVec2(c.x - s - o, c.y - s + o), ImVec2(c.x + s - o, c.y + s + o), hovered ? ui.color.topbar_hover : ui.color.topbar);
+                dl->AddRect(ImVec2(c.x - s - o, c.y - s + o), ImVec2(c.x + s - o, c.y + s + o), col, 0.0f, w);
+                break;
+            default:
+                dl->AddLine(ImVec2(c.x - s, c.y - s), ImVec2(c.x + s, c.y + s), col, w);
+                dl->AddLine(ImVec2(c.x - s, c.y + s), ImVec2(c.x + s, c.y - s), col, w);
+                break;
+        }
+    };
+    button(x0, 0);
+    button(x0 + btn_w, win32.window_is_maximized(main_window) ? 2 : 1);
+    button(x0 + btn_w * 2.0f, 3);
+    win32.window_titlebar_set_controls(main_window, rect(x0), rect(x0 + btn_w), rect(x0 + btn_w * 2.0f));
 }
 
-float EditorApplication::_titlebar_search(const TitlebarLayout& p_layout, float p_right)
+void EditorApplication::_top_bar_logo(ImVec2 p_origin, float p_height)
 {
     const UiStyle& ui = ui_style();
-    const float w = ImFloor(ui.titlebar.search_width);
-    const float h = ImFloor(ImGui::GetFontSize() + ui.space.md);
-    const ImVec2 a(p_right - w - ui.space.lg, ImFloor(p_layout.origin.y + (p_layout.height - h) * 0.5f));
-    const ImVec2 b(a.x + w, a.y + h);
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(a, b, ui.color.search, ui.radius.sm);
-
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, ui.color.transparent);
-    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ui.color.transparent);
-    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ui.color.transparent);
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ui.space.sm, ImFloor((h - ImGui::GetFontSize()) * 0.5f)));
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
-    ImGui::SetCursorScreenPos(a);
-    ImGui::SetNextItemWidth(w);
-    ImGui::InputTextWithHint("##titlebar_search", ICON_FA_MAGNIFYING_GLASS "  Search", workspace.content.search_buf, sizeof(workspace.content.search_buf));
-    ImGui::PopStyleVar(2);
-    ImGui::PopStyleColor(3);
-    _titlebar_block(p_layout, a, b);
-    return a.x;
+    const float side = ImFloor(p_height - ui.titlebar.logo_margin * 2.0f);
+    const ImVec2 mn(ImFloor(p_origin.x + (p_height - side) * 0.5f), ImFloor(p_origin.y + (p_height - side) * 0.5f));
+    VkDescriptorSet logo_set = imgui.texture_cache.get(resources.icon_image.image_view);
+    if (logo_set) ImGui::GetWindowDrawList()->AddImage(logo_set, mn, ImVec2(mn.x + side, mn.y + side));
 }
 
-void EditorApplication::_titlebar_menus()
+void EditorApplication::_top_bar_menus()
 {
     if (_topbar_menu("File")) {
         if (ImGui::MenuItem("Save", "Ctrl+S")) _save_focused();
-        if (ImGui::MenuItem("Save All", nullptr, false, workspace.scene.any_dirty() || documents.any_dirty() || workspace.resource_viewer.dirty())) save_all();
+        if (ImGui::MenuItem("Save All", nullptr, false, workspace.scene.any_dirty() || documents.any_dirty() || workspace.resource_viewer.any_dirty())) save_all();
         ImGui::Separator();
         if (ImGui::MenuItem("Close Project")) close_project();
         if (ImGui::MenuItem("Quit", "Alt+F4")) win32.window_request_close(main_window);
@@ -903,32 +846,11 @@ void EditorApplication::_titlebar_menus()
     }
 
     if (_topbar_menu("Edit")) {
-        if (ImGui::MenuItem("Editor Settings")) workspace.layout.open(workspace.editor_settings.get());
-        if (ImGui::MenuItem("Project Settings")) workspace.layout.open(workspace.project_settings.get());
-        ImGui::Separator();
         if (ImGui::MenuItem("Open Editor Data Folder")) Paths::reveal_in_explorer(Paths::roaming_data());
         _topbar_menu_end();
     }
 
     if (_topbar_menu("View")) {
-        if (ImGui::BeginMenu("Theme")) {
-            if (ImGui::MenuItem("Dark", nullptr, !settings.theme.light)) {
-                settings.theme.light = false;
-                settings.theme_pending = true;
-                settings.dirty = true;
-            }
-            if (ImGui::MenuItem("Light", nullptr, settings.theme.light)) {
-                settings.theme.light = true;
-                settings.theme_pending = true;
-                settings.dirty = true;
-            }
-            ImGui::EndMenu();
-        }
-        if (ImGui::BeginMenu("Display")) {
-            if (ImGui::DragInt("FPS Cap", &settings.fps_cap, 1.0f, 0, 1000, settings.fps_cap == 0 ? "Unlimited" : "%d", ImGuiSliderFlags_AlwaysClamp)) settings.dirty = true;
-            ImGui::EndMenu();
-        }
-        ImGui::Separator();
         if (ImGui::MenuItem("Reset Layout")) {
             workspace.reset_layout();
             settings.dirty = true;
@@ -937,72 +859,6 @@ void EditorApplication::_titlebar_menus()
         _topbar_menu_end();
     }
 
-    if (_topbar_menu("Tools")) {
-        if (ImGui::MenuItem("Build")) workspace.layout.open(&workspace.build);
-        if (ImGui::MenuItem("Resource Viewer")) workspace.layout.open(&workspace.resource_viewer);
-        if (ImGui::MenuItem("Version Control")) workspace.layout.open(workspace.version_control.get());
-        if (ImGui::MenuItem("GPU Profiler")) workspace.layout.open(&workspace.gpu_profiler);
-        if (ImGui::MenuItem("Memory")) workspace.layout.open(&workspace.memory);
-        _topbar_menu_end();
-    }
-}
-
-void EditorApplication::_titlebar_caption_buttons(const TitlebarLayout& p_layout)
-{
-    ImDrawList* fg = ImGui::GetForegroundDrawList();
-    const UiStyle& ui = ui_style();
-
-    const float btns_x = p_layout.origin.x + p_layout.width - p_layout.btn_w * 3.0f;
-    const float fill_h = p_layout.height - 1.0f;
-    fg->AddRectFilled(ImVec2(btns_x, p_layout.origin.y), ImVec2(btns_x + p_layout.btn_w * 3.0f, p_layout.origin.y + fill_h), ui.color.topbar);
-
-    auto client_rect = [&](float x0) -> RECT {
-        return RECT{ (long)(x0 - p_layout.origin.x), 0, (long)(x0 + p_layout.btn_w - p_layout.origin.x), (long)p_layout.height };
-    };
-
-    const ImVec2 mouse = ImGui::GetIO().MousePos;
-    auto ctrl = [&](float x0, int glyph, bool danger) {
-        const ImVec2 p(x0, p_layout.origin.y);
-        const bool hovered = mouse.x >= x0 && mouse.x < x0 + p_layout.btn_w && mouse.y >= p_layout.origin.y && mouse.y < p_layout.origin.y + p_layout.height;
-        if (hovered) fg->AddRectFilled(p, ImVec2(p.x + p_layout.btn_w, p.y + fill_h), danger ? ui.color.danger_strong : ui.color.topbar_hover);
-        const ImVec2 c(p.x + p_layout.btn_w * 0.5f, p.y + p_layout.height * 0.5f);
-        const ImU32 col = ui.color.text;
-        const float s = ui.titlebar.caption_glyph;
-        const float o = ui.titlebar.caption_glyph_offset;
-        const float w = ui.titlebar.caption_stroke;
-        switch (glyph) {
-            case 0: fg->AddLine(ImVec2(c.x - s, c.y), ImVec2(c.x + s, c.y), col, w); break;
-            case 1: fg->AddRect(ImVec2(c.x - s, c.y - s), ImVec2(c.x + s, c.y + s), col, 0, 0, w); break;
-            case 2:
-                fg->AddRect(ImVec2(c.x - s + o, c.y - s - o), ImVec2(c.x + s + o, c.y + s - o), col, 0, 0, w);
-                fg->AddRectFilled(ImVec2(c.x - s - o, c.y - s + o), ImVec2(c.x + s - o, c.y + s + o), hovered ? ui.color.topbar_hover : ui.color.topbar);
-                fg->AddRect(ImVec2(c.x - s - o, c.y - s + o), ImVec2(c.x + s - o, c.y + s + o), col, 0, 0, w);
-                break;
-            case 3:
-                fg->AddLine(ImVec2(c.x - s, c.y - s), ImVec2(c.x + s, c.y + s), col, w);
-                fg->AddLine(ImVec2(c.x - s, c.y + s), ImVec2(c.x + s, c.y - s), col, w);
-                break;
-        }
-    };
-
-    const float x_min = btns_x;
-    const float x_max = btns_x + p_layout.btn_w;
-    const float x_close = btns_x + p_layout.btn_w * 2.0f;
-    ctrl(x_min, 0, false);
-    ctrl(x_max, win32.window_is_maximized(main_window) ? 2 : 1, false);
-    ctrl(x_close, 3, true);
-    win32.window_titlebar_set_controls(main_window, client_rect(x_min), client_rect(x_max), client_rect(x_close));
-}
-
-void EditorApplication::_titlebar_logo(const TitlebarLayout& p_layout)
-{
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    const UiStyle& ui = ui_style();
-    const float side = ImFloor(p_layout.height - ui.titlebar.logo_margin * 2.0f);
-    const ImVec2 mn(ImFloor(p_layout.origin.x + (p_layout.logo - side) * 0.5f), ImFloor(p_layout.origin.y + (p_layout.height - side) * 0.5f));
-    const ImVec2 mx(mn.x + side, mn.y + side);
-    VkDescriptorSet logo_set = imgui.texture_cache.get(resources.icon_image.image_view);
-    if (logo_set) dl->AddImage(logo_set, mn, mx, ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f));
 }
 
 EditorContext& EditorApplication::_context()

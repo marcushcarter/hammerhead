@@ -29,6 +29,12 @@ struct ResourceViewerPanel : Panel
     static constexpr float MESH_FIELD_EMS = 12.0f;
 
     struct View { VkImageView view = VK_NULL_HANDLE; uint8_t mask = 0; };
+    struct Tab {
+        ViewerKind kind = ViewerKind::NONE;
+        Guid guid;
+        std::filesystem::path path;
+        std::unique_ptr<AssetDocument> document;
+    };
 
     ViewerKind kind = ViewerKind::NONE;
     Guid guid;
@@ -46,6 +52,7 @@ struct ResourceViewerPanel : Panel
     std::vector<View> _views;
 
     std::unique_ptr<AssetDocument> document;
+    std::vector<Tab> tabs;
     PreviewView preview;
     bool inspecting = false;
     uint32_t mesh_view = 0;
@@ -64,6 +71,14 @@ struct ResourceViewerPanel : Panel
 
     bool _close_current(EditorContext& ctx);
     bool close(EditorContext& ctx);
+    int _find_tab(Guid p_guid) const;
+    void _park(EditorContext& ctx);
+    bool activate(EditorContext& ctx, size_t p_index);
+    bool close_tab(EditorContext& ctx, size_t p_index);
+    bool tab_dirty(size_t p_index) const;
+    bool any_dirty() const;
+    void save_all(EditorContext& ctx);
+    bool confirm_discard_all(EditorContext& ctx);
     bool open_texture(EditorContext& ctx, Guid p_guid, const std::filesystem::path& p_path);
     bool open_document(EditorContext& ctx, ViewerKind p_kind, Guid p_guid, const std::filesystem::path& p_path);
     void release(EditorContext& ctx);

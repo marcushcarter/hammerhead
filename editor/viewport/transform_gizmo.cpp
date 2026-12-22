@@ -42,9 +42,24 @@ static ImU32 _fade(ImU32 p_color, float p_factor)
     return ui_with_alpha(p_color, a * p_factor);
 }
 
-static bool _is_scale(TransformGizmo::Handle p_h)
+static bool _is_scale_axis(TransformGizmo::Handle p_h)
 {
     return p_h >= TransformGizmo::Handle::SCALE_X && p_h <= TransformGizmo::Handle::SCALE_Z;
+}
+
+static bool _is_scale_plane(TransformGizmo::Handle p_h)
+{
+    return p_h >= TransformGizmo::Handle::SCALE_PLANE_X && p_h <= TransformGizmo::Handle::SCALE_PLANE_Z;
+}
+
+static bool _is_move_plane(TransformGizmo::Handle p_h)
+{
+    return p_h >= TransformGizmo::Handle::MOVE_PLANE_X && p_h <= TransformGizmo::Handle::MOVE_PLANE_Z;
+}
+
+static bool _is_scale(TransformGizmo::Handle p_h)
+{
+    return _is_scale_axis(p_h) || _is_scale_plane(p_h);
 }
 
 static bool _is_rotate(TransformGizmo::Handle p_h)
@@ -67,10 +82,31 @@ static uint32_t _index(TransformGizmo::Handle p_h, TransformGizmo::Handle p_firs
     return (uint32_t)p_h - (uint32_t)p_first;
 }
 
+static uint8_t _axis_mask(TransformGizmo::Handle p_h)
+{
+    using H = TransformGizmo::Handle;
+    if (_is_move_axis(p_h)) return (uint8_t)(1u << _index(p_h, H::MOVE_X));
+    if (_is_scale_axis(p_h)) return (uint8_t)(1u << _index(p_h, H::SCALE_X));
+    if (_is_move_plane(p_h)) return (uint8_t)(7u & ~(1u << _index(p_h, H::MOVE_PLANE_X)));
+    if (_is_scale_plane(p_h)) return (uint8_t)(7u & ~(1u << _index(p_h, H::SCALE_PLANE_X)));
+    return 0;
+}
+
+static TransformGizmo::Handle _pick(const float (&p_dist)[3], float p_limit, TransformGizmo::Handle p_axis, TransformGizmo::Handle p_plane, float& r_best)
+{
+    uint32_t order[3] = { 0, 1, 2 };
+    std::sort(order, order + 3, [&](uint32_t a, uint32_t b) { return p_dist[a] < p_dist[b]; });
+    if (p_dist[order[0]] > p_limit) return TransformGizmo::Handle::NONE;
+    r_best = p_dist[order[0]];
+    if (p_dist[order[1]] > p_limit) return _offset(p_axis, order[0]);
+    return _offset(p_plane, order[2]);
+}
+
 bool TransformGizmo::_allowed(Handle p_h) const
 {
     if (_is_scale(p_h)) return parts & PART_SCALE;
     if (_is_rotate(p_h)) return parts & PART_ROTATE;
+    if (_is_move_plane(p_h)) return parts & PART_MOVE;
     if (p_h == Handle::NONE) return true;
     return parts & PART_MOVE;
 }
@@ -133,31 +169,29 @@ void TransformGizmo::_build_shape(const Frame& p_frame, vec3 p_pivot, float p_wo
 TransformGizmo::Handle TransformGizmo::_hit_test(const Shape& p_shape, ImVec2 p_mouse, bool ) const
 {
     const UiStyle::Gizmo& g = ui_style().gizmo;
-    Handle best = Handle::NONE;
     float best_d = FLT_MAX;
 
-    for (uint32_t i = 0; i < 3 && (parts & PART_SCALE); i++) {
-        if (!p_shape.scale_visible[i]) continue;
-        const float d = std::max(std::abs(p_mouse.x - p_shape.scale[i].x), std::abs(p_mouse.y - p_shape.scale[i].y));
-        if (d <= g.handle_size * 0.5f + g.hit_tolerance && d < best_d) {
-            best = _offset(Handle::SCALE_X, i);
-            best_d = d;
+    if (parts & PART_SCALE) {
+        float dist[3] = { FLT_MAX, FLT_MAX, FLT_MAX };
+        for (uint32_t i = 0; i < 3; i++) {
+            if (p_shape.scale_visible[i]) dist[i] = std::max(std::abs(p_mouse.x - p_shape.scale[i].x), std::abs(p_mouse.y - p_shape.scale[i].y));
         }
+        const Handle h = _pick(dist, g.handle_size * 0.5f + g.hit_tolerance, Handle::SCALE_X, Handle::SCALE_PLANE_X, best_d);
+        if (h != Handle::NONE) return h;
     }
-    if (best != Handle::NONE) return best;
 
     if ((parts & PART_MOVE) && _length(ImVec2(p_mouse.x - p_shape.center.x, p_mouse.y - p_shape.center.y)) <= g.center_radius + g.hit_tolerance) return Handle::MOVE_SCREEN;
 
-    for (uint32_t i = 0; i < 3 && (parts & PART_MOVE); i++) {
-        if (!p_shape.tip_visible[i]) continue;
-        const float d = _dist_segment(p_mouse, p_shape.center, p_shape.tip[i]);
-        if (d <= g.head_width * 0.5f + g.hit_tolerance && d < best_d) {
-            best = _offset(Handle::MOVE_X, i);
-            best_d = d;
+    if (parts & PART_MOVE) {
+        float dist[3] = { FLT_MAX, FLT_MAX, FLT_MAX };
+        for (uint32_t i = 0; i < 3; i++) {
+            if (p_shape.tip_visible[i]) dist[i] = _dist_segment(p_mouse, p_shape.center, p_shape.tip[i]);
         }
+        const Handle h = _pick(dist, g.head_width * 0.5f + g.hit_tolerance, Handle::MOVE_X, Handle::MOVE_PLANE_X, best_d);
+        if (h != Handle::NONE) return h;
     }
-    if (best != Handle::NONE) return best;
 
+    Handle best = Handle::NONE;
     for (uint32_t i = 0; i < 3 && (parts & PART_ROTATE); i++) {
         for (uint32_t s = 0; s < RING_SEGMENTS; s++) {
             const uint32_t n = (s + 1) % RING_SEGMENTS;
@@ -188,6 +222,9 @@ void TransformGizmo::_begin(const Frame& p_frame, const Shape& p_shape, vec3 p_p
         vec3 n = to_cam - drag_axis * dot(to_cam, drag_axis);
         drag_plane_normal = length(n) > 1e-5f ? normalize(n) : -forward;
         _ray_plane(p_frame, p_mouse, p_pivot, drag_plane_normal, start_hit);
+    } else if (_is_move_plane(active)) {
+        drag_plane_normal = axes[_index(active, Handle::MOVE_PLANE_X)];
+        _ray_plane(p_frame, p_mouse, p_pivot, drag_plane_normal, start_hit);
     } else if (active == Handle::MOVE_SCREEN) {
         drag_plane_normal = -forward;
         _ray_plane(p_frame, p_mouse, p_pivot, drag_plane_normal, start_hit);
@@ -197,20 +234,31 @@ void TransformGizmo::_begin(const Frame& p_frame, const Shape& p_shape, vec3 p_p
         rotate_prev = std::atan2(p_mouse.y - p_shape.center.y, p_mouse.x - p_shape.center.x);
         rotate_total = 0.0f;
     } else if (_is_scale(active)) {
-        const uint32_t i = _index(active, Handle::SCALE_X);
-        ImVec2 dir(p_shape.scale[i].x - p_shape.center.x, p_shape.scale[i].y - p_shape.center.y);
+        const uint8_t mask = _axis_mask(active);
+        ImVec2 dir(0.0f, 0.0f);
+        float len_sum = 0.0f;
+        uint32_t count = 0;
+        scale_mask = 0;
+        for (uint32_t i = 0; i < 3; i++) {
+            if (!(mask & (1u << i))) continue;
+            const ImVec2 d(p_shape.scale[i].x - p_shape.center.x, p_shape.scale[i].y - p_shape.center.y);
+            dir = ImVec2(dir.x + d.x, dir.y + d.y);
+            len_sum += _length(d);
+            count++;
+            uint32_t axis = 0;
+            float best = -1.0f;
+            for (uint32_t k = 0; k < 3; k++) {
+                const float a = std::abs(dot(axes[i], start_rotation * AXIS_UNIT[k]));
+                if (a > best) {
+                    best = a;
+                    axis = k;
+                }
+            }
+            scale_mask |= (uint8_t)(1u << axis);
+        }
         const float len = _length(dir);
         scale_dir = len > 1.0f ? ImVec2(dir.x / len, dir.y / len) : ImVec2(1.0f, 0.0f);
-        scale_len = len > 1.0f ? len : 1.0f;
-
-        float best = -1.0f;
-        for (uint32_t k = 0; k < 3; k++) {
-            const float d = std::abs(dot(axes[i], start_rotation * AXIS_UNIT[k]));
-            if (d > best) {
-                best = d;
-                scale_axis = k;
-            }
-        }
+        scale_len = count && len_sum > (float)count ? len_sum / (float)count : 1.0f;
     }
 }
 
@@ -224,6 +272,19 @@ bool TransformGizmo::_drag(const Frame& p_frame, const Shape& p_shape, ImVec2 p_
         float d = dot(hit - start_hit, drag_axis);
         if (p_snap) d = _snap(d, MOVE_SNAP);
         next.position = start_position + drag_axis * d;
+    } else if (_is_move_plane(active)) {
+        vec3 hit;
+        if (!_ray_plane(p_frame, p_mouse, start_position, drag_plane_normal, hit)) return false;
+        const uint32_t n = _index(active, Handle::MOVE_PLANE_X);
+        const vec3 u = axes[(n + 1) % 3];
+        const vec3 v = axes[(n + 2) % 3];
+        float du = dot(hit - start_hit, u);
+        float dv = dot(hit - start_hit, v);
+        if (p_snap) {
+            du = _snap(du, MOVE_SNAP);
+            dv = _snap(dv, MOVE_SNAP);
+        }
+        next.position = start_position + u * du + v * dv;
     } else if (active == Handle::MOVE_SCREEN) {
         vec3 hit;
         if (!_ray_plane(p_frame, p_mouse, start_position, drag_plane_normal, hit)) return false;
@@ -242,7 +303,7 @@ bool TransformGizmo::_drag(const Frame& p_frame, const Shape& p_shape, ImVec2 p_
         const float factor = std::max(1.0f + t, MIN_SCALE_FACTOR);
         next.scale = start_scale;
         for (uint32_t k = 0; k < 3; k++) {
-            if (!p_uniform && k != scale_axis) continue;
+            if (!p_uniform && !(scale_mask & (1u << k))) continue;
             float s = start_scale[k] * factor;
             const float sign = s < 0.0f ? -1.0f : 1.0f;
             float mag = std::abs(s);
@@ -270,7 +331,9 @@ void TransformGizmo::_draw(ImDrawList* p_dl, const Shape& p_shape, bool p_unifor
 
     auto hot = [&](Handle p_h) {
         if (focus == p_h) return true;
-        return p_uniform && _is_scale(focus) && _is_scale(p_h);
+        if (p_uniform && _is_scale(focus) && _is_scale(p_h)) return true;
+        const bool same_kind = (_is_move_plane(focus) && _is_move_axis(p_h)) || (_is_scale_plane(focus) && _is_scale_axis(p_h));
+        return same_kind && (_axis_mask(focus) & _axis_mask(p_h)) != 0;
     };
     auto color = [&](Handle p_h, ImU32 p_base) {
         if (hot(p_h)) return ui.color.gizmo_hot;

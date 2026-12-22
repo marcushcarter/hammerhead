@@ -165,6 +165,15 @@ void ui_title(const char* p_fmt, ...)
     va_end(args);
 }
 
+std::string ui_ellipsize(const char* p_text, float p_width)
+{
+    std::string out(p_text);
+    if (ImGui::CalcTextSize(p_text).x <= p_width) return out;
+    const float dots = ImGui::CalcTextSize("...").x;
+    while (!out.empty() && ImGui::CalcTextSize(out.c_str()).x + dots > p_width) out.pop_back();
+    return out + "...";
+}
+
 void ui_text_centered(ImDrawList* p_dl, ImVec2 p_min, ImVec2 p_max, ImU32 p_color, const char* p_text, const char* p_end)
 {
     const ImVec2 ts = ImGui::CalcTextSize(p_text, p_end);
@@ -348,7 +357,10 @@ SplitterState ui_edge_splitter(const char* p_id, SplitAxis p_axis, ImVec2 p_min,
 bool ui_property_grid_begin(const char* p_id, int p_columns)
 {
     p_columns = ImMax(p_columns, 2);
-    if (!ImGui::BeginTable(p_id, p_columns, ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_NoSavedSettings | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_BordersInnerH)) return false;
+    ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(ui_style().space.md, ui_style().space.xs));
+    const bool open = ImGui::BeginTable(p_id, p_columns, ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_NoSavedSettings);
+    ImGui::PopStyleVar();
+    if (!open) return false;
     for (int i = 0; i < p_columns; i++) ImGui::TableSetupColumn(nullptr, ImGuiTableColumnFlags_WidthStretch | ImGuiTableColumnFlags_NoResize, 1.0f);
     return true;
 }
@@ -502,7 +514,7 @@ void ui_category_flush()
 
     const float y1 = window->DC.CursorPos.y - ImGui::GetStyle().ItemSpacing.y + ui.panel_box.body_pad_y;
     op.splitter.SetCurrentChannel(dl, 0);
-    if (y1 > op.y0) dl->AddRectFilled(ImVec2(op.x0, op.y0), ImVec2(op.x1, y1), ui.color.panel);
+    if (y1 > op.y0) dl->AddRectFilled(ImVec2(op.x0, op.y0), ImVec2(op.x1, y1), ui.color.panel_sub, ui.section.rounding, ImDrawFlags_RoundCornersBottom);
     op.splitter.Merge(dl);
 
     if (current) {
@@ -522,7 +534,7 @@ bool ui_category(const char* p_label, bool* r_remove, bool* r_revert)
     ImGuiWindow* window = ImGui::GetCurrentWindow();
     ImDrawList* dl = window->DrawList;
 
-    ImGui::Dummy(ImVec2(0.0f, ImMax(0.0f, pb.gap - ImGui::GetStyle().ItemSpacing.y)));
+    ImGui::Dummy(ImVec2(0.0f, ImMax(0.0f, ui.section.gap - ImGui::GetStyle().ItemSpacing.y)));
 
     const float min_x = window->InnerRect.Min.x + pb.margin_x;
     const float max_x = window->InnerRect.Max.x - pb.margin_x;
@@ -546,10 +558,10 @@ bool ui_category(const char* p_label, bool* r_remove, bool* r_revert)
 
     const ImRect& clip = window->InnerClipRect;
     dl->PushClipRect(ImMax(ImVec2(min_x, y0), clip.Min), ImMin(ImVec2(max_x, y1), clip.Max), true);
-    dl->AddRectFilled(ImVec2(min_x, y0), ImVec2(max_x, y1), hovered ? ui.color.category_header_hover : ui.color.category_header);
-    dl->AddLine(ImVec2(min_x, y1 - 1.0f), ImVec2(max_x, y1 - 1.0f), ui.color.grid_line);
+    dl->AddRectFilled(ImVec2(min_x, y0), ImVec2(max_x, y1), hovered ? ui.color.category_header_hover : ui.color.category_header, ui.section.rounding, open ? ImDrawFlags_RoundCornersTop : ImDrawFlags_RoundCornersAll);
     const float cy = ImFloor(y0 + h * 0.5f);
-    ui_tree_box(dl, ImVec2(min_x + d.arrow_x + ImFloor(ImGui::GetFontSize() * 0.36f), cy), open, hovered);
+    const float arrow = ImFloor(ImGui::GetFontSize() * 0.36f);
+    ui_chevron(dl, ImVec2(min_x + d.arrow_x + arrow + 0.5f, cy + 0.5f), arrow * 2.0f, open ? ImGuiDir_Down : ImGuiDir_Right, ui.color.text_dim, ui.stroke.thin);
     const float text_y = ImFloor(y0 + (h - ImGui::GetFontSize()) * 0.5f);
     dl->AddText(ImVec2(min_x + d.header_indent, text_y), r_revert ? ui.color.accent : ui.color.text, p_label, ImGui::FindRenderedTextEnd(p_label));
     if (r_revert) dl->AddRectFilled(ImVec2(min_x, y0), ImVec2(min_x + ui.space.xs, y1), ui.color.accent);
@@ -589,8 +601,8 @@ bool ui_category(const char* p_label, bool* r_remove, bool* r_revert)
     op.x0 = min_x;
     op.x1 = max_x;
     op.y0 = y1;
-    op.inset_left = ui_category_inset();
-    op.inset_right = ui_category_inset();
+    op.inset_left = ui.section.content_pad;
+    op.inset_right = ui.section.content_pad;
     op.active = true;
     op.splitter.Split(dl, 2);
     op.splitter.SetCurrentChannel(dl, 1);
@@ -691,17 +703,16 @@ bool ui_list_item(const char* p_id, const char* p_icon, const char* p_label, con
 
     const bool clicked = ImGui::InvisibleButton("##row", ImVec2(ImMax(1.0f, remove_x - p0.x), h));
     const bool hovered = ImGui::IsItemHovered();
-    dl->AddRectFilled(p0, p1, hovered ? ui.color.category_header_hover : ui.color.category_header);
-    dl->AddLine(ImVec2(p0.x, p1.y - 1.0f), ImVec2(p1.x, p1.y - 1.0f), ui.color.grid_line);
+    dl->AddRectFilled(p0, p1, hovered ? ui.color.category_header_hover : ui.color.category_header, ui.section.rounding, p_open ? ImDrawFlags_RoundCornersTop : ImDrawFlags_RoundCornersAll);
 
     const float font = ImGui::GetFontSize();
     const float box = ImFloor(font * 0.36f);
     const float cy = ImFloor(p0.y + h * 0.5f);
-    ui_tree_box(dl, ImVec2(p0.x + ui.space.md + box, cy), p_open, hovered);
+    ui_chevron(dl, ImVec2(p0.x + ui.space.md + box + 0.5f, cy + 0.5f), box * 2.0f, p_open ? ImGuiDir_Down : ImGuiDir_Right, ui.color.text_dim, ui.stroke.thin);
     const float text_y = ImFloor(p0.y + (h - font) * 0.5f);
     float x = p0.x + ui.space.md + box * 2.0f + ui.space.lg;
     if (p_icon) {
-        dl->AddText(ImVec2(x, text_y), ui.color.text, p_icon);
+        dl->AddText(ImVec2(x, text_y), ui.color.text_hi, p_icon);
         x += ImGui::CalcTextSize(p_icon).x + ui.space.md;
     }
     const float summary_w = p_summary ? ImGui::CalcTextSize(p_summary).x : 0.0f;
@@ -709,7 +720,7 @@ bool ui_list_item(const char* p_id, const char* p_icon, const char* p_label, con
     const bool show_summary = summary_w > 0.0f && summary_x > x + font * 3.0f;
     const float label_max = show_summary ? summary_x - ui.space.lg : remove_x - ui.space.md;
     dl->PushClipRect(ImVec2(x, p0.y), ImVec2(ImMax(x, label_max), p1.y), true);
-    dl->AddText(ImVec2(x, text_y), ui.color.text, p_label);
+    dl->AddText(ImVec2(x, text_y), ui.color.text_hi, p_label);
     dl->PopClipRect();
     if (show_summary) dl->AddText(ImVec2(summary_x, text_y), ui.color.text_dim, p_summary);
 
@@ -733,22 +744,52 @@ bool ui_list_item(const char* p_id, const char* p_icon, const char* p_label, con
     }
     ImGui::SetCursorScreenPos(ImVec2(p0.x, p1.y));
     ImGui::Dummy(ImVec2(0.0f, 0.0f));
+    if (!p_open) ImGui::Dummy(ImVec2(0.0f, ImMax(0.0f, ui.section.gap - ImGui::GetStyle().ItemSpacing.y)));
     ImGui::PopID();
     return clicked;
 }
 
-static ImVec2 g_list_body = ImVec2(0.0f, 0.0f);
+struct ListBody
+{
+    ImDrawListSplitter splitter;
+    ImGuiWindow* window = nullptr;
+    ImDrawList* dl = nullptr;
+    ImVec2 min = ImVec2(0.0f, 0.0f);
+    float max_x = 0.0f;
+};
+
+static ListBody g_list_body;
 
 void ui_list_body_begin()
 {
+    ListBody& b = g_list_body;
     const ImVec2 at = ImGui::GetCursorScreenPos();
-    g_list_body = ImVec2(at.x, at.y - ImGui::GetStyle().ItemSpacing.y);
-    ImGui::Dummy(ImVec2(0.0f, 0.0f));
+    b.dl = ImGui::GetWindowDrawList();
+    b.min = ImVec2(at.x, at.y - ImGui::GetStyle().ItemSpacing.y);
+    b.max_x = at.x + ImMax(1.0f, ImGui::GetContentRegionAvail().x);
+    b.splitter.Split(b.dl, 2);
+    b.splitter.SetCurrentChannel(b.dl, 1);
+    const float pad = ui_style().section.content_pad;
+    b.window = ImGui::GetCurrentWindow();
+    b.window->WorkRect.Max.x -= pad;
+    b.window->ContentRegionRect.Max.x -= pad;
+    ImGui::Indent(pad);
+    ImGui::Dummy(ImVec2(0.0f, ui_style().section.body_pad_y - ImGui::GetStyle().ItemSpacing.y));
 }
 
 void ui_list_body_end()
 {
-    ImGui::Dummy(ImVec2(0.0f, ui_style().space.xs));
+    const UiStyle& ui = ui_style();
+    ListBody& b = g_list_body;
+    ImGui::Unindent(ui.section.content_pad);
+    b.window->WorkRect.Max.x += ui.section.content_pad;
+    b.window->ContentRegionRect.Max.x += ui.section.content_pad;
+    ImGui::Dummy(ImVec2(0.0f, ui.section.body_pad_y));
+    const float y1 = ImGui::GetCursorScreenPos().y - ImGui::GetStyle().ItemSpacing.y;
+    b.splitter.SetCurrentChannel(b.dl, 0);
+    if (y1 > b.min.y) b.dl->AddRectFilled(b.min, ImVec2(b.max_x, y1), ui.color.panel_sub, ui.section.rounding, ImDrawFlags_RoundCornersBottom);
+    b.splitter.Merge(b.dl);
+    ImGui::Dummy(ImVec2(0.0f, ImMax(0.0f, ui.section.gap - ImGui::GetStyle().ItemSpacing.y)));
 }
 
 bool ui_list_add_begin(const char* p_id, const char* p_label)

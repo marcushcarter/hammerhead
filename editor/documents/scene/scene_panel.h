@@ -66,7 +66,6 @@ struct ScenePanel : Panel
     void _emit(const Scene& world, uint32_t p_node, uint16_t p_depth, uint64_t p_lines, bool p_last);
     const Node* _node(Entity p_entity) const;
 
-    void _draw_toolbar(EditorContext& ctx);
     void _draw_table(EditorContext& ctx, float p_footer_h);
     void _draw_row(EditorContext& ctx, int p_index, float p_row_h);
     uint32_t _world_row_count(const EditorContext& ctx) const;
@@ -101,6 +100,7 @@ struct ScenePanel : Panel
 
     ImGuiWindowFlags window_flags() const override { return ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse; }
     ImVec2 window_padding() const override { return ImVec2(0.0f, 0.0f); }
+    void draw_header(EditorContext& ctx, ToolbarRow& r_row) override;
     void draw_contents(EditorContext& ctx) override;
 };
 

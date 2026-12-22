@@ -1,4 +1,5 @@
 #pragma once
+#include <string>
 #include <imgui.h>
 #include <sal.h>
 #include <cstddef>
@@ -33,6 +34,7 @@ bool ui_search_bar(const char* p_id, char* p_buf, size_t p_size, float p_width);
 bool ui_icon_button(const char* p_icon, float p_size, const char* p_tooltip = nullptr);
 UiRename ui_inline_rename(ImVec2 p_pos, float p_width, char* r_buf, size_t p_size, bool& r_focus);
 
+std::string ui_ellipsize(const char* p_text, float p_width);
 void ui_text_centered(ImDrawList* p_dl, ImVec2 p_min, ImVec2 p_max, ImU32 p_color, const char* p_text, const char* p_end = nullptr);
 void ui_open_url(const char* p_url);
 void ui_title(_Printf_format_string_ const char* p_fmt, ...);

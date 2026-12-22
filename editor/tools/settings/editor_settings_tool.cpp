@@ -14,7 +14,6 @@ Error EditorSettingsTool::create(EditorContext& ctx)
 {
     (void)ctx;
     _title = "Editor Settings";
-    layout.add("Appearance", [this](EditorContext& r_ctx) { _draw_appearance(r_ctx); });
     layout.add("Display", [this](EditorContext& r_ctx) { _draw_display(r_ctx); });
     layout.add("Startup", [this](EditorContext& r_ctx) { _draw_startup(r_ctx); });
     return Error::OK;
@@ -30,18 +29,6 @@ void EditorSettingsTool::on_update(EditorContext& ctx, float p_dt)
         bar.end();
         (void)r_ctx;
     });
-}
-
-void EditorSettingsTool::_draw_appearance(EditorContext& ctx)
-{
-    EditorSettings& s = *ctx.settings;
-    static const char* THEMES[] = { "Dark", "Light" };
-    int theme = s.theme.light ? 1 : 0;
-    if (ImGui::Combo("Theme", &theme, THEMES, (int)std::size(THEMES))) {
-        s.theme.light = theme == 1;
-        s.theme_pending = true;
-        s.dirty = true;
-    }
 }
 
 void EditorSettingsTool::_draw_display(EditorContext& ctx)

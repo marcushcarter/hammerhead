@@ -8,19 +8,16 @@ namespace hh {
 void Theme::apply() const
 {
     UiStyle& ui = ui_style();
-    ui.light = light;
-    ui.pal = light ? UiStyle::palette_light() : UiStyle::palette_dark();
     const UiStyle::Palette& p = ui.pal;
     auto hex = [](uint32_t p_rgba) { return ui_hex4(p_rgba); };
 
-    if (light) ImGui::StyleColorsLight();
-    else ImGui::StyleColorsDark();
+    ImGui::StyleColorsDark();
     ImVec4* c = ImGui::GetStyle().Colors;
 
     c[ImGuiCol_Text] = hex(p.TEXT);
     c[ImGuiCol_TextDisabled] = hex(p.TEXT_DIM);
     c[ImGuiCol_TextLink] = hex(p.LINK);
-    c[ImGuiCol_TextSelectedBg] = hex(p.ACCENT_SELECT);
+    c[ImGuiCol_TextSelectedBg] = ui_hex4_over(p.ACCENT_SELECT, p.NUM);
     c[ImGuiCol_UnsavedMarker] = hex(p.TEXT);
 
     c[ImGuiCol_WindowBg] = hex(p.BACK);
@@ -42,7 +39,7 @@ void Theme::apply() const
 
     c[ImGuiCol_Border] = hex(p.OUTLINE);
     c[ImGuiCol_BorderShadow] = hex(p.EMBOSS);
-    c[ImGuiCol_Separator] = hex(p.SEPARATOR);
+    c[ImGuiCol_Separator] = ui_hex4_over(p.SEPARATOR, p.BACK);
     c[ImGuiCol_SeparatorHovered] = hex(p.ACCENT_HOVER);
     c[ImGuiCol_SeparatorActive] = hex(p.ACCENT);
     c[ImGuiCol_TreeLines] = hex(p.OUTLINE);
@@ -57,7 +54,7 @@ void Theme::apply() const
     c[ImGuiCol_ScrollbarGrabActive] = hex(p.SCROLL_ACTIVE);
 
     c[ImGuiCol_Header] = hex(p.LIST_SELECTED);
-    c[ImGuiCol_HeaderHovered] = hex(p.LIST_HOVER);
+    c[ImGuiCol_HeaderHovered] = ui_hex4_over(p.LIST_HOVER, p.BACK);
     c[ImGuiCol_HeaderActive] = hex(p.LIST_ACTIVE);
     c[ImGuiCol_Button] = hex(p.NUM);
     c[ImGuiCol_ButtonHovered] = hex(p.NUM_HOVER);
@@ -74,9 +71,9 @@ void Theme::apply() const
     c[ImGuiCol_TabDimmedSelected] = hex(p.TAB_ACTIVE);
     c[ImGuiCol_TabDimmedSelectedOverline] = ImVec4(0.0f, 0.0f, 0.0f, 0.0f);
 
-    c[ImGuiCol_DockingPreview] = hex(p.ACCENT_SELECT);
+    c[ImGuiCol_DockingPreview] = ui_hex4_over(p.ACCENT_SELECT, p.BACK);
     c[ImGuiCol_DragDropTarget] = hex(p.ACCENT);
-    c[ImGuiCol_DragDropTargetBg] = hex(p.ACCENT_DROP);
+    c[ImGuiCol_DragDropTargetBg] = ui_hex4_over(p.ACCENT_DROP, p.BACK);
     c[ImGuiCol_NavCursor] = hex(p.ACCENT);
     c[ImGuiCol_NavWindowingHighlight] = hex(p.ACCENT_HOVER);
 
@@ -89,7 +86,7 @@ void Theme::apply() const
     c[ImGuiCol_TableBorderStrong] = hex(p.EDITOR_BORDER);
     c[ImGuiCol_TableBorderLight] = hex(p.GRID_LINE);
     c[ImGuiCol_TableRowBg] = ImVec4(0.0f, 0.0f, 0.0f, 0.0f);
-    c[ImGuiCol_TableRowBgAlt] = hex(p.ROW_ALTERNATE);
+    c[ImGuiCol_TableRowBgAlt] = ui_hex4_over(p.ROW_ALTERNATE, p.OUTLINER_BACK);
 
     ui.build();
     ui.apply_to_imgui();

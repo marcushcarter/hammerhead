@@ -1,4 +1,5 @@
 #include <editor/assets/content_browser_panel.h>
+#include <editor/ui/toolbar_row.h>
 #include <core/assets/material.h>
 #include <core/assets/locomotion.h>
 #include <core/base/jobs.h>
@@ -19,6 +20,7 @@
 #include <editor/assets/references_dialog.h>
 #include <editor/assets/thumbnail_cache.h>
 #include <editor/assets/asset_field.h>
+#include <drivers/imgui/imgui_driver.h>
 #include <editor/documents/scene/scene_document.h>
 #include <editor/documents/document_manager.h>
 #include <editor/documents/animation/animation_document.h>
@@ -176,6 +178,7 @@ bool ContentBrowserPanel::open_entry(EditorContext& ctx, const std::filesystem::
 void ContentBrowserPanel::_reset(const std::filesystem::path& p_root)
 {
     root = p_root;
+    current = p_root;
     dirs.clear();
     open_folders.clear();
     results.clear();
@@ -213,6 +216,7 @@ void ContentBrowserPanel::_cache_scan(const std::filesystem::path& p_dir, Dir& r
         e.name = e.path.filename().string();
         e.lower_name = str_lowered(e.name);
         e.icon = icon_for(e.path, e.is_dir);
+        if (!e.is_dir) e.info = read_asset_info(e.path);
         r_dir.entries.push_back(std::move(e));
     }
     std::sort(r_dir.entries.begin(), r_dir.entries.end(), [](const Entry& a, const Entry& b) {
@@ -239,9 +243,11 @@ void ContentBrowserPanel::_toggle(const std::filesystem::path& p_dir)
 void ContentBrowserPanel::_rows_emit(EditorContext& ctx, const std::filesystem::path& p_dir, uint16_t p_depth, uint64_t p_lines)
 {
     const Dir& dir = _cache_get(p_dir);
-    const size_t total = dir.entries.size();
+    size_t total = 0;
+    for (const Entry& e : dir.entries) total += e.is_dir ? 1u : 0u;
     size_t i = 0;
     for (const Entry& e : dir.entries) {
+        if (!e.is_dir) continue;
         const bool last = ++i == total;
         rows.push_back({ &e, p_depth, last, p_lines });
         if (e.is_dir && open_folders.contains(e.path)) _rows_emit(ctx, e.path, (uint16_t)(p_depth + 1), last || p_depth > 64 ? p_lines : p_lines | (1ull << (p_depth - 1)));
@@ -327,6 +333,7 @@ bool ContentBrowserPanel::_draw_row(EditorContext& ctx, const Entry& p_entry, ui
     if (clicked && !renaming) {
         const ImGuiIO& io = ImGui::GetIO();
         _pending_click = { p_entry.path, io.KeyCtrl, io.KeyShift };
+        if (p_entry.is_dir && !p_show_path) current = p_entry.path;
     }
     const bool activated = hovered && !renaming && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
     if (!p_entry.is_dir && !renaming && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal) && !ImGui::GetDragDropPayload()) {
@@ -347,17 +354,18 @@ bool ContentBrowserPanel::_draw_row(EditorContext& ctx, const Entry& p_entry, ui
     if (p_entry.is_dir) _drop_target(p_entry.path);
 
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    if (selected) dl->AddRectFilled(p0, p1, ImGui::GetColorU32(ImGuiCol_Header));
-    else if (hovered) dl->AddRectFilled(p0, p1, ui.color.list_hover);
+    const bool here = p_entry.is_dir && p_entry.path == current;
+    if (selected || here || hovered) dl->AddRectFilled(ImVec2(p0.x + ui.space.xs, p0.y), ImVec2(p1.x - ui.space.xs, p1.y), selected || here ? ui.color.selection : ui.color.list_hover, ui.radius.md);
 
     const float text_y = ImFloor(p0.y + (p_row_h - font) * 0.5f);
     float x = p0.x + ui.outliner.pad_x + (float)p_depth * font;
     const bool has_box = p_entry.is_dir && !p_show_path;
-    if (!p_show_path) ui_tree_lines(dl, p0.x + ui.outliner.pad_x, font, p0.y, p1.y, p_depth, p_lines, p_last, has_box ? x + ImFloor(font * 0.5f) - ui_tree_box_half() : x + font + ui.outliner.box_gap);
+    (void)p_lines;
+    (void)p_last;
     if (has_box) {
         ImGui::SetCursorScreenPos(ImVec2(x, p0.y));
         if (ImGui::InvisibleButton("##arrow", ImVec2(font, p_row_h))) _toggle(p_entry.path);
-        ui_tree_box(dl, ImVec2(x + font * 0.5f, p0.y + p_row_h * 0.5f), open, ImGui::IsItemHovered());
+        ui_chevron(dl, ImVec2(ImFloor(x + font * 0.5f) + 0.5f, ImFloor(p0.y + p_row_h * 0.5f) + 0.5f), ImFloor(font * 0.45f), open ? ImGuiDir_Down : ImGuiDir_Right, ImGui::IsItemHovered() ? ui.color.text_hi : ui.color.text_dim, ui.stroke.thin);
     }
     if (!p_show_path) x += font + ui.outliner.box_gap;
 
@@ -449,16 +457,17 @@ void ContentBrowserPanel::_draw_root(float p_row_h)
     ImGui::SetNextItemAllowOverlap();
     if (ImGui::InvisibleButton("##row", ImVec2(ImMax(1.0f, w), p_row_h))) {
         _clear_selection();
+        current = root;
         if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) root_open = !root_open;
     }
     const bool hovered = ImGui::IsItemHovered();
     _drop_target(root);
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    if (hovered) dl->AddRectFilled(p0, p1, ui.color.list_hover);
+    if (hovered || current == root) dl->AddRectFilled(ImVec2(p0.x + ui.space.xs, p0.y), ImVec2(p1.x - ui.space.xs, p1.y), current == root ? ui.color.selection : ui.color.list_hover, ui.radius.md);
     const float x = p0.x + ui.outliner.pad_x;
     ImGui::SetCursorScreenPos(ImVec2(x, p0.y));
     if (ImGui::InvisibleButton("##arrow", ImVec2(font, p_row_h))) root_open = !root_open;
-    ui_tree_box(dl, ImVec2(x + ImFloor(font * 0.5f), p0.y + ImFloor(p_row_h * 0.5f)), root_open, ImGui::IsItemHovered());
+    ui_chevron(dl, ImVec2(ImFloor(x + font * 0.5f) + 0.5f, ImFloor(p0.y + p_row_h * 0.5f) + 0.5f), ImFloor(font * 0.45f), root_open ? ImGuiDir_Down : ImGuiDir_Right, ImGui::IsItemHovered() ? ui.color.text_hi : ui.color.text_dim, ui.stroke.thin);
     const float icon_w = font * ui.outliner.icon_width_scale;
     const float icon_px = ImFloor(font * 1.2f);
     ui_icon_folder(dl, ImVec2(x + font + ui.outliner.box_gap + ImFloor((icon_w - icon_px) * 0.5f), p0.y + ImFloor((p_row_h - icon_px) * 0.5f)), icon_px);
@@ -556,9 +565,173 @@ void ContentBrowserPanel::_draw_list(EditorContext& ctx, const char* p_id, ImVec
     ImGui::PopStyleVar();
 }
 
-void ContentBrowserPanel::draw_contents(EditorContext& ctx)
+void ContentBrowserPanel::_draw_grid(EditorContext& ctx, ImVec2 p_size, const std::vector<const Entry*>& p_items)
 {
     const UiStyle& ui = ui_style();
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 0.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(ui.space.md, ui.space.md));
+    const bool visible = ImGui::BeginChild("##grid", p_size, ImGuiChildFlags_AlwaysUseWindowPadding);
+    ImGui::PopStyleVar();
+    if (visible) {
+        const float font = ImGui::GetFontSize();
+        const float gap = ui.space.sm;
+        const float card_w = ImFloor(font * 5.5f);
+        const float card_h = card_w + font + ui.space.xs;
+        const float avail_w = ImGui::GetContentRegionAvail().x;
+        const int cols = ImMax(1, (int)((avail_w + gap) / (card_w + gap)));
+        const int row_count = ((int)p_items.size() + cols - 1) / cols;
+        const float step = card_h + gap;
+        const ImVec2 origin = ImGui::GetCursorScreenPos();
+        std::filesystem::path activate;
+
+        ImGuiListClipper clipper;
+        clipper.Begin(row_count, step);
+        if (!_scroll_target.empty()) {
+            for (int i = 0; i < (int)p_items.size(); i++) {
+                if (p_items[i]->path == _scroll_target) clipper.IncludeItemByIndex(i / cols);
+            }
+        }
+        while (clipper.Step()) {
+            for (int r = clipper.DisplayStart; r < clipper.DisplayEnd; r++) {
+                const float y = origin.y + (float)r * step;
+                for (int c = 0; c < cols; c++) {
+                    const int i = r * cols + c;
+                    if (i >= (int)p_items.size()) break;
+                    if (_draw_card(ctx, *p_items[i], ImVec2(origin.x + (float)c * (card_w + gap), y), card_w, card_h)) activate = p_items[i]->path;
+                }
+                ImGui::SetCursorScreenPos(ImVec2(origin.x, y + step));
+            }
+        }
+        ImGui::SetCursorScreenPos(ImVec2(origin.x, origin.y + (float)row_count * step));
+        ImGui::Dummy(ImVec2(0.0f, 0.0f));
+
+        if (!_pending_click.path.empty()) {
+            std::vector<std::filesystem::path> order;
+            order.reserve(p_items.size());
+            for (const Entry* e : p_items) order.push_back(e->path);
+            const PendingClick click = std::move(_pending_click);
+            _pending_click = {};
+            _click(order, click.path, click.ctrl, click.shift);
+        }
+        const ImRect area = ImGui::GetCurrentWindow()->Rect();
+        if (ImGui::BeginDragDropTargetCustom(area, ImGui::GetID("##grid_drop"))) {
+            _drop_accept(current);
+            ImGui::EndDragDropTarget();
+        }
+        _list_end(ctx);
+        if (!activate.empty()) {
+            std::error_code ec;
+            if (std::filesystem::is_directory(activate, ec)) {
+                for (std::filesystem::path p = activate; !p.empty() && p != root && p.has_parent_path(); p = p.parent_path()) open_folders.insert(p);
+                current = activate;
+                search_buf[0] = '\0';
+                _clear_selection();
+            } else {
+                open_entry(ctx, activate);
+            }
+        }
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleVar();
+}
+
+bool ContentBrowserPanel::_draw_card(EditorContext& ctx, const Entry& p_entry, ImVec2 p_pos, float p_w, float p_h)
+{
+    const UiStyle& ui = ui_style();
+    const float font = ImGui::GetFontSize();
+    const bool selected = _is_selected(p_entry.path);
+    const bool renaming = rename_target == p_entry.path;
+
+    ImGui::PushID(p_entry.path.string().c_str());
+    ImGui::SetCursorScreenPos(p_pos);
+    ImGui::SetNextItemAllowOverlap();
+    const bool clicked = ImGui::InvisibleButton("##card", ImVec2(p_w, p_h));
+    const bool hovered = ImGui::IsItemHovered();
+    const bool context = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByPopup) && (ImGui::IsMouseClicked(ImGuiMouseButton_Right) || ImGui::IsMouseReleased(ImGuiMouseButton_Right));
+    if (context && !selected) _select_only(p_entry.path);
+    if (clicked && !renaming) {
+        const ImGuiIO& io = ImGui::GetIO();
+        _pending_click = { p_entry.path, io.KeyCtrl, io.KeyShift };
+    }
+    const bool activated = hovered && !renaming && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
+    if (!p_entry.is_dir && !renaming && p_entry.info.valid() && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal) && !ImGui::GetDragDropPayload()) asset_tooltip(ctx, p_entry.info.guid, p_entry.info.type);
+
+    ui_context_menu_push_style();
+    if (!renaming && ImGui::BeginPopupContextItem("##row_menu")) {
+        _context_menu(ctx, p_entry.path);
+        ImGui::EndPopup();
+    }
+    ui_context_menu_pop_style();
+    if (!renaming) _drag_source(p_entry);
+    if (p_entry.is_dir) _drop_target(p_entry.path);
+
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const ImVec2 b(p_pos.x + p_w, p_pos.y + p_h);
+    dl->AddRectFilled(p_pos, b, selected ? ui.color.selection : hovered ? ui.color.list_hover : ui.color.panel_sub, ui.radius.lg);
+    if (selected) dl->AddRect(p_pos, b, ui.color.accent, ui.radius.lg);
+
+    const float pad = ui.space.xs;
+    const float side = p_w - pad * 2.0f;
+    const ImVec2 ta(p_pos.x + pad, p_pos.y + pad);
+    const ImVec2 tb(ta.x + side, ta.y + side - font * 0.5f);
+    const ImVec2 center(ImFloor((ta.x + tb.x) * 0.5f), ImFloor((ta.y + tb.y) * 0.5f));
+    dl->AddRectFilled(ta, tb, ui.color.field, ui.radius.md);
+    if (p_entry.is_dir) {
+        const float px = ImFloor((tb.y - ta.y) * 0.6f);
+        ui_icon_folder(dl, ImVec2(center.x - ImFloor(px * 0.5f), center.y - ImFloor(px * 0.5f)), px);
+    } else {
+        const VkImageView view = p_entry.info.valid() && ctx.thumbnails ? ctx.thumbnails->get(ctx, p_entry.info.guid, p_entry.info.type) : VK_NULL_HANDLE;
+        const VkDescriptorSet set = view && ctx.imgui ? ctx.imgui->texture_cache.get(view) : VK_NULL_HANDLE;
+        if (set) {
+            const float w = tb.y - ta.y;
+            const ImVec2 ia(center.x - ImFloor(w * 0.5f), ta.y);
+            dl->AddImageRounded((ImTextureID)set, ia, ImVec2(ia.x + w, tb.y), ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f), IM_COL32_WHITE, ui.radius.md);
+        } else {
+            const char* icon = p_entry.icon ? p_entry.icon : ICON_FA_FILE;
+            const float size = ImFloor((tb.y - ta.y) * 0.45f);
+            const ImVec2 is = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, icon);
+            dl->AddText(ImGui::GetFont(), size, ImVec2(ImFloor(center.x - is.x * 0.5f), ImFloor(center.y - is.y * 0.5f)), p_entry.info.valid() ? asset_type_color(p_entry.info.type) : ui.color.text_dim, icon);
+        }
+        if (p_entry.info.valid()) dl->AddRectFilled(ImVec2(ta.x, tb.y - 2.0f), tb, asset_type_color(p_entry.info.type), ui.radius.md, ImDrawFlags_RoundCornersBottom);
+    }
+
+    const float ly = tb.y + ImFloor((b.y - tb.y - font) * 0.5f);
+    if (renaming) {
+        const UiRename rename = ui_inline_rename(ImVec2(p_pos.x + pad, ly), side, rename_buf, sizeof(rename_buf), rename_focus);
+        if (rename != UiRename::NONE) {
+            if (rename == UiRename::COMMIT) _rename_commit();
+            rename_target.clear();
+        }
+    } else {
+        const std::string label = p_entry.is_dir ? p_entry.name : p_entry.path.stem().string();
+        const std::string fit = ui_ellipsize(label.c_str(), side);
+        const float tw = ImGui::CalcTextSize(fit.c_str()).x;
+        dl->AddText(ImVec2(ImFloor(p_pos.x + (p_w - tw) * 0.5f), ly), selected ? ui.color.text_hi : ui.color.text, fit.c_str());
+    }
+
+    if (_scroll_target == p_entry.path) {
+        ImGui::SetCursorScreenPos(p_pos);
+        ImGui::SetScrollHereY(0.5f);
+        _scroll_target.clear();
+    }
+    ImGui::PopID();
+    return activated;
+}
+
+void ContentBrowserPanel::draw_header(EditorContext& ctx, ToolbarRow& r_row)
+{
+    r_row.search("##asset_search", search_buf, sizeof(search_buf), r_row.remaining() - r_row.icon_width() - ui_style().header.item_gap);
+    if (r_row.icon("##asset_new", ICON_FA_PLUS, "New asset or folder")) ImGui::OpenPopup("##asset_new_menu");
+    ui_context_menu_push_style();
+    if (ImGui::BeginPopup("##asset_new_menu")) {
+        _common_assets_menu(ctx);
+        ImGui::EndPopup();
+    }
+    ui_context_menu_pop_style();
+}
+
+void ContentBrowserPanel::draw_contents(EditorContext& ctx)
+{
     registry = ctx.assets;
     if (root != ctx.project->assets_dir) _reset(ctx.project->assets_dir);
     _cache_tick(ImGui::GetTime());
@@ -566,29 +739,19 @@ void ContentBrowserPanel::draw_contents(EditorContext& ctx)
     const ImVec2 top = ImGui::GetCursorScreenPos();
     const float bar_h = _draw_import_bar(ctx, top);
     const ImVec2 origin(top.x, top.y + bar_h);
-    const float bw = ImGui::GetFrameHeight();
-    ImGui::SetCursorScreenPos(ImVec2(origin.x, origin.y + ImFloor((ui.row - bw) * 0.5f)));
-    ImGui::SetNextItemWidth(ImMax(1.0f, ImGui::GetContentRegionAvail().x - bw - 1.0f));
-    ImGui::InputTextWithHint("##asset_search", ICON_FA_MAGNIFYING_GLASS "  Search", search_buf, sizeof(search_buf));
-    ImGui::SameLine(0.0f, 1.0f);
-    if (ImGui::Button(ICON_FA_PLUS "##asset_new", ImVec2(bw, bw))) ImGui::OpenPopup("##asset_new_menu");
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("New asset or folder");
-    ui_context_menu_push_style();
-    if (ImGui::BeginPopup("##asset_new_menu")) {
-        _common_assets_menu(ctx);
-        ImGui::EndPopup();
-    }
-    ui_context_menu_pop_style();
-
-    const float list_y = origin.y + ui.row;
+    const float list_y = origin.y;
     const ImVec2 avail(ImGui::GetWindowPos().x + ImGui::GetWindowSize().x - origin.x, ImGui::GetWindowPos().y + ImGui::GetWindowSize().y - list_y);
     const std::string query = str_lowered(search_buf);
     ImGui::SetCursorScreenPos(ImVec2(origin.x, list_y));
 
+    if (current.empty() || !_cache_get(current).exists) current = root;
+    const float tree_w = ImMin(ImFloor(avail.x * 0.3f), ImFloor(ImGui::GetFontSize() * 14.0f));
+    _draw_list(ctx, "##tree", ImVec2(tree_w, ImMax(1.0f, avail.y)), false);
+    std::vector<const Entry*> items;
     if (query.empty()) {
         results.clear();
         _result_query.clear();
-        _draw_list(ctx, "##tree", ImVec2(avail.x, ImMax(1.0f, avail.y)), false);
+        for (const Entry& e : _cache_get(current).entries) items.push_back(&e);
     } else {
         if (query != _result_query || _result_time != last_refresh) {
             _result_query = query;
@@ -596,15 +759,10 @@ void ContentBrowserPanel::draw_contents(EditorContext& ctx)
             results.clear();
             _search_collect(root, query);
         }
-        const float status_h = ImGui::GetTextLineHeightWithSpacing();
-        const float body_h = ImMax(1.0f, avail.y - status_h);
-        const float top_h = ImFloor(body_h * 0.5f);
-        _draw_list(ctx, "##results", ImVec2(avail.x, top_h), true);
-        ImGui::SetCursorScreenPos(ImVec2(origin.x + ui.space.sm, list_y + top_h));
-        ImGui::TextDisabled("Done. %u item(s) found.%s", (uint32_t)results.size(), results.size() >= MAX_RESULTS ? " (limit reached)" : "");
-        ImGui::SetCursorScreenPos(ImVec2(origin.x, list_y + top_h + status_h));
-        _draw_list(ctx, "##tree", ImVec2(avail.x, ImMax(1.0f, body_h - top_h)), false);
+        for (const Entry& e : results) items.push_back(&e);
     }
+    ImGui::SetCursorScreenPos(ImVec2(origin.x + tree_w, list_y));
+    _draw_grid(ctx, ImVec2(ImMax(1.0f, avail.x - tree_w), ImMax(1.0f, avail.y)), items);
 
     if (delete_requested) {
         delete_requested = false;
@@ -622,7 +780,7 @@ void ContentBrowserPanel::draw_contents(EditorContext& ctx)
 
 std::filesystem::path ContentBrowserPanel::_target_folder() const
 {
-    if (selection.empty()) return root;
+    if (selection.empty()) return current.empty() ? root : current;
     std::error_code ec;
     const std::filesystem::path& last = selection.back();
     return std::filesystem::is_directory(last, ec) ? last : last.parent_path();

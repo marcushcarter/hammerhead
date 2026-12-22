@@ -1,6 +1,4 @@
-#include <editor/viewport/viewport.h>
 #include <core/assets/asset_common.h>
-#include <editor/viewport/viewport_windows.h>
 #include <editor/workspace/workspace.h>
 #include <core/rendering/renderer.h>
 #include <core/project/project.h>
@@ -8,7 +6,7 @@
 #include <editor/documents/asset_document.h>
 #include <editor/assets/asset_registry.h>
 #include <editor/layout/document_layout.h>
-#include <editor/play/editor_play.h>
+#include <editor/modes/object_mode.h>
 #include <editor/tools/settings/editor_settings_tool.h>
 #include <editor/tools/settings/project_settings_tool.h>
 #include <editor/tools/version_control/version_control_tool.h>
@@ -25,23 +23,17 @@
 
 namespace hh {
 
-static constexpr const char* TRANSFORM_ORIENTATION_NAMES[] = { "Global", "Local" };
-
 void Workspace::initialize()
 {
-    layout.add(&content, DockZone::RIGHT_TOP);
+    modes.push_back(std::make_unique<ObjectMode>());
+    layout.center = &viewport;
     version_control = std::make_unique<ToolPanel>(std::make_unique<VersionControlTool>(), "Version Control", ICON_FA_CODE_BRANCH);
     editor_settings = std::make_unique<ToolPanel>(std::make_unique<EditorSettingsTool>(), "Editor Settings", ICON_FA_GEAR);
     project_settings = std::make_unique<ToolPanel>(std::make_unique<ProjectSettingsTool>(), "Project Settings", ICON_FA_WRENCH);
-    layout.add(&gpu_profiler, DockZone::BOTTOM, false);
-    layout.add(&memory, DockZone::BOTTOM, false);
-    layout.add(&graph_view, DockZone::BOTTOM);
-    layout.add(&build, DockZone::RIGHT_BOTTOM);
-    layout.add(&resource_viewer, DockZone::RIGHT_BOTTOM, false);
+    workbench.add(&content, false);
+    workbench.add(&graph_view, false);
+    layout.add(&workbench, DockZone::BOTTOM);
     _default_slots = layout.slots;
-    layout.add(version_control.get(), DockZone::RIGHT_BOTTOM, false);
-    layout.add(editor_settings.get(), DockZone::RIGHT_BOTTOM, false);
-    layout.add(project_settings.get(), DockZone::RIGHT_BOTTOM, false);
 }
 
 bool Workspace::view_asset(EditorContext& ctx, AssetType p_type, Guid p_guid, const std::filesystem::path& p_path)
@@ -55,34 +47,25 @@ bool Workspace::view_asset(EditorContext& ctx, AssetType p_type, Guid p_guid, co
         default: break;
     }
     if (!ok) return false;
-    layout.open(&resource_viewer);
+    viewing_asset = true;
+    active_document = nullptr;
     resource_viewer.inspect(ctx);
-    for (const EditorLayout::Slot& s : layout.document_slots) {
-        if (s.panel == &scene.properties) layout.active[(size_t)s.zone] = scene.properties.name();
-    }
+    scene.properties.tab = PropertiesTab::ASSET;
     return true;
 }
 
 bool Workspace::confirm_discard_viewer(EditorContext& ctx)
 {
-    if (!resource_viewer.dirty()) return true;
-    if (!DocumentManager::_confirm_discard(ctx, *resource_viewer.document)) return false;
+    if (!resource_viewer.any_dirty()) return true;
+    if (!resource_viewer.confirm_discard_all(ctx)) return false;
     resource_viewer.release(ctx);
     return true;
 }
 
 void Workspace::reset_layout()
 {
-    const EditorLayout fresh;
-    layout.left_w = fresh.left_w;
-    layout.right_w = fresh.right_w;
-    layout.bottom_h = fresh.bottom_h;
-    layout.left_split_y = fresh.left_split_y;
-    layout.right_split_y = fresh.right_split_y;
-    layout.slots = _default_slots;
-    layout.document_zones.clear();
-    layout.active = {};
-    layout.pending = {};
+    layout.reset(_default_slots);
+    workbench.reset();
 }
 
 void Workspace::_release_tools(EditorContext& ctx)
@@ -181,8 +164,8 @@ void Workspace::_sync_document_panels(EditorContext& ctx)
     } else if (!active_document) {
         panels = { &scene.scene_panel, &scene.properties };
     }
-    const DockZone side[2] = { layout.document_zone(&scene.scene_panel, DockZone::LEFT_TOP), layout.document_zone(&scene.properties, DockZone::LEFT_BOTTOM) };
-    std::vector<EditorLayout::Slot> slots;
+    const DockZone side[2] = { layout.document_zone(&scene.scene_panel, DockZone::RIGHT_TOP), layout.document_zone(&scene.properties, DockZone::RIGHT_BOTTOM) };
+    std::vector<DockLayout::Slot> slots;
     uint32_t side_count = 0;
     for (Panel* p : panels) {
         const DockZone fallback = p->slot() == PanelSlot::BOTTOM ? DockZone::BOTTOM : side[std::min(side_count++, 1u)];
@@ -191,261 +174,145 @@ void Workspace::_sync_document_panels(EditorContext& ctx)
     layout.set_document(slots, locked);
 }
 
-struct ToolGrid
+static constexpr int32_t ASSET_TAB = -1000;
+
+struct DocumentTab
 {
-    ImVec2 origin;
-    float cell = 0.0f;
-    float gap = 0.0f;
-    float x = 0.0f;
-
-    bool _button(const char* p_id, const char* p_icon, const char* p_tip, ImVec2 p_a, ImVec2 p_b, bool p_active, bool p_enabled, float p_icon_size, ImU32 p_color)
-    {
-        const UiStyle& ui = ui_style();
-        ImGui::SetCursorScreenPos(p_a);
-        const bool pressed = ImGui::InvisibleButton(p_id, ImVec2(p_b.x - p_a.x, p_b.y - p_a.y));
-        const bool hovered = p_enabled && ImGui::IsItemHovered();
-        const bool held = p_enabled && ImGui::IsItemActive();
-        if (p_tip && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal | ImGuiHoveredFlags_AllowWhenDisabled)) ImGui::SetTooltip("%s", p_tip);
-        ImDrawList* dl = ImGui::GetWindowDrawList();
-        const float r = ui.radius.sm;
-        if (p_active || held) dl->AddRectFilled(p_a, p_b, ui.color.accent, r);
-        else if (hovered) {
-            dl->AddRectFilled(p_a, p_b, ui.color.tool_hover, r);
-            dl->AddRect(p_a, p_b, ui.color.accent, r);
-        }
-        ImU32 col = p_color ? p_color : ui.color.text;
-        if (p_active || held) col = ui.color.text_hi;
-        if (!p_enabled) col = ui_with_alpha(p_color ? p_color : ui.color.text_dim, ui.alpha.disabled);
-        ImFont* font = ImGui::GetFont();
-        const ImVec2 ts = font->CalcTextSizeA(p_icon_size, FLT_MAX, 0.0f, p_icon);
-        dl->AddText(font, p_icon_size, ImVec2(ImFloor((p_a.x + p_b.x - ts.x) * 0.5f), ImFloor((p_a.y + p_b.y - ts.y) * 0.5f)), col, p_icon);
-        return pressed && p_enabled;
-    }
-
-    bool big(const char* p_id, const char* p_icon, const char* p_tip, bool p_active, bool p_enabled, ImU32 p_color)
-    {
-        const float s = cell * 2.0f;
-        const ImVec2 a(x, origin.y);
-        x += s;
-        return _button(p_id, p_icon, p_tip, a, ImVec2(a.x + s, a.y + s), p_active, p_enabled, ImGui::GetFontSize() * 1.7f, p_color);
-    }
-
-    bool small(int p_row, const char* p_id, const char* p_icon, const char* p_tip, bool p_active, bool p_enabled, ImU32 p_color, int p_col = 0)
-    {
-        const ImVec2 a(x + cell * (float)p_col, origin.y + cell * (float)p_row);
-        return _button(p_id, p_icon, p_tip, a, ImVec2(a.x + cell, a.y + cell), p_active, p_enabled, ImGui::GetFontSize(), p_color);
-    }
-
-    ImVec2 slot(int p_row, int p_col = 0) const { return ImVec2(x + cell * (float)p_col, origin.y + cell * (float)p_row); }
-    void column(float p_width) { x += p_width + gap; }
-
-    void separator()
-    {
-        const UiStyle& ui = ui_style();
-        const float half = ImFloor(ui.space.lg * 0.5f);
-        const float inset = ImFloor(cell * 0.25f);
-        x += half;
-        ImGui::GetWindowDrawList()->AddLine(ImVec2(x + 0.5f, origin.y + inset), ImVec2(x + 0.5f, origin.y + cell * 2.0f - inset), ui.color.line);
-        x += half + 1.0f;
-    }
+    int32_t index = SceneDocument::SCENE;
+    EditorDocument* document = nullptr;
+    std::string name;
+    const char* icon = nullptr;
+    bool active = false;
+    bool closable = false;
+    bool dirty = false;
 };
 
-void Workspace::_draw_toolbar(EditorContext& ctx, ImVec2 p_min, ImVec2 p_max)
+float Workspace::draw_tabs(EditorContext& ctx, ImVec2 p_min, ImVec2 p_max)
 {
     const UiStyle& ui = ui_style();
-    ImGui::SetCursorScreenPos(p_min);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-    ImGui::BeginChild("##main_toolbar", ImVec2(p_max.x - p_min.x, p_max.y - p_min.y), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground);
-    ImGui::PopStyleVar();
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(p_min, p_max, ui.color.toolbar);
-
-    const bool playing = ctx.pie_is_playing && ctx.pie_is_playing();
-    const bool paused = playing && ctx.pie_is_paused && ctx.pie_is_paused();
-    const bool can_play = scene.can_play() && ctx.pie_toggle_play;
-
-    ToolGrid g;
-    g.origin = p_min;
-    g.gap = 0.0f;
-    g.cell = ImFloor((p_max.y - p_min.y) * 0.5f);
-    g.x = p_min.x;
-
-    const float field_inset = 2.0f;
-    const float field_h = g.cell - field_inset * 2.0f;
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, ImFloor((field_h - ImGui::GetFontSize()) * 0.5f)));
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, ui.color.search);
-    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ui.color.field_hover);
-    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ui.color.search);
-    ImGui::PushStyleColor(ImGuiCol_Border, ui.color.search_border);
-    ImGui::PushStyleColor(ImGuiCol_Button, ui.color.search);
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ui.color.field_hover);
-    const auto field_at = [&](ImVec2 p_slot, float p_width) {
-        ImGui::SetCursorScreenPos(ImVec2(p_slot.x + field_inset, p_slot.y + field_inset));
-        ImGui::SetNextItemWidth(p_width - field_inset * 2.0f);
-    };
-
-    if (g.small(0, "##save", ICON_FA_FLOPPY_DISK, "Save (Ctrl+S)", false, dirty(), 0)) save(ctx);
-    if (g.small(1, "##save_all", ICON_FA_FOLDER_CLOSED, "Save All", false, true, 0) && ctx.save_all_callback) ctx.save_all_callback();
-    g.column(g.cell);
-    g.separator();
-
-    const char* play_tip = playing ? "Stop and go back to editing" : (can_play ? "Play (F8 takes you into the player and back out)" : "Open a scene to play");
-    if (g.big("##play", playing ? ICON_FA_STOP : ICON_FA_PLAY, play_tip, playing, can_play || playing, 0) && ctx.pie_toggle_play) ctx.pie_toggle_play();
-    const bool scaled = playing && ctx.pie_is_scaled && ctx.pie_is_scaled();
-    if (g.small(0, "##pause", paused ? ICON_FA_PLAY : ICON_FA_PAUSE, paused ? "Resume" : "Pause and edit", paused, playing && (bool)ctx.pie_toggle_pause, 0, 0)) ctx.pie_toggle_pause();
-    if (g.small(0, "##step", ICON_FA_FORWARD_STEP, "Step one frame", false, paused && (bool)ctx.pie_step, 0, 1)) ctx.pie_step();
-    if (g.small(1, "##scaled", ICON_FA_FORWARD, scaled ? "Back to normal speed" : "Run continuously at the set speed", scaled, playing && (bool)ctx.pie_toggle_scaled, 0, 0)) ctx.pie_toggle_scaled();
-    const float speed_w = ImFloor(g.cell * 1.6f);
-    if (ctx.play) {
-        field_at(g.slot(1, 1), speed_w);
-        if (ImGui::InputFloat("##play_speed", &ctx.play->speed, 0.0f, 0.0f, "%g")) ctx.play->speed = ImClamp(ctx.play->speed, EditorPlay::MIN_SPEED, EditorPlay::MAX_SPEED);
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Play speed (time scale)");
-    }
-    g.column(ImMax(g.cell * 2.0f, g.cell + speed_w));
-    g.separator();
-
-    const bool can_run = ctx.project && ctx.project->loaded() && ctx.run_toggle && ctx.run_is_running;
-    const bool game_running = can_run && ctx.run_is_running(ctx.project->root);
-    if (g.big("##run_game", game_running ? ICON_FA_SQUARE : ICON_FA_GAMEPAD, game_running ? "Stop the game" : "Run the full game in its own window", game_running, can_run, 0)) ctx.run_toggle(ctx.project->root);
-    g.separator();
-
-    ViewportView& view = viewport_view();
-    struct ToolButton { ViewAction action; const char* id; const char* icon; const char* tip; };
-    static constexpr ToolButton TOOLS[] = {
-        { ViewAction::SELECT, "##tool_select", ICON_FA_ARROW_POINTER, "Select" },
-        { ViewAction::MOVE, "##tool_move", ICON_FA_ARROWS_UP_DOWN_LEFT_RIGHT, "Move" },
-        { ViewAction::ROTATE, "##tool_rotate", ICON_FA_ROTATE, "Rotate" },
-        { ViewAction::SCALE, "##tool_scale", ICON_FA_UP_RIGHT_AND_DOWN_LEFT_FROM_CENTER, "Scale" },
-        { ViewAction::ALL, "##tool_all", ICON_FA_CROSSHAIRS, "Move, rotate and scale" },
-    };
-    static_assert(std::size(TOOLS) == (size_t)ViewAction::COUNT);
-    for (const ToolButton& t : TOOLS) {
-        if (g.big(t.id, t.icon, t.tip, view.action == t.action, true, 0)) view.action = t.action;
-    }
-    g.separator();
-
-    const float field_w = ImFloor(ImGui::CalcTextSize("Global").x * 3.0f);
-    const int orientation = scene.viewport.gizmo_world ? 0 : 1;
-    field_at(g.slot(1), field_w);
-    if (ImGui::BeginCombo("##transform_orientation", TRANSFORM_ORIENTATION_NAMES[orientation])) {
-        for (int i = 0; i < (int)std::size(TRANSFORM_ORIENTATION_NAMES); i++) {
-            if (ImGui::Selectable(TRANSFORM_ORIENTATION_NAMES[i], i == orientation)) scene.viewport.gizmo_world = i == 0;
-        }
-        ImGui::EndCombo();
-    }
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Transform orientation");
-    if (ctx.editor_camera) {
-        field_at(g.slot(0), field_w);
-        ImGui::DragFloat("##camera_speed", &ctx.editor_camera->speed, 0.01f, OrbitCamera::MIN_SPEED, OrbitCamera::MAX_SPEED, "%.2fx", ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_Logarithmic);
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Camera move speed (WASD, Q, E)");
-    }
-    g.column(field_w);
-
-    ImGui::PopStyleColor(6);
-    ImGui::PopStyleVar();
-    ImGui::Dummy(ImVec2(0.0f, 0.0f));
-    ImGui::EndChild();
-}
-
-void Workspace::_draw_tabs(EditorContext& ctx, ImVec2 p_min, ImVec2 p_max)
-{
-    struct Tab { int32_t index; EditorDocument* document; std::string name; };
-    std::vector<Tab> entries;
-    entries.push_back({ SceneDocument::SCENE, nullptr, scene._name.empty() ? std::string("No Scene") : scene._name });
-    for (int32_t i = 0; i < (int32_t)scene.templates.size(); i++) entries.push_back({ i, nullptr, scene.templates[i]->name() });
+    std::vector<DocumentTab> tabs;
+    tabs.push_back({ SceneDocument::SCENE, nullptr, scene._name.empty() ? std::string("No Scene") : std::filesystem::path(scene._name).stem().string(), ICON_FA_MOUNTAIN_SUN, !active_document && !viewing_asset && scene.active == SceneDocument::SCENE, false, scene.scene_dirty() });
+    for (int32_t i = 0; i < (int32_t)scene.templates.size(); i++) tabs.push_back({ i, nullptr, scene.templates[i]->name(), ICON_FA_BOX, !active_document && !viewing_asset && scene.active == i, true, scene.templates[i]->dirty() });
     if (ctx.documents) {
         for (auto& d : ctx.documents->documents) {
             const std::filesystem::path* p = d->asset_path();
-            entries.push_back({ SceneDocument::SCENE, d.get(), p ? p->filename().string() : std::string(d->title()) });
+            tabs.push_back({ SceneDocument::SCENE, d.get(), p ? p->filename().string() : std::string(d->title()), p ? ContentBrowserPanel::icon_for(*p, false) : ICON_FA_FILE, d.get() == active_document, true, d->dirty() });
         }
     }
+    for (size_t i = 0; i < resource_viewer.tabs.size(); i++) {
+        const ResourceViewerPanel::Tab& at = resource_viewer.tabs[i];
+        tabs.push_back({ ASSET_TAB - (int32_t)i, nullptr, at.path.filename().string(), ContentBrowserPanel::icon_for(at.path, false), viewing_asset && !active_document && at.guid == resource_viewer.guid, true, resource_viewer.tab_dirty(i) });
+    }
 
-    std::vector<PanelTab> tabs(entries.size());
-    std::string single;
-    for (size_t i = 0; i < entries.size(); i++) {
-        const Tab& e = entries[i];
-        PanelTab& t = tabs[i];
-        t.name = e.name.c_str();
-        if (e.document) {
-            const std::filesystem::path* p = e.document->asset_path();
-            t.icon = p ? ContentBrowserPanel::icon_for(*p, false) : ICON_FA_FILE;
-            t.active = e.document == active_document;
-            t.closable = true;
-            t.dirty = e.document->dirty();
-        } else if (e.index >= 0) {
-            t.icon = ICON_FA_BOX;
-            t.active = !active_document && scene.active == e.index;
-            t.closable = true;
-            t.dirty = scene.templates[e.index]->dirty();
-        } else {
-            t.icon = ICON_FA_DESKTOP;
-            t.active = !active_document && scene.active == SceneDocument::SCENE;
-            t.dirty = scene.scene_dirty();
-            const RenderView& v = ctx.renderer->main_view;
-            char title[256];
-            const std::string stem = std::filesystem::path(e.name).stem().string();
-            std::snprintf(title, sizeof(title), "%s (%ux%u)", stem.c_str(), v.output_width, v.output_height);
-            single = title;
-            t.name = single.c_str();
+    const float h = ImFloor(p_max.y - p_min.y - ui.space.xs);
+    const float y0 = p_max.y - h;
+    const float pad = ui.titlebar.tab_pad_x;
+    const float icon_w = ImGui::GetFontSize() * 1.2f;
+    const float close_w = h;
+    const float max_w = ImFloor(ImGui::GetFontSize() * 16.0f);
+    const auto own_width = [&](const DocumentTab& t) { return ImMin(max_w, pad * 2.0f + icon_w + ui.space.md + ImGui::CalcTextSize(t.name.c_str()).x + (t.closable ? close_w : 0.0f)); };
+    float natural = 0.0f;
+    for (const DocumentTab& t : tabs) natural += own_width(t) + ui.titlebar.tab_inner_spacing;
+    const float avail = ImMax(1.0f, p_max.x - p_min.x);
+    const float squeeze = natural > avail ? avail / natural : 1.0f;
+
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    float x = p_min.x;
+    int clicked = -1;
+    int closed = -1;
+    for (int i = 0; i < (int)tabs.size(); i++) {
+        const DocumentTab& t = tabs[i];
+        const float own = own_width(t);
+        const float w = ImMax(icon_w + pad * 2.0f, ImFloor(own * squeeze));
+        const ImVec2 a(x, y0);
+        const ImVec2 b(ImMin(x + w, p_max.x), p_max.y);
+        x = b.x + ui.titlebar.tab_inner_spacing;
+        if (b.x <= a.x) break;
+
+        ImGui::PushID(i);
+        ImGui::SetCursorScreenPos(a);
+        ImGui::SetNextItemAllowOverlap();
+        if (ImGui::InvisibleButton("##tab", ImVec2(b.x - a.x, b.y - a.y), ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonMiddle)) {
+            if (ImGui::IsMouseReleased(ImGuiMouseButton_Middle)) { if (t.closable) closed = i; }
+            else clicked = i;
+        }
+        const bool hovered = ImGui::IsItemHovered();
+        if (hovered && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("%s", t.name.c_str());
+        dl->AddRectFilled(a, b, t.active ? ui.color.panel : (hovered ? ui.color.tab_hover : ui.color.tab), ui.titlebar.tab_rounding, ImDrawFlags_RoundCornersTop);
+
+        float label_x1 = b.x - pad;
+        if (t.closable) {
+            const ImVec2 ca(b.x - close_w, a.y);
+            label_x1 = ca.x;
+            ImGui::SetCursorScreenPos(ca);
+            if (ImGui::InvisibleButton("##close", ImVec2(close_w, h))) closed = i;
+            const bool close_hot = ImGui::IsItemHovered();
+            const ImVec2 cb(b.x, b.y);
+            if (close_hot) dl->AddRectFilled(ImVec2(ca.x + 3.0f, ca.y + 3.0f), ImVec2(cb.x - 3.0f, cb.y - 3.0f), ui.color.tool_hover, ui.radius.sm);
+            if (hovered || close_hot || t.active) ui_text_centered(dl, ca, cb, ui.color.text_dim, ICON_FA_XMARK);
+            else if (t.dirty) ui_text_centered(dl, ca, cb, ui.color.text_dim, ICON_FA_CIRCLE);
+        }
+        ImGui::PopID();
+
+        const ImU32 col = t.active ? ui.color.text_hi : ui.color.text_dim;
+        const float ty = ImFloor(a.y + (h - ImGui::GetFontSize()) * 0.5f);
+        dl->PushClipRect(a, ImVec2(label_x1, b.y), true);
+        const ImVec2 is = ImGui::CalcTextSize(t.icon);
+        dl->AddText(ImVec2(ImFloor(a.x + pad + (icon_w - is.x) * 0.5f), ty), col, t.icon);
+        const float tx = a.x + pad + icon_w + ui.space.md;
+        char label[256];
+        std::snprintf(label, sizeof(label), "%s%s", t.name.c_str(), t.dirty && !t.closable ? "*" : "");
+        const std::string fit = ui_ellipsize(label, label_x1 - tx);
+        dl->AddText(ImVec2(tx, ty), col, fit.c_str());
+        dl->PopClipRect();
+    }
+
+    if (clicked >= 0) {
+        const DocumentTab& t = tabs[clicked];
+        active_document = t.document;
+        viewing_asset = t.index <= ASSET_TAB;
+        if (viewing_asset && resource_viewer.activate(ctx, (size_t)(ASSET_TAB - t.index))) resource_viewer.inspect(ctx);
+        else {
+            resource_viewer.inspecting = false;
+            if (!t.document) scene.activate(ctx, t.index);
         }
     }
-
-    const PanelTabResult r = panel_tab_bar(tabs.data(), (int)tabs.size(), p_min, p_max, true);
-    if (r.clicked >= 0) {
-        const Tab& e = entries[r.clicked];
-        active_document = e.document;
-        if (!e.document) scene.activate(ctx, e.index);
+    if (closed >= 0) {
+        const DocumentTab& t = tabs[closed];
+        if (t.index <= ASSET_TAB) resource_viewer.close_tab(ctx, (size_t)(ASSET_TAB - t.index));
+        else if (t.document) ctx.documents->close(t.document->kind, t.document->guid);
+        else if (t.index >= 0) scene.close_template(ctx, t.index, false);
     }
-    if (r.closed >= 0) {
-        const Tab& e = entries[r.closed];
-        if (e.document) ctx.documents->close(e.document->kind, e.document->guid);
-        else if (e.index >= 0) scene.close_template(ctx, e.index, false);
-    }
-    if (r.menu) viewport_window_toggle("Game Settings");
-}
-
-void Workspace::_draw_center(EditorContext& ctx, ImVec2 p_min, ImVec2 p_max)
-{
-    const UiStyle& ui = ui_style();
-    const float header_h = panel_header_height();
-    if (p_max.y - p_min.y < header_h + 2.0f || p_max.x - p_min.x < 2.0f) return;
-    _draw_tabs(ctx, p_min, ImVec2(p_max.x, p_min.y + header_h));
-    const ImVec2 body(p_min.x, p_min.y + header_h);
-
-    EditorDocument* d = active_document;
-    if (!d) {
-        scene.draw_view(ctx, body, p_max);
-        return;
-    }
-    const ImVec2 bar_max(p_max.x, body.y + ui.row);
-    if (bar_max.y + 2.0f > p_max.y) return;
-    ImGui::GetWindowDrawList()->AddRectFilled(body, bar_max, ui.color.view_bar);
-    Viewport::draw_bar(body, bar_max, false);
-    const ImVec2 view_min(body.x, bar_max.y);
-    ImGui::GetWindowDrawList()->AddRectFilled(view_min, p_max, ui.color.panel);
-    ImGui::SetCursorScreenPos(view_min);
-    ImGui::PushID(d);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-    const bool visible = ImGui::BeginChild("##document_view", ImVec2(p_max.x - view_min.x, p_max.y - view_min.y), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground);
-    ImGui::PopStyleVar();
-    if (visible && d->_created) {
-        const bool lock = d->locked(ctx);
-        if (lock) ImGui::BeginDisabled();
-        d->on_update(ctx, ImGui::GetIO().DeltaTime);
-        if (lock) ImGui::EndDisabled();
-        if (viewport_view().stats && d->preview_scene()) Viewport::draw_stats(ctx, view_min);
-        ImGui::Dummy(ImVec2(0.0f, 0.0f));
-    }
-    ImGui::EndChild();
-    ImGui::PopID();
+    return x;
 }
 
 void Workspace::draw(EditorContext& ctx)
 {
+    const UiStyle& ui = ui_style();
     _sync_document_panels(ctx);
-    layout.center = [this](EditorContext& r_ctx, ImVec2 p_min, ImVec2 p_max) { _draw_center(r_ctx, p_min, p_max); };
-    layout.draw(ctx, [this](EditorContext& r_ctx, ImVec2 p_min, ImVec2 p_max) { _draw_toolbar(r_ctx, p_min, p_max); });
-    if (resource_viewer.kind != ViewerKind::NONE && !layout.is_open(&resource_viewer) && !resource_viewer.close(ctx)) layout.open(&resource_viewer);
+
+    ImGuiViewport* vp = ImGui::GetMainViewport();
+    ImGui::SetNextWindowPos(vp->WorkPos);
+    ImGui::SetNextWindowSize(vp->WorkSize);
+    ImGui::SetNextWindowViewport(vp->ID);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, ui.color.editor_border);
+    ImGui::Begin("##EditorHost", nullptr,
+        ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse |
+        ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus |
+        ImGuiWindowFlags_NoNavFocus | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse
+    );
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar(3);
+    const ImVec2 origin = ImGui::GetCursorScreenPos();
+    const ImVec2 extent = ImGui::GetContentRegionAvail();
+    layout.draw(ctx, origin, ImVec2(origin.x + extent.x, origin.y + extent.y));
+    ImGui::End();
+
+    if (resource_viewer.tabs.empty()) viewing_asset = false;
+    else if (resource_viewer.kind == ViewerKind::NONE && viewing_asset && resource_viewer.activate(ctx, resource_viewer.tabs.size() - 1)) resource_viewer.inspect(ctx);
     scene.end_frame();
 }
 

@@ -1,45 +1,11 @@
 #include <editor/viewport/viewport_windows.h>
-#include <editor/application/editor_context.h>
-#include <core/settings/settings_ui.h>
-#include <imgui.h>
-#include <cstring>
 
 namespace hh {
-
-static constexpr ImVec2 WINDOW_SIZE = ImVec2(520.0f, 420.0f);
 
 UserSettings& editor_game_settings()
 {
     static UserSettings settings;
     return settings;
-}
-
-static void _draw_game_settings(EditorContext&)
-{
-    settings_draw(editor_game_settings(), true);
-}
-
-static ViewportWindow windows[] = {
-    { "Game Settings", _draw_game_settings },
-};
-
-void viewport_window_toggle(const char* p_name)
-{
-    for (ViewportWindow& w : windows) {
-        if (std::strcmp(w.name, p_name) == 0) w.open = !w.open;
-    }
-}
-
-void viewport_windows_draw(EditorContext& ctx)
-{
-    const ImGuiViewport* vp = ImGui::GetMainViewport();
-    for (ViewportWindow& w : windows) {
-        if (!w.open) continue;
-        ImGui::SetNextWindowPos(vp->GetCenter(), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
-        ImGui::SetNextWindowSize(WINDOW_SIZE, ImGuiCond_FirstUseEver);
-        if (ImGui::Begin(w.name, &w.open, ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings)) w.draw(ctx);
-        ImGui::End();
-    }
 }
 
 }

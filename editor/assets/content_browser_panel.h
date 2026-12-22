@@ -28,6 +28,7 @@ struct ContentBrowserPanel : Panel
         std::string lower_name;
         const char* icon = nullptr;
         bool is_dir = false;
+        AssetInfo info;
     };
 
     struct Dir {
@@ -45,6 +46,7 @@ struct ContentBrowserPanel : Panel
     std::unordered_map<std::filesystem::path, Dir> dirs;
     std::unordered_set<std::filesystem::path> open_folders;
     std::filesystem::path root;
+    std::filesystem::path current;
     double last_refresh = -1.0e9;
     bool refresh_requested = false;
     bool root_open = true;
@@ -94,6 +96,8 @@ struct ContentBrowserPanel : Panel
     bool _draw_row(EditorContext& ctx, const Entry& p_entry, uint16_t p_depth, float p_row_h, bool p_show_path, uint64_t p_lines = 0, bool p_last = true);
     float _draw_import_bar(EditorContext& ctx, ImVec2 p_origin);
     void _draw_root(float p_row_h);
+    void _draw_grid(EditorContext& ctx, ImVec2 p_size, const std::vector<const Entry*>& p_items);
+    bool _draw_card(EditorContext& ctx, const Entry& p_entry, ImVec2 p_pos, float p_w, float p_h);
     void _drag_source(const Entry& p_entry);
     void _list_end(EditorContext& ctx);
 
@@ -124,6 +128,7 @@ struct ContentBrowserPanel : Panel
 
     ImGuiWindowFlags window_flags() const override { return ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse; }
     ImVec2 window_padding() const override { return ImVec2(0.0f, 0.0f); }
+    void draw_header(EditorContext& ctx, ToolbarRow& r_row) override;
     void draw_contents(EditorContext& ctx) override;
 };
 
