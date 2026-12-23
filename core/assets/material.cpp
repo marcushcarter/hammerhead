@@ -26,7 +26,39 @@ AlphaMode alpha_mode_from_name(const std::string& p_name, AlphaMode p_fallback)
     return p_fallback;
 }
 
+const char* shading_model_name(ShadingModel p_model)
+{
+    switch (p_model) {
+        case ShadingModel::DEFAULT_LIT: return "Default Lit";
+        case ShadingModel::UNLIT: return "Unlit";
+        case ShadingModel::EYE: return "Eye";
+        case ShadingModel::HAIR: return "Hair";
+        case ShadingModel::COUNT: break;
+    }
+    return "Default Lit";
+}
+
+ShadingModel shading_model_from_name(const std::string& p_name, ShadingModel p_fallback)
+{
+    for (uint8_t i = 0; i < (uint8_t)ShadingModel::COUNT; ++i) {
+        if (p_name == shading_model_name((ShadingModel)i)) return (ShadingModel)i;
+    }
+    return p_fallback;
+}
+
 namespace {
+
+struct LegacyParams
+{
+    AlphaMode alpha_mode;
+    bool two_sided;
+    TextureChannel mask_channel;
+    Guid mask_texture;
+    float alpha_cutoff;
+    glm::vec3 color;
+    float opacity;
+};
+static_assert(sizeof(LegacyParams) == 40 && sizeof(LegacyParams) != sizeof(MaterialParams));
 
 struct Reader
 {
@@ -48,6 +80,7 @@ struct Reader
     }
     void operator()(const char* p_key, TextureChannel& r_v) { r_v = texture_channel_from_name(section[p_key].value_or(std::string{}), r_v); }
     void operator()(const char* p_key, AlphaMode& r_v) { r_v = alpha_mode_from_name(section[p_key].value_or(std::string{}), r_v); }
+    void operator()(const char* p_key, ShadingModel& r_v) { r_v = shading_model_from_name(section[p_key].value_or(std::string{}), r_v); }
 };
 
 struct Writer
@@ -60,11 +93,13 @@ struct Writer
     void operator()(const char* p_key, const glm::vec3& p_v) { out.insert_or_assign(p_key, toml::array{ (double)p_v.x, (double)p_v.y, (double)p_v.z }); }
     void operator()(const char* p_key, TextureChannel p_v) { out.insert_or_assign(p_key, texture_channel_name(p_v)); }
     void operator()(const char* p_key, AlphaMode p_v) { out.insert_or_assign(p_key, alpha_mode_name(p_v)); }
+    void operator()(const char* p_key, ShadingModel p_v) { out.insert_or_assign(p_key, shading_model_name(p_v)); }
 };
 
 template <typename P, typename V>
 void _fields(P& m, V&& v)
 {
+    v("shading_model", m.shading_model);
     v("alpha_mode", m.alpha_mode);
     v("two_sided", m.two_sided);
     v("mask_texture", m.mask_texture);
@@ -72,6 +107,17 @@ void _fields(P& m, V&& v)
     v("alpha_cutoff", m.alpha_cutoff);
     v("color", m.color);
     v("opacity", m.opacity);
+    v("base_color_texture", m.base_color_texture);
+    v("iris_color", m.iris_color);
+    v("iris_center_u", m.iris_center_u);
+    v("iris_center_v", m.iris_center_v);
+    v("iris_radius", m.iris_radius);
+    v("iris_depth", m.iris_depth);
+    v("pupil_size", m.pupil_size);
+    v("flow_texture", m.flow_texture);
+    v("hair_color", m.hair_color);
+    v("strand_variation", m.strand_variation);
+    v("root_darkening", m.root_darkening);
 }
 
 }
@@ -125,11 +171,25 @@ Error Material::load_cooked(const std::filesystem::path& p_path)
     using enum Error;
     AssetHeader header{};
     std::vector<uint8_t> payload;
-    if (!read_cooked_asset(p_path, AssetType::MATERIAL, header, payload) || payload.size() != sizeof(MaterialParams)) return FAILED;
+    if (!read_cooked_asset(p_path, AssetType::MATERIAL, header, payload)) return FAILED;
 
     MaterialParams p;
-    std::memcpy(&p, payload.data(), sizeof(p));
-    if (p.alpha_mode > AlphaMode::BLEND || p.mask_channel > TextureChannel::A) return FAILED;
+    if (payload.size() == sizeof(MaterialParams)) {
+        std::memcpy(&p, payload.data(), sizeof(p));
+    } else if (payload.size() == sizeof(LegacyParams)) {
+        LegacyParams old;
+        std::memcpy(&old, payload.data(), sizeof(old));
+        p.alpha_mode = old.alpha_mode;
+        p.two_sided = old.two_sided;
+        p.mask_channel = old.mask_channel;
+        p.mask_texture = old.mask_texture;
+        p.alpha_cutoff = old.alpha_cutoff;
+        p.color = old.color;
+        p.opacity = old.opacity;
+    } else {
+        return FAILED;
+    }
+    if (p.alpha_mode > AlphaMode::BLEND || p.shading_model >= ShadingModel::COUNT || p.mask_channel > TextureChannel::A) return FAILED;
 
     *this = Material{};
     static_cast<MaterialParams&>(*this) = p;

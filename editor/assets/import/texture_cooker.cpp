@@ -176,7 +176,7 @@ TextureUsage texture_usage_guess(const std::filesystem::path& p_src)
     };
     if (any({ "n", "nrm", "nor", "norm", "normal", "normals", "normalmap", "normalgl", "normaldx", "nrmgl", "nrmdx", "ddn" })) return TextureUsage::NORMAL;
     if (any({ "orm", "arm", "rough", "roughness", "metal", "metallic", "metalness", "ao", "occlusion", "ambientocclusion", "mask", "metallicroughness", "specular", "gloss", "glossiness" })) return TextureUsage::MASK;
-    if (any({ "height", "heightmap", "displacement", "disp", "bump", "depth" })) return TextureUsage::LINEAR;
+    if (any({ "height", "heightmap", "displacement", "disp", "bump", "depth", "flow", "flowmap" })) return TextureUsage::LINEAR;
     return TextureUsage::COLOR;
 }
 

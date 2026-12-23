@@ -38,7 +38,7 @@ struct ImportDialog
     void draw(EditorContext& ctx);
     void _enqueue(Pending&& r_pending);
     void _draw_header(Pending& r_pending);
-    void _draw_model(ModelCooker::Settings& r_settings, bool p_materials);
+    void _draw_model(ModelCooker::Settings& r_settings, bool p_materials, bool p_reimport);
     void _draw_transform(MeshCooker::CookSettings& r_settings);
     void _draw_texture(TextureCooker::CookSettings& r_settings);
     void _apply_to_rest(const Pending& p_pending);

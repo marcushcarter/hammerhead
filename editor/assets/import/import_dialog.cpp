@@ -114,11 +114,12 @@ void ImportDialog::_apply_to_rest(const Pending& p_pending)
             p.model.mesh_settings.scale = p_pending.model.mesh_settings.scale;
         } else if (p_pending.kind != ImportKind::TEXTURE && p.kind != ImportKind::TEXTURE) {
             p.model.mesh_settings = p_pending.model.mesh_settings;
+            p.model.update_materials = p_pending.model.update_materials;
         }
     }
 }
 
-void ImportDialog::_draw_model(ModelCooker::Settings& r_settings, bool p_materials)
+void ImportDialog::_draw_model(ModelCooker::Settings& r_settings, bool p_materials, bool p_reimport)
 {
     MeshCooker::CookSettings& mesh = r_settings.mesh_settings;
     if (ui_category("Mesh")) {
@@ -129,6 +130,10 @@ void ImportDialog::_draw_model(ModelCooker::Settings& r_settings, bool p_materia
     if (p_materials && ui_category("Materials")) {
         ImGui::Checkbox("Generate Materials", &mesh.generate_materials);
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Creates materials and imports their textures for slots that have no material yet");
+        if (p_reimport) {
+            ImGui::Checkbox("Update Materials", &r_settings.update_materials);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Resets color, base color texture, opacity, masking and sidedness of materials that came from this file");
+        }
     }
     ui_category_flush();
 }
@@ -315,7 +320,7 @@ void ImportDialog::draw(EditorContext& ctx)
         _draw_transform(p.model.mesh_settings);
         ui_category_flush();
     }
-    else _draw_model(p.model, true);
+    else _draw_model(p.model, true, p.reimport);
     ui_field_pop_style();
     _draw_footer(ctx, p);
     ImGui::PopID();

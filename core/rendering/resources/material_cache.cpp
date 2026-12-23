@@ -107,13 +107,28 @@ GPUMaterial MaterialCache::_build(const Material& p_material, const TextureCache
 {
     const Material& m = p_material;
     GPUMaterial g = default_material();
-    g.mask_tex = m.mask_texture.valid() ? p_textures.bindless_of(m.mask_texture) : TEXTURE_NONE;
+    const auto tex = [&](Guid p_guid) { return p_guid.valid() ? p_textures.bindless_of(p_guid) : TEXTURE_NONE; };
+    const bool eye = m.shading_model == ShadingModel::EYE;
+    const bool hair = m.shading_model == ShadingModel::HAIR;
+    g.mask_tex = tex(m.mask_texture);
+    g.base_tex = tex(m.base_color_texture);
+    if (eye) {
+        g.model_color = instance_tint(vec4(m.iris_color, 1.0f));
+        g.model_data = packUnorm2x16(vec2(m.iris_center_u, m.iris_center_v));
+        g.model_params = packUnorm4x8(vec4(m.iris_radius, m.iris_depth, m.pupil_size, 0.0f));
+    }
+    if (hair) {
+        g.model_color = instance_tint(vec4(m.hair_color, 1.0f));
+        g.model_data = tex(m.flow_texture);
+        g.model_params = packUnorm4x8(vec4(m.strand_variation, m.root_darkening, 0.0f, 0.0f));
+    }
     g.alpha_cutoff = m.alpha_cutoff;
     g.color = instance_tint(vec4(m.color, m.opacity));
-    g.flags = ((uint32_t)m.alpha_mode << MATERIAL_ALPHA_SHIFT)
+    g.flags = ((uint32_t)m.shading_model & MATERIAL_MODEL_MASK)
+            | ((uint32_t)m.alpha_mode << MATERIAL_ALPHA_SHIFT)
             | (m.two_sided ? MATERIAL_FLAG_TWO_SIDED : 0u)
             | ((uint32_t)m.mask_channel << MATERIAL_MASK_CHANNEL_SHIFT)
-            | (g.mask_tex != TEXTURE_NONE ? MATERIAL_FLAG_UV : 0u);
+            | (eye || (hair && g.model_data != TEXTURE_NONE) || g.mask_tex != TEXTURE_NONE || g.base_tex != TEXTURE_NONE ? MATERIAL_FLAG_UV : 0u);
     return g;
 }
 
@@ -181,6 +196,7 @@ GPUMaterial MaterialCache::default_material()
     g.mask_tex = TEXTURE_NONE;
     g.alpha_cutoff = 0.5f;
     g.color = 0xFFFFFFFFu;
+    g.base_tex = TEXTURE_NONE;
     return g;
 }
 

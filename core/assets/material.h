@@ -12,7 +12,7 @@ namespace hh {
 
 enum class AlphaMode : uint8_t { NONE, MASKED, BLEND };
 
-enum class ShadingModel : uint8_t { DEFAULT_LIT, UNLIT, COUNT };
+enum class ShadingModel : uint8_t { DEFAULT_LIT, UNLIT, EYE, HAIR, COUNT };
 
 const char* alpha_mode_name(AlphaMode p_mode);
 AlphaMode alpha_mode_from_name(const std::string& p_name, AlphaMode p_fallback);
@@ -28,6 +28,20 @@ struct MaterialParams
     float alpha_cutoff = 0.5f;
     glm::vec3 color = glm::vec3(1.0f);
     float opacity = 1.0f;
+    ShadingModel shading_model = ShadingModel::DEFAULT_LIT;
+    Guid base_color_texture;
+
+    glm::vec3 iris_color = glm::vec3(1.0f);
+    float iris_center_u = 0.5f;
+    float iris_center_v = 0.5f;
+    float iris_radius = 0.23f;
+    float iris_depth = 0.45f;
+    float pupil_size = 0.28f;
+
+    Guid flow_texture;
+    glm::vec3 hair_color = glm::vec3(0.45f, 0.196f, 0.1f);
+    float strand_variation = 1.0f;
+    float root_darkening = 1.0f;
 
     bool operator==(const MaterialParams&) const = default;
 };
@@ -50,6 +64,8 @@ struct Material : MaterialParams
     void for_each_texture(F&& p_fn) const
     {
         if (mask_texture.valid()) p_fn(mask_texture);
+        if (base_color_texture.valid()) p_fn(base_color_texture);
+        if (flow_texture.valid()) p_fn(flow_texture);
     }
 
     Error load(const std::filesystem::path& p_path);

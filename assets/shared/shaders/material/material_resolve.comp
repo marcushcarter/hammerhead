@@ -112,6 +112,56 @@ float spec_aa_roughness(float p_roughness, vec3 p_dndx, vec3 p_dndy) {
     return sqrt(sqrt(clamp(a2 + kernel, 0.0, 1.0)));
 }
 
+const float EYE_ETA = 1.0 / 1.336;
+const float EYE_IRIS_SLOPE = 0.45;
+const float EYE_TEXTURE_PUPIL = 0.28;
+const float EYE_LIMBUS_IN = 0.92;
+const float EYE_LIMBUS_OUT = 1.04;
+const float EYE_REFRACT_COS_MIN = 0.2;
+
+vec2 eye_refract(vec2 p_d, float p_r, float p_depth, vec3 p_view, vec3 p_n, vec3 p_t, vec3 p_b) {
+    const vec3 t = normalize(p_t - p_n * dot(p_n, p_t));
+    const vec3 c = cross(p_n, t);
+    const vec3 b = dot(c, p_b) < 0.0 ? -c : c;
+    const vec3 radial = p_r > 1e-4 ? (t * p_d.x + b * p_d.y) / p_r : vec3(0.0);
+    const float slope = EYE_IRIS_SLOPE * p_r;
+    const vec3 front = normalize(p_n * sqrt(1.0 - slope * slope) - radial * slope);
+    const vec3 ft = normalize(t - front * dot(front, t));
+    const vec3 fc = cross(front, ft);
+    const vec3 fb = dot(fc, p_b) < 0.0 ? -fc : fc;
+    const vec3 ray = refract(p_view, p_n, EYE_ETA);
+    return p_d + vec2(dot(ray, ft), dot(ray, fb)) * (p_depth * (1.0 - p_r * p_r) / max(-dot(ray, front), EYE_REFRACT_COS_MIN));
+}
+
+vec3 eye_albedo(Material p_m, vec2 p_uv, vec2 p_dx, vec2 p_dy, vec3 p_view, vec3 p_n, vec3 p_t, vec3 p_b) {
+    const vec2 center = unpackUnorm2x16(p_m.model_data);
+    const vec4 params = unpackUnorm4x8(p_m.model_params);
+    const float radius = max(params.x, 1.0 / 255.0);
+    const float pupil = clamp(params.z, 0.05, 0.95);
+    const vec3 sclera_tint = srgb_to_linear(unpackUnorm4x8(p_m.color).rgb);
+    const vec2 d = (p_uv - center) / radius;
+    const float r = length(d);
+    const bool textured = p_m.base_tex != TEXTURE_NONE;
+    const vec3 sclera = r > EYE_LIMBUS_IN ? (textured ? sample_grad(p_m.base_tex, p_uv, p_dx, p_dy).rgb : vec3(1.0)) * sclera_tint : vec3(0.0);
+    if (r >= EYE_LIMBUS_OUT) return sclera;
+
+    vec2 e = r < 1.0 && dot(p_t, p_t) > 1e-20 ? eye_refract(d, r, params.y, p_view, p_n, p_t, p_b) : d;
+    const float len = min(length(e), EYE_LIMBUS_OUT);
+    e = normalize(e + vec2(1e-6, 0.0));
+    vec3 iris = srgb_to_linear(unpackUnorm4x8(p_m.model_color).rgb);
+    if (textured) {
+        const float source = len < pupil ? len / pupil * EYE_TEXTURE_PUPIL : (len < 1.0 ? mix(EYE_TEXTURE_PUPIL, 1.0, (len - pupil) / (1.0 - pupil)) : len);
+        iris *= sample_grad(p_m.base_tex, center + e * (source * radius), p_dx, p_dy).rgb;
+    } else {
+        const float a = atan(e.y, e.x);
+        const float fibers = sin(a * 41.0 + 3.0 * sin(a * 7.0 + len * 4.0)) * sin(a * 67.0 + 2.0 * sin(a * 13.0));
+        iris *= (1.0 + 0.35 * fibers) * mix(1.25, 0.8, smoothstep(pupil, 1.0, len));
+    }
+    iris *= 1.0 - 0.5 * smoothstep(0.8, 1.0, len);
+    iris *= smoothstep(pupil * 0.88, pupil * 1.08, len);
+    return mix(iris, sclera, smoothstep(EYE_LIMBUS_IN, EYE_LIMBUS_OUT, r));
+}
+
 struct Object {
     vec3 m0;
     vec3 m1;
@@ -189,6 +239,13 @@ bool resolve_terrain(uint p_vis, ivec2 p_coord, vec2 p_ndc, bool p_motion, out S
         if (prev_clip.w > 0.0) r_s.motion = ((p_ndc - pc.camera.jitter.xy) - (prev_clip.xy / prev_clip.w - pc.camera.jitter.zw)) * 0.5;
     }
     return true;
+}
+
+float hair_shade(Material p_m, vec2 p_uv, vec2 p_dx, vec2 p_dy) {
+    const vec2 strand_root = sample_grad(p_m.model_data, p_uv, p_dx, p_dy).ba;
+    const vec2 strength = unpackUnorm4x8(p_m.model_params).xy;
+    const vec2 shade = mix(vec2(1.0), vec2(0.45, 0.55) + vec2(1.15, 0.75) * strand_root, strength);
+    return shade.x * shade.y;
 }
 
 bool resolve_surface(uint p_vis, vec2 p_ndc, vec3 p_dir, vec3 p_dir_dx, vec3 p_dir_dy, bool p_motion, out Surface r_s) {
@@ -274,9 +331,39 @@ bool resolve_surface(uint p_vis, vec2 p_ndc, vec3 p_dir, vec3 p_dir_dx, vec3 p_d
         flip = dot(ng, p_dir) * dot(ng, n) > 0.0;
     }
 
-    r_s.albedo *= srgb_to_linear(unpackUnorm4x8(m.color).rgb);
     const vec3 side_n = flip ? -n : n;
     r_s.normal = side_n;
+    const uint model = material_model(m);
+    if ((pc.flags & RESOLVE_PLAIN) != 0u) {
+        r_s.albedo = vec3(1.0);
+    } else {
+        const bool flow = model == MODEL_HAIR && m.model_data != TEXTURE_NONE;
+        if (model != MODEL_EYE) r_s.albedo *= srgb_to_linear(unpackUnorm4x8(model == MODEL_HAIR ? m.model_color : m.color).rgb);
+        if (material_has(m, MATERIAL_FLAG_UV) && (m.base_tex != TEXTURE_NONE || model == MODEL_EYE || flow)) {
+            const vec2 uv0 = stream_uv(pc.geometry, streams, lv.x, o.uv_min, o.uv_extent);
+            const vec2 uv1 = stream_uv(pc.geometry, streams, lv.y, o.uv_min, o.uv_extent);
+            const vec2 uv2 = stream_uv(pc.geometry, streams, lv.z, o.uv_min, o.uv_extent);
+            const vec2 uv = uv0 * b.x + uv1 * b.y + uv2 * b.z;
+            vec3 bx, by;
+            vec2 uv_dx = vec2(0.0);
+            vec2 uv_dy = vec2(0.0);
+            if (ray_barycentrics(p_dir_dx, p0, p1, p2, bx)) uv_dx = uv0 * bx.x + uv1 * bx.y + uv2 * bx.z - uv;
+            if (ray_barycentrics(p_dir_dy, p0, p1, p2, by)) uv_dy = uv0 * by.x + uv1 * by.y + uv2 * by.z - uv;
+            if (model == MODEL_EYE) {
+                const vec3 e1 = p1 - p0;
+                const vec3 e2 = p2 - p0;
+                const vec2 d1 = uv1 - uv0;
+                const vec2 d2 = uv2 - uv0;
+                const float side = d1.x * d2.y - d2.x * d1.y < 0.0 ? -1.0 : 1.0;
+                r_s.albedo *= eye_albedo(m, uv, uv_dx, uv_dy, normalize(p_dir), side_n, (e1 * d2.y - e2 * d1.y) * side, (e2 * d1.x - e1 * d2.x) * side);
+            } else if (flow) {
+                r_s.albedo *= hair_shade(m, uv, uv_dx, uv_dy);
+            } else {
+                r_s.albedo *= sample_grad(m.base_tex, uv, uv_dx, uv_dy).rgb;
+            }
+        }
+    }
+    if (model == MODEL_UNLIT) r_s.bits |= GB_MODEL_UNLIT;
     if (max(r_s.emissive.r, max(r_s.emissive.g, r_s.emissive.b)) > 0.0) r_s.bits |= GB_FLAG_EMISSIVE;
     if (o.skin_id != SKIN_NONE) r_s.bits |= GB_FLAG_SKINNED;
     return true;

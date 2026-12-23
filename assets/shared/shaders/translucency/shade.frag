@@ -33,7 +33,11 @@ void main() {
     const TranslucencyItem item = pc.items.data[v_item];
     const vec4 base = unpackUnorm4x8(m.color);
     const vec4 tint = unpackUnorm4x8(item.tint);
-    const vec3 albedo = pc.dev != 0u ? vec3(1.0) : srgb_to_linear(base.rgb) * srgb_to_linear(tint.rgb);
+    vec3 albedo = vec3(1.0);
+    if (pc.dev == 0u) {
+        albedo = srgb_to_linear(base.rgb) * srgb_to_linear(tint.rgb);
+        if (m.base_tex != TEXTURE_NONE) albedo *= texture(sampler2D(u_textures[nonuniformEXT(m.base_tex)], u_samplers[pc.sampler_index]), v_uv).rgb;
+    }
     const float fade = coverage * tint.a * item.opacity;
     const float alpha = material_alpha_mode(m) == ALPHA_BLEND ? base.a : 1.0;
 

@@ -237,8 +237,12 @@ struct GPUMaterial
     uint32_t mask_tex;
     float alpha_cutoff;
     uint32_t color;
+    uint32_t base_tex;
+    uint32_t model_color;
+    uint32_t model_data;
+    uint32_t model_params;
 };
-static_assert(sizeof(GPUMaterial) == 16, "GPUMaterial layout changed");
+static_assert(sizeof(GPUMaterial) == 32, "GPUMaterial layout changed");
 
 inline uint32_t material_unorm8(float p_v)
 {

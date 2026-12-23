@@ -22,6 +22,7 @@ struct ModelCooker
         std::wstring name;
         MeshCooker::CookSettings mesh_settings;
         TextureCooker::CookSettings texture_settings;
+        bool update_materials = false;
     };
 
     struct Job {
