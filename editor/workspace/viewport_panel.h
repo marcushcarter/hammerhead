@@ -6,6 +6,7 @@ namespace hh {
 
 struct Workspace;
 struct EditorDocument;
+struct ViewportView;
 
 struct ViewportPanel : Panel
 {
@@ -19,8 +20,8 @@ struct ViewportPanel : Panel
     ImGuiWindowFlags window_flags() const override { return ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse; }
 
     void _draw_mode(ToolbarRow& r_row);
-    void _draw_shading(ToolbarRow& r_row);
-    void _draw_overlays(ToolbarRow& r_row);
+    void _draw_shading(ToolbarRow& r_row, ViewportView& r_view);
+    void _draw_overlays(ToolbarRow& r_row, ViewportView& r_view, bool p_asset);
     void _draw_play(EditorContext& ctx, ToolbarRow& r_row);
     void _draw_camera(EditorContext& ctx, ToolbarRow& r_row);
     void _draw_document(EditorContext& ctx, EditorDocument& r_document, ImVec2 p_min, ImVec2 p_max);

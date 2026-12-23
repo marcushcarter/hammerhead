@@ -4,6 +4,7 @@
 #include <editor/layout/panel.h>
 #include <editor/viewport/orbit_camera.h>
 #include <editor/viewport/preview_view.h>
+#include <editor/viewport/viewport.h>
 #include <IconsFontAwesome6.h>
 #include <filesystem>
 #include <memory>
@@ -16,6 +17,8 @@ struct Texture;
 struct ToolbarRow;
 struct AssetDocument;
 struct AnimationDocument;
+struct MeshDocument;
+struct RigPreview;
 
 enum class ViewerKind : uint8_t { NONE, TEXTURE, ANIMATION, MESH, MATERIAL };
 
@@ -34,6 +37,8 @@ struct ResourceViewerPanel : Panel
         Guid guid;
         std::filesystem::path path;
         std::unique_ptr<AssetDocument> document;
+        ViewportView view;
+        bool character = false;
     };
 
     ViewerKind kind = ViewerKind::NONE;
@@ -55,7 +60,6 @@ struct ResourceViewerPanel : Panel
     std::vector<Tab> tabs;
     PreviewView preview;
     bool inspecting = false;
-    uint32_t mesh_view = 0;
     uint64_t _seen_selection = 0;
     bool scrubbing = false;
     bool was_playing = false;
@@ -84,6 +88,10 @@ struct ResourceViewerPanel : Panel
     void release(EditorContext& ctx);
     void reload(EditorContext& ctx);
     AnimationDocument* animation() const;
+    MeshDocument* mesh() const;
+    const RigPreview* rig() const;
+    ViewportView* view();
+    void draw_tools(EditorContext& ctx, ToolbarRow& r_row);
     void inspect(EditorContext& ctx);
     void sync_inspect(EditorContext& ctx);
     bool dirty() const;
@@ -94,14 +102,13 @@ struct ResourceViewerPanel : Panel
     const Texture* texture(EditorContext& ctx) const;
     uint8_t visible_channels(EditorContext& ctx) const;
     void _draw_texture_canvas(EditorContext& ctx, ImVec2 p_min, ImVec2 p_max);
-    void _draw_texture_toolbar(EditorContext& ctx);
+    void _draw_texture_tools(EditorContext& ctx, ToolbarRow& r_bar);
     VkImageView _view(EditorContext& ctx, const drivers::DeviceDriverVulkan::Image& p_image);
     void _release_views(EditorContext& ctx);
 
     void _draw_document_canvas(EditorContext& ctx, ImVec2 p_min, ImVec2 p_max);
-    void _draw_document_toolbar(EditorContext& ctx);
+    void _draw_mesh_strip(ImVec2 p_origin);
     void _draw_animation_controls(ToolbarRow& r_bar, float p_reserve);
-    void _draw_mesh_view(ToolbarRow& r_bar);
 
     void _draw_empty(ImVec2 p_min, ImVec2 p_max, const char* p_text);
     void draw_contents(EditorContext& ctx) override;

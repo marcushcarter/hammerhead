@@ -14,6 +14,8 @@
 #include <editor/ui/ui_widgets.h>
 #include <core/base/strings.h>
 #include <editor/ui/toolbar_row.h>
+#include <editor/viewport/tool_strip.h>
+#include <core/rendering/render_path/preview_render_path.h>
 #include <editor/ui/ui_style.h>
 #include <toml++/toml.hpp>
 #include <imgui.h>
@@ -221,6 +223,7 @@ bool ResourceViewerPanel::open_document(EditorContext& ctx, ViewerKind p_kind, G
     doc->viewport.drag.can_zoom = p_kind == ViewerKind::MESH;
     document = std::move(doc);
     if (tab < 0) tabs.push_back({ p_kind, p_guid, p_path, nullptr });
+    else if (p_kind == ViewerKind::MESH) static_cast<MeshDocument&>(*document).character = tabs[tab].character;
     kind = p_kind;
     guid = p_guid;
     path = p_path;
@@ -260,6 +263,39 @@ void ResourceViewerPanel::reload(EditorContext& ctx)
 AnimationDocument* ResourceViewerPanel::animation() const
 {
     return kind == ViewerKind::ANIMATION ? static_cast<AnimationDocument*>(document.get()) : nullptr;
+}
+
+MeshDocument* ResourceViewerPanel::mesh() const
+{
+    return kind == ViewerKind::MESH ? static_cast<MeshDocument*>(document.get()) : nullptr;
+}
+
+const RigPreview* ResourceViewerPanel::rig() const
+{
+    if (const MeshDocument* m = mesh()) return &m->rig_preview;
+    if (const AnimationDocument* a = animation()) return &a->rig_preview;
+    return nullptr;
+}
+
+ViewportView* ResourceViewerPanel::view()
+{
+    const int tab = document ? _find_tab(guid) : -1;
+    return tab >= 0 ? &tabs[tab].view : nullptr;
+}
+
+void ResourceViewerPanel::draw_tools(EditorContext& ctx, ToolbarRow& r_row)
+{
+    if (kind == ViewerKind::TEXTURE) _draw_texture_tools(ctx, r_row);
+    AnimationDocument* anim = animation();
+    if (!anim) return;
+    r_row.gap();
+    const float mesh_w = ImFloor(ImGui::GetFontSize() * MESH_FIELD_EMS);
+    _draw_animation_controls(r_row, mesh_w);
+    r_row.item(mesh_w);
+    if (ImGui::BeginChild("##preview_mesh", ImVec2(mesh_w, ImGui::GetFrameHeight()), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground)) {
+        asset_field(ctx, nullptr, "###viewer_preview_mesh", anim->preview_mesh, AssetType::MESH, "Preview Mesh");
+    }
+    ImGui::EndChild();
 }
 
 void ResourceViewerPanel::inspect(EditorContext& ctx)
@@ -342,7 +378,6 @@ uint8_t ResourceViewerPanel::visible_channels(EditorContext& ctx) const
 
 void ResourceViewerPanel::draw_contents(EditorContext& ctx)
 {
-    const UiStyle& ui = ui_style();
     const Texture* tex = texture(ctx);
     const VkImage image = tex ? tex->image.image : VK_NULL_HANDLE;
     if (image != _image) {
@@ -352,8 +387,7 @@ void ResourceViewerPanel::draw_contents(EditorContext& ctx)
 
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     const ImVec2 avail = ImGui::GetContentRegionAvail();
-    const float bar_h = ui.row;
-    const ImVec2 canvas_max(origin.x + avail.x, origin.y + ImMax(0.0f, avail.y - bar_h));
+    const ImVec2 canvas_max(origin.x + avail.x, origin.y + avail.y);
 
     switch (kind) {
         case ViewerKind::TEXTURE: _draw_texture_canvas(ctx, origin, canvas_max); break;
@@ -361,20 +395,8 @@ void ResourceViewerPanel::draw_contents(EditorContext& ctx)
         default: _draw_document_canvas(ctx, origin, canvas_max); break;
     }
 
-    ImGui::SetCursorScreenPos(ImVec2(origin.x, canvas_max.y));
-    ImGui::BeginChild("##viewer_bar", ImVec2(avail.x, bar_h), ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBackground);
-    switch (kind) {
-        case ViewerKind::TEXTURE: _draw_texture_toolbar(ctx); break;
-        case ViewerKind::NONE: {
-            ToolbarRow bar;
-            bar.begin();
-            bar.end();
-            break;
-        }
-        default: _draw_document_toolbar(ctx); break;
-    }
+    ImGui::SetCursorScreenPos(origin);
     ImGui::Dummy(ImVec2(0.0f, 0.0f));
-    ImGui::EndChild();
 }
 
 void ResourceViewerPanel::_draw_empty(ImVec2 p_min, ImVec2 p_max, const char* p_text)
@@ -390,27 +412,24 @@ void ResourceViewerPanel::_draw_empty(ImVec2 p_min, ImVec2 p_max, const char* p_
     dl->PopClipRect();
 }
 
-void ResourceViewerPanel::_draw_texture_toolbar(EditorContext& ctx)
+void ResourceViewerPanel::_draw_texture_tools(EditorContext& ctx, ToolbarRow& r_bar)
 {
     static constexpr const char* LABELS[4] = { "R##channel_r", "G##channel_g", "B##channel_b", "A##channel_a" };
     static constexpr const char* TIPS[4] = { "Red", "Green", "Blue", "Alpha" };
     const Texture* tex = texture(ctx);
     const uint8_t available = tex ? TextureViewer::channel_mask(TextureViewer::channel_count(tex->image.format)) : 0;
 
-    ToolbarRow bar;
-    bar.begin();
     for (uint32_t i = 0; i < 4; i++) {
         const uint8_t bit = (uint8_t)(1u << i);
         const bool enabled = (available & bit) != 0;
-        if (bar.button(LABELS[i], enabled ? TIPS[i] : "Not in this texture", enabled && (channels & bit), enabled)) channels ^= bit;
+        if (r_bar.button(LABELS[i], enabled ? TIPS[i] : "Not in this texture", enabled && (channels & bit), enabled)) channels ^= bit;
     }
-    bar.gap();
+    r_bar.gap();
     if (tex) {
         char info[64];
         std::snprintf(info, sizeof(info), "%ux%u  %.0f%%", tex->image.extent.width, tex->image.extent.height, zoom * 100.0f);
-        bar.text(info);
+        r_bar.text(info);
     }
-    bar.end();
 }
 
 void ResourceViewerPanel::_draw_texture_canvas(EditorContext& ctx, ImVec2 p_min, ImVec2 p_max)
@@ -480,7 +499,12 @@ void ResourceViewerPanel::_draw_document_canvas(EditorContext& ctx, ImVec2 p_min
 
     if (kind == ViewerKind::MATERIAL) static_cast<MaterialDocument&>(doc).fit(ctx, size.x / size.y);
     preview.grid = doc.viewport.allow_grid;
-    preview.debug_view = kind == ViewerKind::MESH ? mesh_view : 0;
+    const ViewportView* settings = view();
+    preview.debug_view = settings ? (uint32_t)std::clamp(settings->debug_view, 0, DEBUG_VIEW_COUNT - 1) : 0;
+    preview.wireframe = settings && settings->wireframe;
+    preview.freeze = settings && settings->culling_paused;
+    preview.collect_stats = settings && settings->stats;
+    if (const RigPreview* r = rig(); r && settings && settings->overlay == ViewOverlay::BONES) r->draw_bones(preview.lines);
     if (doc.viewport.debug_lines) doc.viewport.debug_lines(preview.lines);
     preview.draw(ctx, doc.preview, doc.orbit.camera, p_min, p_max);
 
@@ -489,10 +513,31 @@ void ResourceViewerPanel::_draw_document_canvas(EditorContext& ctx, ImVec2 p_min
     doc.on_tick(ctx);
     doc.tick(ctx, ImGui::GetIO().DeltaTime);
 
+    const bool stats = settings && settings->stats && preview.path;
+    if (stats) Viewport::draw_stats(ctx, p_min, preview.view, &preview.path->geometry);
+    const float header_h = stats ? ImGui::GetTextLineHeight() * 2.0f + ui.space.xs : 0.0f;
+    if (const MeshDocument* m = mesh(); m && m->idle.ready) {
+        _draw_mesh_strip(ImVec2(p_min.x, p_min.y + header_h));
+        return;
+    }
+    if (stats || _title.empty()) return;
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->PushClipRect(p_min, p_max, true);
-    if (!_title.empty()) dl->AddText(ImVec2(p_min.x + ui.space.md, p_min.y + ui.space.md), ui.color.text_dim, _title.c_str());
+    dl->AddText(ImVec2(p_min.x + ui.space.md, p_min.y + ui.space.md), ui.color.text_dim, _title.c_str());
     dl->PopClipRect();
+}
+
+void ResourceViewerPanel::_draw_mesh_strip(ImVec2 p_origin)
+{
+    MeshDocument* m = mesh();
+    const int tab = _find_tab(guid);
+    if (!m || tab < 0) return;
+    ToolStrip strip;
+    strip.begin(p_origin);
+    if (strip.button("##mesh_static", ICON_FA_CUBE, "Static", !m->character)) m->character = false;
+    if (strip.button("##mesh_character", ICON_FA_USER, "Character: idle motion, framed on the head", m->character)) m->character = true;
+    strip.end();
+    tabs[tab].character = m->character;
 }
 
 void ResourceViewerPanel::_draw_animation_controls(ToolbarRow& r_bar, float p_reserve)
@@ -527,40 +572,6 @@ void ResourceViewerPanel::_draw_animation_controls(ToolbarRow& r_bar, float p_re
         scrubbing = false;
     }
     r_bar.text(time);
-}
-
-static uint32_t _debug_view_index(DebugViewOp p_op)
-{
-    for (uint32_t i = 0; i < (uint32_t)DEBUG_VIEW_COUNT; i++) {
-        if (DEBUG_VIEWS[i].op == p_op) return i;
-    }
-    return 0;
-}
-
-void ResourceViewerPanel::_draw_mesh_view(ToolbarRow& r_bar)
-{
-    const uint32_t views[] = { 0, _debug_view_index(DebugViewOp::TRIANGLES), _debug_view_index(DebugViewOp::MESHLETS) };
-    if (mesh_view >= (uint32_t)DEBUG_VIEW_COUNT) mesh_view = 0;
-    if (!r_bar.dropdown("##mesh_view", DEBUG_VIEWS[mesh_view].name)) return;
-    for (uint32_t v : views) {
-        if (ImGui::Selectable(DEBUG_VIEWS[v].name, v == mesh_view)) mesh_view = v;
-    }
-    r_bar.end_dropdown();
-}
-
-void ResourceViewerPanel::_draw_document_toolbar(EditorContext& ctx)
-{
-    ToolbarRow bar;
-    bar.begin();
-    if (kind == ViewerKind::MESH) _draw_mesh_view(bar);
-    AnimationDocument* anim = animation();
-    const float mesh_w = anim ? ImFloor(ImGui::GetFontSize() * MESH_FIELD_EMS) : 0.0f;
-    _draw_animation_controls(bar, mesh_w);
-    if (anim) {
-        bar.item(mesh_w);
-        asset_field(ctx, nullptr, "###viewer_preview_mesh", anim->preview_mesh, AssetType::MESH, "Preview Mesh");
-    }
-    bar.end();
 }
 
 VkImageView ResourceViewerPanel::_view(EditorContext& ctx, const Image& p_image)

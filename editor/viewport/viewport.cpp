@@ -189,19 +189,19 @@ void Viewport::_draw_cull_frustum(EditorContext& ctx)
     draw.point(eye, 4.0f, style);
 }
 
-void Viewport::draw_stats(EditorContext& ctx, ImVec2 p_pos)
+void Viewport::draw_stats(EditorContext& ctx, ImVec2 p_pos, const RenderView& p_view, const GeometryFeature* p_geometry)
 {
     const UiStyle& ui = ui_style();
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const RenderView& v = ctx.renderer->main_view;
+    const RenderView& v = p_view;
     const float ms = ctx.frame_stats ? ctx.frame_stats->frame_avg : 0.0f;
     const TerrainCache& terrain = ctx.renderer->terrain;
     const uint32_t patches = terrain.owner == &v.frame && terrain.frame_active ? terrain.patch_count : 0u;
     const uint64_t terrain_tris = (uint64_t)patches * TERRAIN_QUARTER_QUADS * TERRAIN_QUARTER_QUADS * 2u;
     uint64_t mesh_tris = 0;
     uint32_t meshlets = 0;
-    if (ctx.render_path) {
-        const GeometryFeature& geo = ctx.render_path->geometry;
+    if (p_geometry) {
+        const GeometryFeature& geo = *p_geometry;
         if (geo.compact_raster_frame) mesh_tris = geo.compact_demand;
         meshlets = geo.stats.phase1_visible + geo.stats.phase2_visible;
     }
@@ -339,7 +339,7 @@ void Viewport::_draw_image(EditorContext& ctx, ImVec2 p_pos, ImVec2 p_size)
     const ImVec2 mouse = ImGui::GetMousePos();
     if (!playing) _asset_drop(ctx, p_pos, p_size);
     if (!ImGui::GetDragDropPayload()) ghost.placed = false;
-    if (view.stats) draw_stats(ctx, p_pos);
+    if (view.stats) draw_stats(ctx, p_pos, ctx.renderer->main_view, ctx.render_path ? &ctx.render_path->geometry : nullptr);
     if (ctx.editor_camera && ctx.editor_camera->fly && ImGui::GetTime() - ctx.editor_camera->speed_changed < SPEED_TOAST_S) {
         const float style_pad = ImGui::GetStyle().FramePadding.x;
         char text[32];

@@ -72,9 +72,45 @@ void MeshDocument::tick(EditorContext& ctx, float)
     if (rig_preview.version != _applied_version) {
         rig_preview.apply(preview, _preview_entity);
         _applied_version = rig_preview.version;
+        idle.bind(rig_preview.skeleton_data());
     }
-    _frame(ctx);
+    const bool keep_view = orbit.keep_view;
+    if (!_character_shown || !idle.ready) _frame(ctx);
+    if (_framed && keep_view && character && idle.ready) _character_shown = true;
     orbit.update();
+    _update_character();
+}
+
+void MeshDocument::_update_character()
+{
+    if (!_framed && !_character_shown) return;
+    const bool show = character && idle.ready;
+    if (show && !_character_shown) {
+        _static_orbit = orbit;
+        orbit.camera.fov_y = radians(HEAD_VIEW_FOV);
+        orbit.target = idle.rest_eyes + HEAD_VIEW_OFFSET * idle.scale;
+        orbit.distance = glm::clamp(HEAD_VIEW_DISTANCE * idle.scale, orbit.min_distance, orbit.max_distance);
+        orbit.yaw = 0.0f;
+        orbit.pitch = 0.0f;
+        orbit.update();
+    }
+    if (!show && _character_shown) {
+        if (_static_orbit) {
+            orbit = *_static_orbit;
+        } else {
+            orbit.camera.fov_y = Camera{}.fov_y;
+            _framed = false;
+        }
+        _static_orbit.reset();
+        orbit.update();
+        if (rig_preview.skeleton_data().joint_count()) rig_preview.pose(rig_preview.skeleton_data().rest.data());
+        rig_preview.apply(preview, _preview_entity);
+    }
+    _character_shown = show;
+    if (!show) return;
+    idle.update(rig_preview.skeleton_data(), ImGui::GetIO().DeltaTime, orbit.camera.position);
+    rig_preview.pose(idle.local.data());
+    rig_preview.apply(preview, _preview_entity);
 }
 
 void MeshDocument::_frame(EditorContext& ctx)

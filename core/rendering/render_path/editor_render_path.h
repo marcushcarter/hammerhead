@@ -19,11 +19,7 @@ struct EditorRenderPath : SceneRenderPath
 
     ImGuiFeature ui;
 
-    bool lit() const override {
-        if (!debug.enabled) return true;
-        const DebugView& d = DEBUG_VIEWS[debug.view < (uint32_t)DEBUG_VIEW_COUNT ? debug.view : 0];
-        return d.op == DebugViewOp::COPY || (d.inputs & DebugViewInputs::LIT);
-    }
+    bool lit() const override { return !debug.enabled || debug_view_lit(debug.view); }
 
     bool world_sdf() const override {
         if (!debug.enabled) return false;

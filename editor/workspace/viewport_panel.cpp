@@ -1,5 +1,7 @@
 #include <editor/workspace/viewport_panel.h>
 #include <core/project/project.h>
+#include <core/rendering/renderer.h>
+#include <core/rendering/render_path/editor_render_path.h>
 #include <core/rendering/features/editor/debug_view.h>
 #include <core/rendering/features/editor/debug_view_menu.h>
 #include <editor/documents/editor_document.h>
@@ -42,9 +44,9 @@ void ViewportPanel::_draw_mode(ToolbarRow& r_row)
     r_row.gap();
 }
 
-void ViewportPanel::_draw_shading(ToolbarRow& r_row)
+void ViewportPanel::_draw_shading(ToolbarRow& r_row, ViewportView& r_view)
 {
-    ViewportView& view = viewport_view();
+    ViewportView& view = r_view;
     static const int LIT = 0;
     static const int SOLID = _debug_view("Dev");
     static const int UNLIT = _debug_view("Base Color");
@@ -72,11 +74,12 @@ void ViewportPanel::_draw_shading(ToolbarRow& r_row)
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Debug view");
 }
 
-void ViewportPanel::_draw_overlays(ToolbarRow& r_row)
+void ViewportPanel::_draw_overlays(ToolbarRow& r_row, ViewportView& r_view, bool p_asset)
 {
-    ViewportView& view = viewport_view();
+    ViewportView& view = r_view;
     if (r_row.dropdown("##overlays", ICON_FA_LAYER_GROUP)) {
         for (int i = 0; i < (int)ViewOverlay::COUNT; i++) {
+            if (p_asset && (ViewOverlay)i != ViewOverlay::NONE && (ViewOverlay)i != ViewOverlay::BONES) continue;
             if (ImGui::MenuItem(view_overlay_name((ViewOverlay)i), nullptr, (int)view.overlay == i)) view.overlay = (ViewOverlay)i;
         }
         ImGui::Separator();
@@ -127,11 +130,19 @@ void ViewportPanel::_draw_camera(EditorContext& ctx, ToolbarRow& r_row)
 
 void ViewportPanel::draw_header(EditorContext& ctx, ToolbarRow& r_row)
 {
-    if (workspace.viewing_asset && !workspace.active_document) return;
+    if (workspace.viewing_asset && !workspace.active_document) {
+        ResourceViewerPanel& viewer = workspace.resource_viewer;
+        if (ViewportView* view = viewer.view()) {
+            _draw_shading(r_row, *view);
+            _draw_overlays(r_row, *view, true);
+        }
+        viewer.draw_tools(ctx, r_row);
+        return;
+    }
     const bool scene_view = !workspace.active_document;
     if (scene_view) _draw_mode(r_row);
-    _draw_shading(r_row);
-    _draw_overlays(r_row);
+    _draw_shading(r_row, viewport_view());
+    _draw_overlays(r_row, viewport_view(), false);
     if (scene_view) _draw_play(ctx, r_row);
     _draw_camera(ctx, r_row);
 }
@@ -148,7 +159,7 @@ void ViewportPanel::_draw_document(EditorContext& ctx, EditorDocument& r_documen
         if (lock) ImGui::BeginDisabled();
         r_document.on_update(ctx, ImGui::GetIO().DeltaTime);
         if (lock) ImGui::EndDisabled();
-        if (viewport_view().stats && r_document.preview_scene()) Viewport::draw_stats(ctx, p_min);
+        if (viewport_view().stats && r_document.preview_scene()) Viewport::draw_stats(ctx, p_min, ctx.renderer->main_view, ctx.render_path ? &ctx.render_path->geometry : nullptr);
         ImGui::Dummy(ImVec2(0.0f, 0.0f));
     }
     ImGui::EndChild();

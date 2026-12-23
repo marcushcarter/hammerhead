@@ -1,5 +1,6 @@
 #include <editor/viewport/preview_view.h>
 #include <core/rendering/renderer.h>
+#include <core/rendering/features/editor/debug_view.h>
 #include <core/rendering/render_path/preview_render_path.h>
 #include <core/settings/settings_apply.h>
 #include <core/settings/user_settings.h>
@@ -18,8 +19,6 @@ Error PreviewView::_ensure(EditorContext& ctx, uint32_t p_width, uint32_t p_heig
 
     Error err = r.view_create(view, p_width, p_height);
     ERR_FAIL_COND_V(err != OK, err);
-    const UserSettings settings;
-    settings_apply_view(settings, view);
 
     path = new PreviewRenderPath();
     path->ctx = r.make_context(view);
@@ -72,7 +71,13 @@ void PreviewView::draw(EditorContext& ctx, const Scene& p_scene, const Camera& p
     path->grid.axis_x_color = vec4(xc.x, xc.y, xc.z, xc.w);
     path->grid.axis_z_color = vec4(zc.x, zc.y, zc.z, zc.w);
     path->lines.mask = (uint32_t)DebugCategory::GENERAL | (uint32_t)DebugCategory::COLLISION | (uint32_t)DebugCategory::BONES;
-    path->debug.view = debug_view;
+    path->debug.view = debug_view < (uint32_t)DEBUG_VIEW_COUNT ? debug_view : 0;
+    path->geometry.wireframe = wireframe;
+    path->geometry.freeze = freeze;
+    path->geometry.collect_stats = collect_stats;
+    static const UserSettings settings;
+    settings_apply_view(settings, view);
+    settings_apply_dev(DEBUG_VIEWS[path->debug.view].dev, view);
     lines.consume(view.frame.debug_lines, ImGui::GetIO().DeltaTime);
     if (ctx.renderer->view_render(view, p_scene) != Error::OK) return;
 

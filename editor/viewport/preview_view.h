@@ -20,6 +20,9 @@ struct PreviewView
     DebugDraw lines;
     bool grid = true;
     uint32_t debug_view = 0;
+    bool wireframe = false;
+    bool freeze = false;
+    bool collect_stats = false;
 
     Error _ensure(EditorContext& ctx, uint32_t p_width, uint32_t p_height);
     void reset();

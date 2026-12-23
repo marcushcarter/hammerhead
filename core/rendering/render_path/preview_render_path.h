@@ -1,6 +1,7 @@
 #pragma once
 #include <core/rendering/render_path/scene_render_path.h>
 #include <core/rendering/features/editor/debug_view_feature.h>
+#include <core/rendering/features/editor/debug_view.h>
 #include <core/rendering/features/editor/grid_feature.h>
 #include <core/rendering/features/editor/preview_output_feature.h>
 
@@ -11,6 +12,8 @@ struct PreviewRenderPath : SceneRenderPath
     DebugViewFeature debug;
     GridFeature grid;
     PreviewOutputFeature output;
+
+    bool lit() const override { return !debug.enabled || debug_view_lit(debug.view); }
 
     void _register_features() override {
         SceneRenderPath::_register_features();

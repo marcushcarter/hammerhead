@@ -16,6 +16,8 @@
 namespace hh {
 
 struct EditorPlay;
+struct RenderView;
+struct GeometryFeature;
 
 enum class ViewOverlay : uint8_t { NONE, COLLISION, BONES, DEBUG_LINES, COUNT };
 enum class ViewAction : uint8_t { SELECT, MOVE, ROTATE, SCALE, ALL, COUNT };
@@ -125,7 +127,7 @@ struct Viewport
     int axis_press = -1;
 
     bool _draw_axis_gizmo(EditorContext& ctx, ImVec2 p_pos, ImVec2 p_size, bool p_hover_ok);
-    static void draw_stats(EditorContext& ctx, ImVec2 p_pos);
+    static void draw_stats(EditorContext& ctx, ImVec2 p_pos, const RenderView& p_view, const GeometryFeature* p_geometry);
     void _draw_image(EditorContext& ctx, ImVec2 p_pos, ImVec2 p_size);
     void _asset_drop(EditorContext& ctx, ImVec2 p_pos, ImVec2 p_size);
 

@@ -125,4 +125,10 @@ static constexpr DebugView DEBUG_VIEWS[] = {
 };
 static constexpr int DEBUG_VIEW_COUNT = (int)(sizeof(DEBUG_VIEWS) / sizeof(DEBUG_VIEWS[0]));
 
+inline bool debug_view_lit(uint32_t p_view)
+{
+    const DebugView& d = DEBUG_VIEWS[p_view < (uint32_t)DEBUG_VIEW_COUNT ? p_view : 0];
+    return d.op == DebugViewOp::COPY || (d.inputs & DebugViewInputs::LIT);
+}
+
 }

@@ -3,9 +3,11 @@
 #include <editor/assets/import/mesh_cooker.h>
 #include <editor/assets/rig_preview.h>
 #include <editor/documents/asset_document.h>
+#include <editor/documents/mesh/character_idle.h>
 #include <editor/ui/ui_style.h>
 #include <IconsFontAwesome6.h>
 #include <filesystem>
+#include <optional>
 #include <vector>
 
 namespace hh {
@@ -15,9 +17,14 @@ struct MeshDocument : AssetDocument
     static constexpr DocumentKind KIND = DocumentKind::MESH;
     static constexpr const char* ICON = ICON_FA_CUBE;
     static constexpr double STATS_POLL_S = 1.0;
+    static constexpr float HEAD_VIEW_FOV = 26.0f;
+    static constexpr float HEAD_VIEW_DISTANCE = 0.85f;
+    static constexpr vec3 HEAD_VIEW_OFFSET = vec3(0.0f, -0.044f, -0.072f);
 
     MeshStats mesh_stats;
     RigPreview rig_preview;
+    CharacterIdle idle;
+    bool character = false;
 
     std::vector<Guid> materials;
     std::vector<Guid> saved_materials;
@@ -29,12 +36,15 @@ struct MeshDocument : AssetDocument
     bool _framed = false;
     uint64_t _framed_version = 0;
     uint64_t _applied_version = 0;
+    bool _character_shown = false;
+    std::optional<OrbitCamera> _static_orbit;
 
     const char* _type_name() const override { return "Mesh"; }
     void _refresh_stats(EditorContext& ctx);
     void _refresh_materials(EditorContext& ctx);
 
     void _frame(EditorContext& ctx);
+    void _update_character();
 
     bool materials_dirty() const { return materials != saved_materials; }
     // The mesh itself is fixed at import; only its material slots are edited here.
