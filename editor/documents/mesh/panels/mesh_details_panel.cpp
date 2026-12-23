@@ -22,6 +22,7 @@ void MeshDetailsPanel::_draw_warnings(EditorContext& ctx)
     (void)ctx;
     const RigPreview& rig = tab->rig_preview;
     if (rig.skinned && rig.missing_joints) ui_warning("%u of %u joints aren't in this skeleton", rig.missing_joints, (uint32_t)rig.rig.joints.size());
+    if (tab->character && tab->idle.ready && !tab->idle.has_shapes) ui_warning("No face shapes in this mesh, so it can't blink. Reimport it to add them.");
     const uint32_t slots = tab->mesh_stats.slots;
     uint32_t empty = 0;
     for (uint32_t i = 0; i < slots; ++i) {
@@ -43,6 +44,7 @@ void MeshDetailsPanel::draw_contents(EditorContext& ctx)
         ImGui::Text("Triangles: %s", fmt_count(s.triangles));
         ImGui::Text("Material Slots: %u", s.slots);
         if (s.joints) ImGui::Text("Joints: %u", s.joints);
+        if (s.morphs) ImGui::Text("Face Shapes: %u", s.morphs);
         ImGui::Text("Meshlets: %s", fmt_count(s.meshlets));
         ImGui::Text("Meshlet Vertices: %s", fmt_count(s.meshlet_vertices));
         ImGui::Text("Meshlet Triangles: %s", fmt_count(s.meshlet_triangles));

@@ -16,6 +16,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <glm/gtc/constants.hpp>
+#include <glm/gtc/packing.hpp>
 
 namespace hh {
 
@@ -240,6 +241,157 @@ std::vector<MeshLod> mesh_gpu_lods(const MeshData& p_data)
     return lods;
 }
 
+static MeshMorphHeader _morph_header(const std::vector<uint32_t>& p_words)
+{
+    MeshMorphHeader h{};
+    if (p_words.size() >= MESH_MORPH_HEADER_WORDS) std::memcpy(&h, p_words.data(), sizeof(h));
+    return h;
+}
+
+static float _snorm16(uint32_t p_bits)
+{
+    return (float)(int16_t)(uint16_t)p_bits / 32767.0f;
+}
+
+static std::vector<uint32_t> _build_morphs(const MeshSource& p_src, const MeshData& p_data, const std::vector<uint32_t>& p_source_of)
+{
+    std::vector<uint32_t> words;
+    if (p_src.morph_names.empty() || p_src.morphs.empty()) return words;
+
+    std::vector<MeshMorphDelta> deltas = p_src.morphs;
+    std::stable_sort(deltas.begin(), deltas.end(), [](const MeshMorphDelta& a, const MeshMorphDelta& b) { return a.vertex < b.vertex; });
+    std::vector<uint32_t> first(p_src.positions.size() + 1, 0u);
+    float scale = 0.0f;
+    for (const MeshMorphDelta& d : deltas) {
+        first[(size_t)d.vertex + 1]++;
+        scale = std::max({ scale, std::abs(d.position.x), std::abs(d.position.y), std::abs(d.position.z) });
+    }
+    for (size_t v = 1; v < first.size(); v++) first[v] += first[v - 1];
+    scale = std::max(scale, 1e-9f);
+
+    std::string names;
+    for (const std::string& n : p_src.morph_names) names.append(n).push_back('\0');
+    names.resize((names.size() + 3) / 4 * 4, '\0');
+
+    MeshMorphHeader h{};
+    h.count = (uint32_t)p_src.morph_names.size();
+    h.scale = scale;
+    h.entries = MESH_MORPH_HEADER_WORDS + (uint32_t)p_source_of.size() + 1;
+    h.name_bytes = (uint32_t)names.size();
+    for (size_t l = 0; l < p_data.lods.size(); l++) h.lod_vertex[l] = p_data.pages[p_data.lods[l].page_first].vertex_first;
+
+    words.resize(h.entries);
+    uint32_t at = 0;
+    for (size_t v = 0; v < p_source_of.size(); v++) {
+        words[MESH_MORPH_HEADER_WORDS + v] = at;
+        at += first[(size_t)p_source_of[v] + 1] - first[p_source_of[v]];
+    }
+    words[h.entries - 1] = at;
+    h.entry_count = at;
+    words.reserve((size_t)h.entries + (size_t)at * MESH_MORPH_ENTRY_WORDS + names.size() / 4);
+    const auto snorm = [](float p_v, float p_max) { return (int32_t)glm::round(glm::clamp(p_v, -1.0f, 1.0f) * p_max); };
+    for (uint32_t g : p_source_of) {
+        for (uint32_t i = first[g]; i < first[(size_t)g + 1]; i++) {
+            const MeshMorphDelta& d = deltas[i];
+            const vec3 p = d.position / scale;
+            const vec3 n = d.normal * 0.5f;
+            words.push_back(((uint32_t)snorm(p.x, 32767.0f) & 0xFFFFu) | ((uint32_t)snorm(p.y, 32767.0f) << 16));
+            words.push_back(((uint32_t)snorm(p.z, 32767.0f) & 0xFFFFu) | (d.morph << 16));
+            words.push_back(((uint32_t)snorm(n.x, 511.0f) & 0x3FFu) | (((uint32_t)snorm(n.y, 511.0f) & 0x3FFu) << 10) | (((uint32_t)snorm(n.z, 511.0f) & 0x3FFu) << 20));
+        }
+    }
+    std::memcpy(words.data(), &h, sizeof(h));
+    const size_t names_at = words.size();
+    words.resize(names_at + names.size() / 4);
+    std::memcpy(words.data() + names_at, names.data(), names.size());
+    return words;
+}
+
+const char* mesh_validate_morphs(const std::vector<uint32_t>& p_words, uint32_t p_vertex_count)
+{
+    if (p_words.empty()) return nullptr;
+    if (p_words.size() < MESH_MORPH_HEADER_WORDS) return "truncated morph header";
+    const MeshMorphHeader h = _morph_header(p_words);
+    if (h.count == 0 || h.count > MESH_MAX_MORPHS || !(h.scale > 0.0f)) return "bad morphs";
+    if (h.entries != (uint64_t)MESH_MORPH_HEADER_WORDS + p_vertex_count + 1 || h.name_bytes % 4) return "bad morph layout";
+    if ((uint64_t)h.entries + (uint64_t)h.entry_count * MESH_MORPH_ENTRY_WORDS + h.name_bytes / 4 != p_words.size()) return "morph data out of bounds";
+    for (uint32_t base : h.lod_vertex) if (base > p_vertex_count) return "morph lod out of range";
+    uint32_t last = 0;
+    for (uint32_t v = 0; v <= p_vertex_count; v++) {
+        const uint32_t at = p_words[MESH_MORPH_HEADER_WORDS + v];
+        if (at < last || at > h.entry_count) return "bad morph offsets";
+        last = at;
+    }
+    for (uint32_t i = 0; i < h.entry_count; i++) if ((p_words[h.entries + (size_t)i * MESH_MORPH_ENTRY_WORDS + 1] >> 16) >= h.count) return "morph index out of range";
+    return nullptr;
+}
+
+uint32_t mesh_morph_gpu_words(const std::vector<uint32_t>& p_words)
+{
+    const MeshMorphHeader h = _morph_header(p_words);
+    return h.entries + h.entry_count * MESH_MORPH_ENTRY_WORDS;
+}
+
+static void _morph_reach(const std::vector<uint32_t>& p_words, const MeshMorphHeader& p_header, uint32_t p_vertex, vec3& r_lo, vec3& r_hi)
+{
+    r_lo = vec3(0.0f);
+    r_hi = vec3(0.0f);
+    for (uint32_t i = p_words[MESH_MORPH_HEADER_WORDS + p_vertex]; i < p_words[MESH_MORPH_HEADER_WORDS + p_vertex + 1]; i++) {
+        const uint32_t* e = p_words.data() + p_header.entries + (size_t)i * MESH_MORPH_ENTRY_WORDS;
+        const vec3 d = vec3(_snorm16(e[0]), _snorm16(e[0] >> 16), _snorm16(e[1])) * p_header.scale;
+        r_lo += glm::min(d, vec3(0.0f));
+        r_hi += glm::max(d, vec3(0.0f));
+    }
+}
+
+std::vector<float> mesh_build_morph_radii(const MeshData& p_data)
+{
+    std::vector<float> radii;
+    if (p_data.morphs.empty()) return radii;
+    const MeshMorphHeader h = _morph_header(p_data.morphs);
+    radii.assign(p_data.meshlets.size(), 0.0f);
+    for (const MeshPage& page : p_data.pages) {
+        for (uint32_t ci = page.meshlet_first; ci < page.meshlet_first + page.meshlet_count; ci++) {
+            const MeshMeshlet& c = p_data.meshlets[ci];
+            for (uint32_t v = 0; v < c.vertex_count; v++) {
+                vec3 lo, hi;
+                _morph_reach(p_data.morphs, h, page.vertex_first + c.vertex_offset + v, lo, hi);
+                radii[ci] = std::max(radii[ci], length(glm::max(-lo, hi)));
+            }
+        }
+    }
+    return radii;
+}
+
+std::vector<std::string> mesh_morph_names(const std::vector<uint32_t>& p_words)
+{
+    std::vector<std::string> names;
+    if (p_words.empty()) return names;
+    const MeshMorphHeader h = _morph_header(p_words);
+    const char* text = reinterpret_cast<const char*>(p_words.data() + mesh_morph_gpu_words(p_words));
+    size_t at = 0;
+    for (uint32_t i = 0; i < h.count && at < h.name_bytes; i++) {
+        const size_t len = strnlen(text + at, h.name_bytes - at);
+        names.emplace_back(text + at, len);
+        at += len + 1;
+    }
+    names.resize(h.count);
+    return names;
+}
+
+bool mesh_read_morph_names(const std::filesystem::path& p_bin, std::vector<std::string>& r_names)
+{
+    r_names.clear();
+    std::vector<uint8_t> bytes;
+    if (!mesh_read_section(p_bin, MeshSectionType::MORPHS, bytes) || bytes.size() % 4 || bytes.size() < sizeof(MeshMorphHeader)) return false;
+    std::vector<uint32_t> words(bytes.size() / 4);
+    std::memcpy(words.data(), bytes.data(), bytes.size());
+    const MeshMorphHeader h = _morph_header(words);
+    if (h.count > MESH_MAX_MORPHS || (uint64_t)h.entries + (uint64_t)h.entry_count * MESH_MORPH_ENTRY_WORDS + h.name_bytes / 4 != words.size()) return false;
+    r_names = mesh_morph_names(words);
+    return true;
+}
+
 const char* mesh_build(const MeshSource& p_src, MeshData& r_data)
 {
     r_data = {};
@@ -252,6 +404,8 @@ const char* mesh_build(const MeshSource& p_src, MeshData& r_data)
     if (p_src.slot_count == 0) return "mesh has no material slots";
     for (uint32_t v : p_src.indices) if (v >= vertex_count) return "index out of range";
     for (uint32_t s : p_src.tri_slots) if (s >= p_src.slot_count) return "triangle slot out of range";
+    if (p_src.morph_names.size() > MESH_MAX_MORPHS) return "too many morphs";
+    for (const MeshMorphDelta& d : p_src.morphs) if (d.vertex >= vertex_count || d.morph >= p_src.morph_names.size()) return "morph delta out of range";
 
     std::vector<MeshSourceLod> src_lods = p_src.lods;
     std::vector<Meshlet> input = p_src.meshlets;
@@ -289,6 +443,7 @@ const char* mesh_build(const MeshSource& p_src, MeshData& r_data)
     };
     std::vector<Local> local(meshlet_count);
     std::vector<uint32_t> local_vertices;
+    std::vector<uint32_t> source_of;
     std::vector<uint32_t> local_tris;
     std::vector<uint32_t> local_slots;
     local_vertices.reserve(p_src.indices.size() / 2);
@@ -392,6 +547,7 @@ const char* mesh_build(const MeshSource& p_src, MeshData& r_data)
                 if (wide) r_data.tri_slots.insert(r_data.tri_slots.end(), local_slots.begin() + lc.tri_first, local_slots.begin() + lc.tri_first + lc.tri_count);
                 for (uint32_t v = 0; v < lc.vertex_count; v++) {
                     const uint32_t g = local_vertices[lc.vertex_first + v];
+                    source_of.push_back(g);
                     r_data.vertices.push_back(MeshletVertex{ p_src.positions[g], p_src.attributes[g] });
                     if (skinned) r_data.skin.push_back(p_src.skin[g]);
                 }
@@ -425,6 +581,9 @@ const char* mesh_build(const MeshSource& p_src, MeshData& r_data)
     h.uv_extent = p_src.uv_extent;
     h.bounds_sphere = p_src.bounds_sphere;
     r_data.rig = p_src.rig;
+    if (skinned) r_data.morphs = _build_morphs(p_src, r_data, source_of);
+    h.morph_count = _morph_header(r_data.morphs).count;
+    if (const char* why = mesh_validate_morphs(r_data.morphs, h.vertex_count)) return why;
     return mesh_validate(r_data);
 }
 
@@ -636,6 +795,8 @@ void mesh_pack_page(const MeshData& p_tables, uint32_t p_page, const MeshPageDat
         if (joint_lo > joint_hi) joint_lo = joint_hi = 0;
         const uint32_t joint_bits = _bits_for(joint_hi - joint_lo);
         s.skin_format = influences | (joint_bits << 3) | (joint_lo << 8);
+        const size_t meshlet = (size_t)page.meshlet_first + i;
+        if (meshlet < p_tables.morph_radii.size() && p_tables.morph_radii[meshlet] > 0.0f) s.skin_format |= std::max<uint32_t>(glm::packHalf1x16(p_tables.morph_radii[meshlet] * 1.01f), 1u) << MESH_MORPH_RADIUS_SHIFT;
 
         BitWriter sw(r_out.skin);
         for (uint32_t v = 0; v < c.vertex_count; v++) {
@@ -725,16 +886,19 @@ std::vector<MeshJointBox> mesh_build_joint_boxes(const MeshData& p_data)
     std::vector<MeshJointBox> boxes;
     const MeshPayloadHeader& ph = p_data.header;
     const bool wide = p_data.wide_slots();
+    const MeshMorphHeader morph = _morph_header(p_data.morphs);
     auto add = [&](uint32_t p_vertex, uint32_t p_slot) {
         if (p_vertex >= p_data.skin.size() || p_vertex >= p_data.vertices.size()) return;
         const SkinVertex& sv = p_data.skin[p_vertex];
         const vec3 pos = ph.pos_min + vec3(p_data.vertices[p_vertex].position.position) / 65535.0f * ph.pos_extent;
+        vec3 reach_lo(0.0f), reach_hi(0.0f);
+        if (morph.count) _morph_reach(p_data.morphs, morph, p_vertex, reach_lo, reach_hi);
         for (int k = 0; k < 4; k++) {
             if (sv.weights[k] == 0) continue;
             const uint32_t j = sv.joints[k];
             if (j >= boxes.size()) boxes.resize(j + 1, MeshJointBox{ vec3(FLT_MAX), vec3(-FLT_MAX), 0u });
-            boxes[j].min = glm::min(boxes[j].min, pos);
-            boxes[j].max = glm::max(boxes[j].max, pos);
+            boxes[j].min = glm::min(boxes[j].min, pos + reach_lo);
+            boxes[j].max = glm::max(boxes[j].max, pos + reach_hi);
             if (p_slot < 32u) boxes[j].slots |= 1u << p_slot;
         }
     };
@@ -794,7 +958,7 @@ bool mesh_write(const std::filesystem::path& p_bin, Guid p_guid, const MeshData&
     const size_t joint_box_bytes = joint_boxes.size() * sizeof(MeshJointBox);
 
     MeshPayloadHeader header = p_data.header;
-    header.section_count = 7;
+    header.section_count = 8;
 
     const uint64_t sections_at = sizeof(AssetHeader) + sizeof(MeshPayloadHeader) + rig_bytes;
     const uint64_t resident_at = sections_at + header.section_count * sizeof(MeshSection);
@@ -803,7 +967,9 @@ bool mesh_write(const std::filesystem::path& p_bin, Guid p_guid, const MeshData&
     const uint64_t skeleton_at = joint_boxes_at + joint_box_bytes;
     const uint64_t sdf_at = skeleton_at + p_data.skeleton.size();
     const uint64_t sdf_bytes = p_data.sdf.size() * sizeof(uint32_t);
-    const uint64_t materials_at = sdf_at + sdf_bytes;
+    const uint64_t morphs_at = sdf_at + sdf_bytes;
+    const uint64_t morph_bytes = p_data.morphs.size() * sizeof(uint32_t);
+    const uint64_t materials_at = morphs_at + morph_bytes;
     const uint64_t collision_at = materials_at;
     const uint64_t total = collision_at + p_data.collision.size();
     if (total > UINT32_MAX) {
@@ -813,12 +979,13 @@ bool mesh_write(const std::filesystem::path& p_bin, Guid p_guid, const MeshData&
     for (MeshPage& page : pages) page.offset += blobs_at;
     std::memcpy(resident.data() + pages_at, pages.data(), pages.size() * sizeof(MeshPage));
 
-    const MeshSection sections[7] = {
+    const MeshSection sections[8] = {
         { MeshSectionType::RASTER_RESIDENT, 0, resident_at, resident.size() },
         { MeshSectionType::RASTER_PAGES, 0, blobs_at, blobs.size() },
         { MeshSectionType::JOINT_BOXES, 0, joint_boxes_at, joint_box_bytes },
         { MeshSectionType::SKELETON, 0, skeleton_at, p_data.skeleton.size() },
         { MeshSectionType::SDF, 0, sdf_at, sdf_bytes },
+        { MeshSectionType::MORPHS, 0, morphs_at, morph_bytes },
         { MeshSectionType::MATERIALS, 0, materials_at, 0 },
         { MeshSectionType::COLLISION, 0, collision_at, p_data.collision.size() },
     };
@@ -839,12 +1006,13 @@ bool mesh_write(const std::filesystem::path& p_bin, Guid p_guid, const MeshData&
         _append(out, p_data.rig.inverse_binds.data(), p_data.rig.inverse_binds.size());
         _append(out, rig_names.data(), rig_names.size());
     }
-    _append(out, sections, 7);
+    _append(out, sections, 8);
     _append(out, resident.data(), resident.size());
     _append(out, blobs.data(), blobs.size());
     _append(out, joint_boxes.data(), joint_boxes.size());
     _append(out, p_data.skeleton.data(), p_data.skeleton.size());
     _append(out, p_data.sdf.data(), p_data.sdf.size());
+    _append(out, p_data.morphs.data(), p_data.morphs.size());
     _append(out, p_data.collision.data(), p_data.collision.size());
     if (out.size() != total) return false;
 
@@ -901,11 +1069,13 @@ static const char* _open_streamed(std::ifstream& r_file, uint64_t p_file_size, M
     const MeshSection* resident = nullptr;
     const MeshSection* joint_boxes = nullptr;
     const MeshSection* sdf_section = nullptr;
+    const MeshSection* morph_section = nullptr;
     for (const MeshSection& s : r_data.sections) {
         if (s.offset + s.size > p_file_size || s.offset + s.size < s.offset) return "section out of bounds";
         if (s.type == MeshSectionType::RASTER_RESIDENT) resident = &s;
         if (s.type == MeshSectionType::JOINT_BOXES) joint_boxes = &s;
         if (s.type == MeshSectionType::SDF) sdf_section = &s;
+        if (s.type == MeshSectionType::MORPHS) morph_section = &s;
     }
     if (!resident) return "no raster section";
     if (sdf_section && sdf_section->size) {
@@ -939,7 +1109,17 @@ static const char* _open_streamed(std::ifstream& r_file, uint64_t p_file_size, M
         if (page.offset + page.size > p_file_size) return "page out of bounds";
         if ((uint64_t)page.tri_bytes + page.vertex_bytes + page.skin_bytes > page.size) return "page streams out of bounds";
     }
-    return mesh_validate_tables(r_data);
+    if (const char* why = mesh_validate_tables(r_data)) return why;
+    if (morph_section && morph_section->size && r_data.skinned()) {
+        if (morph_section->size % sizeof(uint32_t)) return "bad morphs";
+        const std::vector<uint8_t> words = _read_range(r_file, morph_section->offset, morph_section->size);
+        if (words.size() != morph_section->size) return "truncated morphs";
+        r_data.morphs.resize(words.size() / sizeof(uint32_t));
+        std::memcpy(r_data.morphs.data(), words.data(), words.size());
+        if (const char* why = mesh_validate_morphs(r_data.morphs, h.vertex_count)) return why;
+        r_data.morph_radii = mesh_build_morph_radii(r_data);
+    }
+    return nullptr;
 }
 
 const char* mesh_decode_page(const uint8_t* p_blob, size_t p_size, const MeshPage& p_page, uint32_t p_flags, MeshPageData& r_out)
@@ -1056,6 +1236,7 @@ bool mesh_read_stats(const std::filesystem::path& p_bin, MeshStats& r_stats)
             if (f.read(reinterpret_cast<char*>(&rh), sizeof(rh))) r_stats.joints = rh.joint_count;
         }
         r_stats.vertices = h.source_vertex_count;
+        r_stats.morphs = h.morph_count;
         r_stats.triangles = h.lod0_tri_count;
         r_stats.slots = h.slot_count;
         r_stats.meshlets = h.meshlet_count;

@@ -6,6 +6,7 @@
 #include "common/geometry.glsl"
 #include "common/instances.glsl"
 #include "common/camera.glsl"
+#include "common/morph.glsl"
 
 const uint SKIN_CURR = 0u;
 const uint SKIN_PREV = 3u;
@@ -121,12 +122,28 @@ vec3 skin_cache_normal(SkinCacheBuffer p_cache, SkinRead p_read, uint p_local) {
     return oct_decode_unnormalized(unpackSnorm2x16(p_cache.normals.data[p_read.curr - p_cache.parity * p_cache.vertex_capacity + p_local]));
 }
 
+vec3 skin_local_normal(CameraBuffer p_camera, GeometryBuffer p_geometry, uint p_skin_id, uint p_meshlet, MeshletStreams p_streams, uint p_local, vec3 p_bind) {
+    const SkinInstance skin = p_camera.skins.data[p_skin_id];
+    const Meshlet meshlet = p_geometry.meshlets.data[p_meshlet];
+    SkinCacheBuffer cache = p_camera.skin_cache;
+    SkinRead read;
+    if (skin_cache_lookup(cache, skin, meshlet, read)) return skin_cache_normal(cache, read, p_local);
+    vec3 p = vec3(0.0);
+    vec3 n = p_bind;
+    morph_vertex(p_camera, p_geometry, skin, p_streams.skin_format, meshlet.lod, meshlet.vertex_offset + p_local, SKIN_CURR, p, n);
+    return skin_direction(skin_vertex_rows(p_camera, p_geometry, p_streams, p_local, skin_view_base(skin), SKIN_CURR), n);
+}
+
 vec3 skin_local_position(CameraBuffer p_camera, GeometryBuffer p_geometry, uint p_skin_id, uint p_meshlet, MeshletStreams p_streams, uint p_local, vec3 p_bind, bool p_view) {
     const SkinInstance skin = p_camera.skins.data[p_skin_id];
     SkinCacheBuffer cache = p_camera.skin_cache;
     SkinRead read;
     if ((p_view || !skin_view_split(skin)) && skin_cache_lookup(cache, skin, p_geometry.meshlets.data[p_meshlet], read)) return skin_cache_position(cache, read, p_local);
-    return skin_point(skin_vertex_rows(p_camera, p_geometry, p_streams, p_local, p_view ? skin_view_base(skin) : skin.joint_base, SKIN_CURR), p_bind);
+    vec3 bind = p_bind;
+    vec3 n = vec3(0.0, 0.0, 1.0);
+    const Meshlet meshlet = p_geometry.meshlets.data[p_meshlet];
+    morph_vertex(p_camera, p_geometry, skin, p_streams.skin_format, meshlet.lod, meshlet.vertex_offset + p_local, SKIN_CURR, bind, n);
+    return skin_point(skin_vertex_rows(p_camera, p_geometry, p_streams, p_local, p_view ? skin_view_base(skin) : skin.joint_base, SKIN_CURR), bind);
 }
 
 #endif

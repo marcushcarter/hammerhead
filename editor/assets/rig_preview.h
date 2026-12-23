@@ -3,6 +3,7 @@
 #include <core/scene/scene.h>
 #include <imgui.h>
 #include <filesystem>
+#include <string>
 #include <vector>
 
 namespace hh {
@@ -17,6 +18,8 @@ struct RigPreview
     static constexpr double POLL_S = 1.0;
 
     MeshRig rig;
+    std::vector<std::string> morph_names;
+    std::vector<float> morph_weights;
     bool skinned = false;
     Guid skeleton;
     uint32_t missing_joints = 0;
@@ -36,6 +39,7 @@ struct RigPreview
     void invalidate() { _mesh = Guid{}; }
     const Skeleton& skeleton_data() const { return _skeleton; }
     void pose(const JointTransform* p_local);
+    void pose_morphs(const std::vector<float>& p_weights);
     void apply(Scene& r_world, Entity p_entity) const;
     void draw_bones(DebugDraw& r_draw, const float* p_weights = nullptr) const;
     bool bounds(const GeometryPool& p_geometry, Guid p_mesh, vec3& r_center, float& r_radius) const;

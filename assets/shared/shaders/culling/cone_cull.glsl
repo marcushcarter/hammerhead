@@ -30,6 +30,7 @@ bool meshlet_cone(CameraBuffer p_camera, GeometryBuffer p_geometry, Instance p_i
     if (p_instance.skin_id != SKIN_NONE) {
         if (!skinned_meshlet_rigid(p_geometry, p_meshlet)) return false;
         const SkinInstance skin = p_camera.skins.data[p_instance.skin_id];
+        if (meshlet_morph_radius(skin, meshlet_streams(p_geometry, p_meshlet).skin_format) > 0.0) return false;
         const uint joint = skinned_meshlet_joint_range(p_geometry, p_meshlet).x;
         if (joint >= skin_joints(skin)) return false;
         model = p_model * skinned_joint_matrix(p_camera, skin.joint_base, joint, 0u);

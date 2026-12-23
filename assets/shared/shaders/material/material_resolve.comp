@@ -287,14 +287,25 @@ bool resolve_surface(uint p_vis, vec2 p_ndc, vec3 p_dir, vec3 p_dir_dx, vec3 p_d
         prev1 = tri.l1;
         prev2 = tri.l2;
         if (o.skin_id != SKIN_NONE) {
-            const uint joint_base = skin_view_base(pc.camera.skins.data[o.skin_id]);
+            const SkinInstance skin = pc.camera.skins.data[o.skin_id];
+            const Meshlet meshlet = pc.geometry.meshlets.data[ref.y];
+            const uint joint_base = skin_view_base(skin);
+            if (p_motion) {
+                vec3 unused = tri.n0;
+                morph_vertex(pc.camera, pc.geometry, skin, streams.skin_format, meshlet.lod, meshlet.vertex_offset + lv.x, SKIN_PREV, prev0, unused);
+                morph_vertex(pc.camera, pc.geometry, skin, streams.skin_format, meshlet.lod, meshlet.vertex_offset + lv.y, SKIN_PREV, prev1, unused);
+                morph_vertex(pc.camera, pc.geometry, skin, streams.skin_format, meshlet.lod, meshlet.vertex_offset + lv.z, SKIN_PREV, prev2, unused);
+            }
+            morph_vertex(pc.camera, pc.geometry, skin, streams.skin_format, meshlet.lod, meshlet.vertex_offset + lv.x, SKIN_CURR, tri.l0, tri.n0);
+            morph_vertex(pc.camera, pc.geometry, skin, streams.skin_format, meshlet.lod, meshlet.vertex_offset + lv.y, SKIN_CURR, tri.l1, tri.n1);
+            morph_vertex(pc.camera, pc.geometry, skin, streams.skin_format, meshlet.lod, meshlet.vertex_offset + lv.z, SKIN_CURR, tri.l2, tri.n2);
             const SkinRows k0 = skin_vertex_rows(pc.camera, pc.geometry, streams, lv.x, joint_base, SKIN_CURR);
             const SkinRows k1 = skin_vertex_rows(pc.camera, pc.geometry, streams, lv.y, joint_base, SKIN_CURR);
             const SkinRows k2 = skin_vertex_rows(pc.camera, pc.geometry, streams, lv.z, joint_base, SKIN_CURR);
             if (p_motion) {
-                prev0 = skin_point(skin_vertex_rows(pc.camera, pc.geometry, streams, lv.x, joint_base, SKIN_PREV), tri.l0);
-                prev1 = skin_point(skin_vertex_rows(pc.camera, pc.geometry, streams, lv.y, joint_base, SKIN_PREV), tri.l1);
-                prev2 = skin_point(skin_vertex_rows(pc.camera, pc.geometry, streams, lv.z, joint_base, SKIN_PREV), tri.l2);
+                prev0 = skin_point(skin_vertex_rows(pc.camera, pc.geometry, streams, lv.x, joint_base, SKIN_PREV), prev0);
+                prev1 = skin_point(skin_vertex_rows(pc.camera, pc.geometry, streams, lv.y, joint_base, SKIN_PREV), prev1);
+                prev2 = skin_point(skin_vertex_rows(pc.camera, pc.geometry, streams, lv.z, joint_base, SKIN_PREV), prev2);
             }
             tri.l0 = skin_point(k0, tri.l0);
             tri.l1 = skin_point(k1, tri.l1);

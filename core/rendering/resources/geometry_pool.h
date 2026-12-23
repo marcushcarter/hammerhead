@@ -40,6 +40,7 @@ struct GeometryAddresses
     uint32_t stream_frame;
     uint32_t stream_request_capacity;
     VkDeviceAddress sdfs;
+    VkDeviceAddress morphs;
 };
 
 struct Mesh
@@ -71,6 +72,7 @@ struct GeometryPool
     static constexpr uint32_t MAX_LODS = MAX_MESHES * MESH_MAX_LODS;
     static constexpr uint32_t MAX_PAGES = 4u * 1024 * 1024;
     static constexpr uint32_t MAX_SDF_WORDS = 64u * 1024 * 1024;
+    static constexpr uint32_t MAX_MORPH_WORDS = 64u * 1024 * 1024;
     static constexpr uint32_t SDF_NONE = UINT32_MAX;
     static constexpr uint32_t LOCAL_TRI_SLOT_OVERFLOW = MESH_LOCAL_SLOT_OVERFLOW;
     static constexpr uint32_t MESHLET_SLOT_MIXED = MESH_MESHLET_SLOT_MIXED;
@@ -114,6 +116,7 @@ struct GeometryPool
         ATTRIBUTES,
         MESHLET_CONES,
         SDF,
+        MORPHS,
         COUNT,
     };
 
@@ -139,6 +142,8 @@ struct GeometryPool
         uint32_t skin_vertices = 0;
         uint32_t page = RangeAllocator::INVALID, page_count = 0;
         uint32_t sdf = RangeAllocator::INVALID, sdf_count = 0;
+        uint32_t morph = RangeAllocator::INVALID, morph_words = 0;
+        uint32_t morph_count = 0;
     };
 
     struct JointBox {
@@ -259,6 +264,7 @@ struct GeometryPool
     RangeAllocator skin_alloc;
     RangeAllocator page_alloc;
     RangeAllocator sdf_alloc;
+    RangeAllocator morph_alloc;
     uint32_t meshlet_extent = 0;
     uint32_t max_meshlet_tris = 0;
 
@@ -372,6 +378,8 @@ struct GeometryPool
     void posed_box(uint32_t p_id, const mat4* p_skin, uint32_t p_count, vec3& r_min, vec3& r_max) const;
 
     uint32_t skin_vertices(uint32_t p_id) const { return get(p_id) ? mesh_ranges[p_id].skin_vertices : 0u; }
+    uint32_t morph_count(uint32_t p_id) const { return get(p_id) ? mesh_ranges[p_id].morph_count : 0u; }
+    uint32_t morphs(uint32_t p_id) const { return morph_count(p_id) ? mesh_ranges[p_id].morph : UINT32_MAX; }
     const std::vector<JointBox>* joint_boxes(uint32_t p_id) const {
         return get(p_id) && !mesh_joint_boxes[p_id].empty() ? &mesh_joint_boxes[p_id] : nullptr;
     }

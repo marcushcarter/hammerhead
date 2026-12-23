@@ -48,6 +48,7 @@ Error GeometryPool::initialize(drivers::DeviceDriverVulkan& r_dd, uint32_t p_fra
     _arena_setup(ArenaKind::PAGE_RESIDENT, sizeof(uint32_t), 16u << 10, MAX_PAGES, 0, "geo_page_resident");
     _arena_setup(ArenaKind::PAGE_STAMP, sizeof(uint32_t), 16u << 10, MAX_PAGES, 0, "geo_page_stamp");
     _arena_setup(ArenaKind::SDF, sizeof(uint32_t), 1u << 18, MAX_SDF_WORDS, 0, "geo_sdfs");
+    _arena_setup(ArenaKind::MORPHS, sizeof(uint32_t), 1u << 10, MAX_MORPH_WORDS, 0, "geo_morphs");
 
     address_buffers.resize(frame_count);
     for (Buffer& b : address_buffers) {
@@ -179,6 +180,7 @@ void GeometryPool::begin_frame(uint64_t p_frame_number, uint32_t p_slot, VkDevic
     a.stream_frame = (uint32_t)(frame_number + 1);
     a.stream_request_capacity = STREAM_REQUEST_CAPACITY;
     a.sdfs = _arena(ArenaKind::SDF).buffer.device_address;
+    a.morphs = _arena(ArenaKind::MORPHS).buffer.device_address;
 
     Buffer& b = address_buffers[p_slot];
     dd->buffer_update(b, &a, sizeof(a));
@@ -397,6 +399,7 @@ void GeometryPool::_release(const MeshRanges& p_r)
     skin_alloc.free(p_r.skin, p_r.skin_count);
     page_alloc.free(p_r.page, p_r.page_count);
     sdf_alloc.free(p_r.sdf, p_r.sdf_count);
+    morph_alloc.free(p_r.morph, p_r.morph_words);
 }
 
 void GeometryPool::_retire_buffer(Buffer& r_buffer)
@@ -499,6 +502,7 @@ void GeometryPool::clear()
     skin_alloc.reset(_arena(ArenaKind::SKIN).capacity);
     page_alloc.reset(_arena(ArenaKind::PAGE_RESIDENT).capacity);
     sdf_alloc.reset(_arena(ArenaKind::SDF).capacity);
+    morph_alloc.reset(_arena(ArenaKind::MORPHS).capacity);
     meshlet_extent = 0;
     max_meshlet_tris = 0;
 }
@@ -613,6 +617,8 @@ uint32_t GeometryPool::_load_resident(Guid p_guid, const std::string& p_name, Me
     r.skin_count = skinned ? (uint32_t)skin.size() : 0u;
     r.page_count = h.page_count;
     r.sdf_count = (uint32_t)r_data.sdf.size();
+    r.morph_words = mesh_morph_gpu_words(r_data.morphs);
+    r.morph_count = r.morph_words ? h.morph_count : 0u;
 
     auto reserve = [&](uint32_t& r_offset, RangeAllocator& r_alloc, ArenaKind p_kind, uint32_t p_count) {
         if (p_count == 0) return true;
@@ -621,6 +627,7 @@ uint32_t GeometryPool::_load_resident(Guid p_guid, const std::string& p_name, Me
     };
     const bool reserved =
         reserve(r.sdf, sdf_alloc, ArenaKind::SDF, r.sdf_count) &&
+        reserve(r.morph, morph_alloc, ArenaKind::MORPHS, r.morph_words) &&
         reserve(r.position, position_alloc, ArenaKind::POSITIONS, r.position_count) &&
         reserve(r.attribute, attribute_alloc, ArenaKind::ATTRIBUTES, r.attribute_count) &&
         reserve(r.tri, tri_alloc, ArenaKind::LOCAL_TRIANGLES, r.tri_count) &&
@@ -678,6 +685,7 @@ uint32_t GeometryPool::_load_resident(Guid p_guid, const std::string& p_name, Me
         if (p_bytes) uploads.push_back({ &_arena(p_kind).buffer, p_data, (VkDeviceSize)p_bytes, (VkDeviceSize)p_offset * _arena(p_kind).stride });
     };
     add(ArenaKind::SDF, r.sdf, r_data.sdf.data(), r_data.sdf.size() * sizeof(uint32_t));
+    add(ArenaKind::MORPHS, r.morph, r_data.morphs.data(), (size_t)r.morph_words * sizeof(uint32_t));
     add(ArenaKind::POSITIONS, r.position, positions.data(), positions.size() * sizeof(uint32_t));
     add(ArenaKind::ATTRIBUTES, r.attribute, attributes.data(), attributes.size() * sizeof(uint32_t));
     add(ArenaKind::LOCAL_TRIANGLES, r.tri, r_data.local_tris.data(), r_data.local_tris.size() * sizeof(uint32_t));
@@ -721,6 +729,8 @@ uint32_t GeometryPool::_load_streamed(Guid p_guid, const std::filesystem::path& 
     r.lod_count = h.lod_count;
     r.page_count = h.page_count;
     r.sdf_count = (uint32_t)r_tables.sdf.size();
+    r.morph_words = mesh_morph_gpu_words(r_tables.morphs);
+    r.morph_count = r.morph_words ? h.morph_count : 0u;
 
     auto reserve = [&](uint32_t& r_offset, RangeAllocator& r_alloc, ArenaKind p_kind, uint32_t p_count) {
         if (p_count == 0) return true;
@@ -729,6 +739,7 @@ uint32_t GeometryPool::_load_streamed(Guid p_guid, const std::filesystem::path& 
     };
     const bool reserved =
         reserve(r.sdf, sdf_alloc, ArenaKind::SDF, r.sdf_count) &&
+        reserve(r.morph, morph_alloc, ArenaKind::MORPHS, r.morph_words) &&
         reserve(r.lod, lod_alloc, ArenaKind::LODS, r.lod_count) &&
         reserve(r.page, page_alloc, ArenaKind::PAGE_RESIDENT, r.page_count);
     if (!reserved) {
@@ -830,6 +841,7 @@ uint32_t GeometryPool::_load_streamed(Guid p_guid, const std::filesystem::path& 
         add(ArenaKind::MESHLET_BOUNDS, sp.meshlet, root_bounds[p].data(), root_bounds[p].size() * sizeof(uint32_t));
     }
     add(ArenaKind::SDF, r.sdf, r_tables.sdf.data(), r_tables.sdf.size() * sizeof(uint32_t));
+    add(ArenaKind::MORPHS, r.morph, r_tables.morphs.data(), (size_t)r.morph_words * sizeof(uint32_t));
     const std::vector<MeshLod> gpu_lods = mesh_gpu_lods(r_tables);
     r.skin_vertices = skinned && !gpu_lods.empty() ? gpu_lods[0].vertex_count : 0u;
     add(ArenaKind::LODS, r.lod, gpu_lods.data(), gpu_lods.size() * sizeof(MeshLod));
@@ -856,6 +868,7 @@ uint32_t GeometryPool::_load_streamed(Guid p_guid, const std::filesystem::path& 
     const uint32_t meshlet_count = h.meshlet_count;
     MeshRig rig = std::move(r_tables.rig);
     r_tables.sdf = {};
+    r_tables.morphs = {};
     std::vector<JointBox> joint_boxes = _joint_boxes(r_tables.joint_boxes);
     source->tables = std::make_shared<const MeshData>(std::move(r_tables));
     s.source = std::move(source);

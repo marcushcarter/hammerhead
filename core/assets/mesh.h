@@ -117,7 +117,8 @@ struct MeshPayloadHeader
     uint32_t page_count;
     uint32_t root_page_count;
     uint32_t section_count;
-    uint32_t _pad[5];
+    uint32_t morph_count;
+    uint32_t _pad[4];
     vec3 pos_min, pos_extent;
     vec2 uv_min, uv_extent;
     vec4 bounds_sphere;
@@ -157,7 +158,33 @@ struct MeshPage
 
 static_assert(sizeof(MeshPage) == 48, "MeshPage layout changed");
 
-enum class MeshSectionType : uint32_t { RASTER_RESIDENT = 1, RASTER_PAGES = 2, COLLISION = 5, JOINT_BOXES = 6, SKELETON = 8, MATERIALS = 9, SDF = 11 };
+enum class MeshSectionType : uint32_t { RASTER_RESIDENT = 1, RASTER_PAGES = 2, COLLISION = 5, JOINT_BOXES = 6, SKELETON = 8, MATERIALS = 9, SDF = 11, MORPHS = 12 };
+
+static constexpr uint32_t MESH_MAX_MORPHS = 256;
+static constexpr uint32_t MESH_MORPH_HEADER_WORDS = 12;
+static constexpr uint32_t MESH_MORPH_ENTRY_WORDS = 3;
+static constexpr uint32_t MESH_MORPH_RADIUS_SHIFT = 16;
+
+struct MeshMorphHeader
+{
+    uint32_t count;
+    float scale;
+    uint32_t entries;
+    uint32_t entry_count;
+    uint32_t name_bytes;
+    uint32_t _pad;
+    uint32_t lod_vertex[MESH_MAX_LODS];
+};
+
+static_assert(sizeof(MeshMorphHeader) == MESH_MORPH_HEADER_WORDS * 4, "MeshMorphHeader must match the GPU morph header");
+
+struct MeshMorphDelta
+{
+    uint32_t vertex;
+    uint32_t morph;
+    vec3 position;
+    vec3 normal;
+};
 
 static constexpr uint32_t MESH_SDF_HEADER_WORDS = 8;
 static constexpr uint32_t MESH_SDF_MAX_AXIS = 1023;
@@ -230,6 +257,8 @@ struct MeshSource
     vec2 uv_min = vec2(0.0f), uv_extent = vec2(0.0f);
     vec4 bounds_sphere = vec4(0.0f);
     MeshRig rig;
+    std::vector<std::string> morph_names;
+    std::vector<MeshMorphDelta> morphs;
 };
 
 struct MeshData
@@ -248,6 +277,8 @@ struct MeshData
     std::vector<uint8_t> collision;
     std::vector<MeshJointBox> joint_boxes;
     std::vector<uint32_t> sdf;
+    std::vector<uint32_t> morphs;
+    std::vector<float> morph_radii;
 
     bool skinned() const { return (header.flags & (uint32_t)MeshFlags::SKINNED) != 0; }
     bool wide_slots() const { return (header.flags & (uint32_t)MeshFlags::WIDE_SLOTS) != 0; }
@@ -301,6 +332,7 @@ struct MeshStats
     uint64_t meshlet_triangles = 0;
     uint32_t lods = 0;
     uint32_t joints = 0;
+    uint32_t morphs = 0;
     vec3 size = vec3(0.0f);
     vec3 bounds_min = vec3(0.0f);
 };
@@ -310,6 +342,11 @@ const char* mesh_validate_tables(const MeshData& p_data);
 const char* mesh_validate_page(const MeshData& p_tables, uint32_t p_page, const MeshPageData& p_data);
 const char* mesh_validate(const MeshData& p_data);
 const char* mesh_validate_sdf(const std::vector<uint32_t>& p_words);
+const char* mesh_validate_morphs(const std::vector<uint32_t>& p_words, uint32_t p_vertex_count);
+uint32_t mesh_morph_gpu_words(const std::vector<uint32_t>& p_words);
+std::vector<float> mesh_build_morph_radii(const MeshData& p_data);
+std::vector<std::string> mesh_morph_names(const std::vector<uint32_t>& p_words);
+bool mesh_read_morph_names(const std::filesystem::path& p_bin, std::vector<std::string>& r_names);
 std::vector<MeshJointBox> mesh_build_joint_boxes(const MeshData& p_data);
 bool mesh_write(const std::filesystem::path& p_bin, Guid p_guid, const MeshData& p_data);
 bool mesh_open(const std::filesystem::path& p_bin, MeshData& r_tables, uint32_t& r_version, std::string& r_error);

@@ -20,7 +20,7 @@ void main() {
     const MeshletStreams streams = meshlet_streams(pc.geometry, entry.x);
     const vec4 world = translucency_world(item, mesh, streams, entry.x, local);
     vec3 n = oct_decode(stream_normal_oct(pc.geometry, streams, local));
-    if (item.skin_id != SKIN_NONE) n = skin_direction(skin_vertex_rows(pc.camera, pc.geometry, streams, local, skin_view_base(pc.camera.skins.data[item.skin_id]), SKIN_CURR), n);
+    if (item.skin_id != SKIN_NONE) n = skin_local_normal(pc.camera, pc.geometry, item.skin_id, entry.x, streams, local, n);
     const mat3 m = mat3(item.model);
     const mat3 cofactor = mat3(cross(m[1], m[2]), cross(m[2], m[0]), cross(m[0], m[1]));
     v_world = world.xyz;

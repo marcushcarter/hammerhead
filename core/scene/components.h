@@ -37,6 +37,7 @@ struct PoseComponent
 {
     std::vector<mat4> skin;
     std::vector<mat4> view_skin;
+    std::vector<float> morphs;
     std::vector<JointTransform> local;
     std::vector<mat4> joints;
     Guid skeleton;

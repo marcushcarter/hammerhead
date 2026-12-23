@@ -72,7 +72,7 @@ void MeshDocument::tick(EditorContext& ctx, float)
     if (rig_preview.version != _applied_version) {
         rig_preview.apply(preview, _preview_entity);
         _applied_version = rig_preview.version;
-        idle.bind(rig_preview.skeleton_data());
+        idle.bind(rig_preview.skeleton_data(), rig_preview.morph_names);
     }
     const bool keep_view = orbit.keep_view;
     if (!_character_shown || !idle.ready) _frame(ctx);
@@ -104,12 +104,14 @@ void MeshDocument::_update_character()
         _static_orbit.reset();
         orbit.update();
         if (rig_preview.skeleton_data().joint_count()) rig_preview.pose(rig_preview.skeleton_data().rest.data());
+        rig_preview.pose_morphs({});
         rig_preview.apply(preview, _preview_entity);
     }
     _character_shown = show;
     if (!show) return;
     idle.update(rig_preview.skeleton_data(), ImGui::GetIO().DeltaTime, orbit.camera.position);
     rig_preview.pose(idle.local.data());
+    rig_preview.pose_morphs(idle.weights);
     rig_preview.apply(preview, _preview_entity);
 }
 

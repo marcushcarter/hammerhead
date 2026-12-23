@@ -697,7 +697,10 @@ static uint32_t _skin_reserve(FrameData& r_frame, FrameData::EntityCache& r_cach
     const uint32_t joint_count = std::min<uint32_t>((uint32_t)p_pose.skin.size(), MESH_MAX_JOINTS);
     if (joint_count == 0 || r_frame.skins_scratch.size() >= MAX_SKINNED_INSTANCES) return SKIN_NONE;
     const bool split = p_pose.view_skin.size() == p_pose.skin.size();
-    const uint32_t needed = split ? joint_count * 2 : joint_count;
+    const uint32_t morph_count = p_geometry.morph_count(p_mesh_index);
+    const bool morphed = morph_count > 0 && p_pose.morphs.size() == morph_count;
+    const uint32_t morph_first = split ? joint_count * 2 : joint_count;
+    const uint32_t needed = morph_first + (morphed ? (morph_count + MORPHS_PER_JOINT - 1) / MORPHS_PER_JOINT : 0u);
     if (r_cache.joint_base == UINT32_MAX || r_cache.joint_size != needed) {
         r_frame.joint_release(r_cache);
         const uint32_t base = r_frame.joint_alloc(needed);
@@ -714,9 +717,13 @@ static uint32_t _skin_reserve(FrameData& r_frame, FrameData::EntityCache& r_cach
     uint32_t flags = split ? SKIN_VIEW_SPLIT : 0u;
     if (!p_continuous || moved) flags |= SKIN_DISCONTINUOUS;
 
+    const auto weighted = [](float p_weight) { return p_weight != 0.0f; };
+    const bool active = morphed && (std::any_of(p_pose.morphs.begin(), p_pose.morphs.end(), weighted) || std::any_of(r_cache.prev_morphs.begin(), r_cache.prev_morphs.end(), weighted));
+
     const uint32_t skin_id = (uint32_t)r_frame.skins_scratch.size();
     r_frame.skins_scratch.push_back(SkinInstance{ vec3(0.0f), r_cache.joint_base, vec3(0.0f), joint_count | flags, p_instance_id,
-        ranged ? r_cache.skin_vertex_base : 0u, ranged ? r_cache.skin_vertex_size : 0u, ranged ? r_cache.skin_slot : SKIN_SLOT_NONE });
+        ranged ? r_cache.skin_vertex_base : 0u, ranged ? r_cache.skin_vertex_size : 0u, ranged ? r_cache.skin_slot : SKIN_SLOT_NONE,
+        active ? p_geometry.morphs(p_mesh_index) : MORPH_NONE, r_cache.joint_base + morph_first, {} });
     r_frame.skin_jobs.push_back({ p_entity_index, skin_id, &p_pose, p_mesh_index, p_continuous });
     return skin_id;
 }
@@ -731,6 +738,19 @@ static void _skin_rows(JointMatrices* r_target, const std::vector<mat4>& p_curr,
             jm.curr[r] = _matrix_row(m, r);
             jm.prev[r] = _matrix_row(pm, r);
         }
+    }
+}
+
+static void _morph_rows(JointMatrices* r_target, const std::vector<float>& p_curr, const std::vector<float>& p_prev, bool p_has_prev)
+{
+    const bool prev = p_has_prev && p_prev.size() == p_curr.size();
+    for (size_t first = 0; first < p_curr.size(); first += MORPHS_PER_JOINT) {
+        JointMatrices jm{};
+        for (uint32_t i = 0; i < MORPHS_PER_JOINT && first + i < p_curr.size(); i++) {
+            jm.curr[i / 4][i % 4] = p_curr[first + i];
+            jm.prev[i / 4][i % 4] = prev ? p_prev[first + i] : p_curr[first + i];
+        }
+        *r_target++ = jm;
     }
 }
 
@@ -752,6 +772,7 @@ static void _skin_write(FrameData& r_frame, const FrameData::SkinJob& p_job, con
     JointMatrices* target = r_frame.joint_target + cache.joint_base;
     if (!stored) {
         _skin_rows(target, pose.skin, cache.prev_skin, has_prev, joint_count);
+        if (cache.joint_size > skin.morph_base - cache.joint_base) _morph_rows(r_frame.joint_target + skin.morph_base, pose.morphs, cache.prev_morphs, has_prev);
         if (tracked) {
             cache.written_curr[k] = split ? UINT64_MAX : revision;
             cache.written_prev[k] = split ? UINT64_MAX : prev_revision;
@@ -779,6 +800,7 @@ static void _skin_write(FrameData& r_frame, const FrameData::SkinJob& p_job, con
     cache.prev_box_min = lo;
     cache.prev_box_max = hi;
     cache.prev_skin.assign(pose.skin.begin(), pose.skin.begin() + joint_count);
+    cache.prev_morphs = pose.morphs;
     cache.skin_revision = revision;
     skin.box_min = box_lo;
     skin.box_extent = box_hi - box_lo;

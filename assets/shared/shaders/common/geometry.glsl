@@ -106,6 +106,7 @@ layout(buffer_reference, scalar) readonly buffer GeometryBuffer {
     uint stream_frame;
     uint stream_request_capacity;
     UintBuffer sdfs;
+    UintBuffer morphs;
 };
 
 mat3 obb_quat_axes(vec4 p_q) {

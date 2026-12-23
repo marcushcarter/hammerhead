@@ -1006,6 +1006,8 @@ struct GatheredMesh
     std::vector<SkinVertex> skin_vertices;
     std::vector<std::string> joints;
     std::vector<mat4> inverse_binds;
+    std::vector<std::string> morph_names;
+    std::vector<MeshMorphDelta> morphs;
     std::vector<Meshlet> meshlets;
     std::vector<MeshSourceLod> lods;
     vec3 pos_min, pos_extent;
@@ -1027,6 +1029,36 @@ static i16vec2 _oct_encode(vec3 n)
 
 static const SkinVertex SKIN_RIGID = { u8vec4(0), u8vec4(255, 0, 0, 0) };
 static constexpr float SKIN_WEIGHT_TRIM = 0.05f;
+
+static constexpr float MORPH_POSITION_TRIM = 5e-4f;
+static constexpr float MORPH_NORMAL_TRIM = 0.01f;
+
+static void _gather_morphs(const aiMesh* p_mesh, const aiMatrix3x3& p_lin, const aiMatrix3x3& p_normal, uint32_t p_base, GatheredMesh& r_src)
+{
+    for (uint32_t a = 0; a < p_mesh->mNumAnimMeshes; a++) {
+        const aiAnimMesh* shape = p_mesh->mAnimMeshes[a];
+        if (!shape || !shape->HasPositions() || shape->mNumVertices != p_mesh->mNumVertices) continue;
+        const std::string name = shape->mName.length ? std::string(shape->mName.C_Str()) : "morph" + std::to_string(a);
+        const uint32_t morph = (uint32_t)(std::find(r_src.morph_names.begin(), r_src.morph_names.end(), name) - r_src.morph_names.begin());
+        if (morph == r_src.morph_names.size()) r_src.morph_names.push_back(name);
+
+        const bool normals = shape->HasNormals() && p_mesh->HasNormals();
+        float reach = 0.0f;
+        for (uint32_t v = 0; v < shape->mNumVertices; v++) reach = std::max(reach, (float)(shape->mVertices[v] - p_mesh->mVertices[v]).Length());
+        for (uint32_t v = 0; v < shape->mNumVertices; v++) {
+            const aiVector3D local = shape->mVertices[v] - p_mesh->mVertices[v];
+            const aiVector3D p = p_lin * local;
+            vec3 dn(0.0f);
+            if (normals) {
+                const aiVector3D rest = p_normal * p_mesh->mNormals[v];
+                const aiVector3D n = p_normal * (shape->mNormals[v] - p_mesh->mNormals[v]);
+                dn = vec3(n.x, n.y, n.z) / std::max((float)rest.Length(), 1e-6f);
+            }
+            if ((float)local.Length() <= reach * MORPH_POSITION_TRIM && length(dn) <= MORPH_NORMAL_TRIM) continue;
+            r_src.morphs.push_back({ p_base + v, morph, vec3(p.x, p.y, p.z), dn });
+        }
+    }
+}
 
 static mat4 _to_glm(const aiMatrix4x4& m)
 {
@@ -1060,6 +1092,7 @@ void _gather_node(const aiScene* p_scene, const aiNode* p_node, const aiMatrix4x
         }
         const uint32_t slot = mesh->mMaterialIndex < p_slot_of.size() ? p_slot_of[mesh->mMaterialIndex] : 0u;
         r_vert_slots.resize(r_verts.size(), slot);
+        _gather_morphs(mesh, lin, nrm_mtx, base, r_src);
 
         const bool mesh_skinned = mesh->mNumBones > 0;
         if (mesh_skinned || !r_skin.empty()) r_skin.resize(r_verts.size(), SKIN_RIGID);
@@ -1275,6 +1308,13 @@ static void _apply_import_transform(const MeshCooker::CookSettings& p_settings, 
         }
         v.p += p_settings.translation;
     }
+    for (MeshMorphDelta& d : r_src.morphs) {
+        d.position *= p_settings.scale;
+        if (rotate) {
+            d.position = rot * d.position;
+            d.normal = rot * d.normal;
+        }
+    }
 }
 
 static constexpr float LOD_RATIOS[MESH_LOD_COUNT] = { 1.0f, 0.5f, 0.25f, 0.125f, 0.0625f };
@@ -1478,6 +1518,14 @@ Error MeshCooker::cook_scene(const Job& p_job, const aiScene* p_scene)
         out.rig.skeleton = p_job.guid;
         out.rig.joints = src.joints;
         out.rig.inverse_binds = src.inverse_binds;
+        if (src.morph_names.size() > MESH_MAX_MORPHS) {
+            log_write("MeshCooker: %zu face shapes is over the limit of %u, importing without them.", src.morph_names.size(), MESH_MAX_MORPHS);
+        } else {
+            out.morph_names = std::move(src.morph_names);
+            out.morphs = std::move(src.morphs);
+        }
+    } else if (!src.morph_names.empty()) {
+        log_write("MeshCooker: face shapes need a skinned mesh, ignoring %zu.", src.morph_names.size());
     }
 
     MeshData data;
@@ -1485,6 +1533,7 @@ Error MeshCooker::cook_scene(const Job& p_job, const aiScene* p_scene)
         log_write("MeshCooker: %s: %s", p_job.source.string().c_str(), why);
         return FAILED;
     }
+    if (data.header.morph_count) log_write("MeshCooker: %s: %u face shapes, %.1f KB", p_job.source.string().c_str(), data.header.morph_count, (double)data.morphs.size() * 4.0 / 1024.0);
     data.collision = p_job.collision;
     data.sdf = std::move(sdf);
     if (skinned && p_job.skeleton_data) {

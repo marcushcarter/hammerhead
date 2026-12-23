@@ -155,11 +155,16 @@ struct SkinInstance
     uint32_t vertex_base;
     uint32_t vertex_capacity;
     uint32_t slot;
+    uint32_t morphs;
+    uint32_t morph_base;
+    uint32_t _pad[2];
 };
-static_assert(sizeof(SkinInstance) == 48, "SkinInstance layout changed");
+static_assert(sizeof(SkinInstance) == 64, "SkinInstance layout changed");
 inline constexpr uint32_t SKIN_VIEW_SPLIT = 0x80000000u;
 inline constexpr uint32_t SKIN_DISCONTINUOUS = 0x40000000u;
 inline constexpr uint32_t SKIN_SLOT_NONE = 0xFFFFFFFFu;
+inline constexpr uint32_t MORPH_NONE = 0xFFFFFFFFu;
+inline constexpr uint32_t MORPHS_PER_JOINT = 12;
 
 struct SkinState
 {

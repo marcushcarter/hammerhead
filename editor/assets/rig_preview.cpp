@@ -13,6 +13,7 @@
 #include <editor/viewport/overlay_bar.h>
 #include <IconsFontAwesome6.h>
 #include <imgui_internal.h>
+#include <algorithm>
 #include <cfloat>
 
 namespace hh {
@@ -32,6 +33,9 @@ void RigPreview::refresh(EditorContext& ctx, Guid p_mesh)
             _mesh_time = ec ? std::filesystem::file_time_type{} : t;
             skinned = p_mesh.valid() && mesh_read_rig(bin, rig);
             skeleton = rig.skeleton;
+            morph_names.clear();
+            if (skinned) mesh_read_morph_names(bin, morph_names);
+            morph_weights.assign(morph_names.size(), 0.0f);
             _stale = true;
         }
     }
@@ -78,11 +82,18 @@ void RigPreview::pose(const JointTransform* p_local)
     rig_skin(_global, rig, _map, _skin);
 }
 
+void RigPreview::pose_morphs(const std::vector<float>& p_weights)
+{
+    if (p_weights.size() == morph_weights.size()) morph_weights = p_weights;
+    else std::fill(morph_weights.begin(), morph_weights.end(), 0.0f);
+}
+
 void RigPreview::apply(Scene& r_world, Entity p_entity) const
 {
     PoseComponent* pose = r_world.try_get<PoseComponent>(p_entity);
-    if (!pose || pose->skin == _skin) return;
+    if (!pose || (pose->skin == _skin && pose->morphs == morph_weights)) return;
     pose->skin = _skin;
+    pose->morphs = morph_weights;
     pose->skin_revision++;
 }
 

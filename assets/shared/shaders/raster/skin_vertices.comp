@@ -38,7 +38,8 @@ void main() {
         const SkinInstance skin = pc.camera.skins.data[skin_id];
         const Mesh mesh = pc.geometry.meshes.data[pc.instances.data[skin.instance_id].mesh_id];
         const MeshletStreams streams = meshlet_streams(pc.geometry, meshlet_id);
-        const uint base = skin.vertex_base + pc.geometry.meshlets.data[meshlet_id].vertex_offset;
+        const Meshlet meshlet = pc.geometry.meshlets.data[meshlet_id];
+        const uint base = skin.vertex_base + meshlet.vertex_offset;
         const uint joint_base = skin_view_base(skin);
         const SkinQuant quant = skin_quant(skin);
         const uint vertex_count = meshlet_vertex_count(streams);
@@ -47,8 +48,14 @@ void main() {
         StreamBuffer skin_stream = pc.geometry.skin;
         JointBuffer joint_rows = pc.camera.joints;
         for (uint v = gl_LocalInvocationIndex; v < vertex_count; v += gl_WorkGroupSize.x) {
-            const vec3 p = stream_position_from(positions, streams, v, mesh.pos_min, mesh.pos_extent);
-            const vec3 n = oct_decode_unnormalized(stream_normal_oct_from(attributes, streams, v));
+            vec3 p = stream_position_from(positions, streams, v, mesh.pos_min, mesh.pos_extent);
+            vec3 n = oct_decode_unnormalized(stream_normal_oct_from(attributes, streams, v));
+            vec3 prev_p = p;
+            if (write_prev) {
+                vec3 prev_n = n;
+                morph_vertex(pc.camera, pc.geometry, skin, streams.skin_format, meshlet.lod, meshlet.vertex_offset + v, SKIN_PREV, prev_p, prev_n);
+            }
+            morph_vertex(pc.camera, pc.geometry, skin, streams.skin_format, meshlet.lod, meshlet.vertex_offset + v, SKIN_CURR, p, n);
             uvec4 joints;
             vec4 weights;
             stream_skin_from(skin_stream, streams, v, joints, weights);
@@ -56,7 +63,7 @@ void main() {
             const vec3 sn = skin_direction(curr, n);
             pc.positions.data[curr_half + base + v] = skin_encode_position(quant, skin_point(curr, p));
             pc.normals.data[base + v] = packSnorm2x16(oct_encode(dot(sn, sn) > 0.0 ? sn : vec3(0.0, 0.0, 1.0)));
-            if (write_prev) pc.positions.data[prev_half + base + v] = skin_encode_position(quant, skin_point(skin_blend_from(joint_rows, joint_base, joints, weights, SKIN_PREV), p));
+            if (write_prev) pc.positions.data[prev_half + base + v] = skin_encode_position(quant, skin_point(skin_blend_from(joint_rows, joint_base, joints, weights, SKIN_PREV), prev_p));
         }
     }
 }
