@@ -201,7 +201,7 @@ EyeSurface eye_surface(Material p_m, vec2 p_uv, vec2 p_dx, vec2 p_dy, vec3 p_vie
     s.roughness = mix(params.w, material_roughness(p_m), sclera);
     const float up = -f.d.y * EYE_IRIS_SLOPE;
     s.ao = mix(1.0, mix(0.38, 1.0, 1.0 - smoothstep(0.12, 0.62, up)) * mix(0.65, 1.0, smoothstep(-0.75, -0.2, up)), extra.y);
-    s.custom = gbuffer_pack_eye(f.axis, f.r);
+    s.custom = gbuffer_pack_custom(f.axis, f.r / GB_EYE_RADIUS_MAX);
     return s;
 }
 
@@ -284,8 +284,15 @@ bool resolve_terrain(uint p_vis, ivec2 p_coord, vec2 p_ndc, bool p_motion, out S
     return true;
 }
 
-float hair_shade(Material p_m, vec2 p_uv, vec2 p_dx, vec2 p_dy) {
-    const vec2 strand_root = sample_grad(p_m.model_data, p_uv, p_dx, p_dy).ba;
+const float HAIR_STRAND_TILT = 0.35;
+
+vec3 hair_tangent(vec2 p_flow, float p_strand, vec3 p_n, vec3 p_t, vec3 p_b) {
+    const vec3 along = p_t * p_flow.x + p_b * p_flow.y;
+    const vec3 t = dot(along, along) > 1e-3 ? normalize(along) : p_b;
+    return normalize(t + p_n * ((p_strand - 0.5) * HAIR_STRAND_TILT));
+}
+
+float hair_shade(Material p_m, vec2 strand_root) {
     const vec2 strength = unpackUnorm4x8(p_m.model_params).xy;
     const vec2 shade = mix(vec2(1.0), vec2(0.45, 0.55) + vec2(1.15, 0.75) * strand_root, strength);
     return shade.x * shade.y;
@@ -388,7 +395,7 @@ bool resolve_surface(uint p_vis, vec2 p_ndc, vec3 p_dir, vec3 p_dir_dx, vec3 p_d
     const vec3 side_n = flip ? -n : n;
     r_s.normal = side_n;
     const bool plain = (pc.flags & RESOLVE_PLAIN) != 0u;
-    const uint model = plain && material_model(m) == MODEL_EYE ? MODEL_DEFAULT_LIT : material_model(m);
+    const uint model = plain && gbuffer_has_custom(material_model(m)) ? MODEL_DEFAULT_LIT : material_model(m);
     if (plain) {
         r_s.albedo = vec3(1.0);
     } else {
@@ -398,6 +405,7 @@ bool resolve_surface(uint p_vis, vec2 p_ndc, vec3 p_dir, vec3 p_dir_dx, vec3 p_d
         r_s.metallic = material_metallic(m);
         if (material_has(m, MATERIAL_FLAG_UV)) {
             float eye_ao = 1.0;
+            vec4 hair_flow = vec4(0.5, 1.0, 0.5, 1.0);
             const vec2 uv0 = stream_uv(pc.geometry, streams, lv.x, o.uv_min, o.uv_extent);
             const vec2 uv1 = stream_uv(pc.geometry, streams, lv.y, o.uv_min, o.uv_extent);
             const vec2 uv2 = stream_uv(pc.geometry, streams, lv.z, o.uv_min, o.uv_extent);
@@ -420,7 +428,8 @@ bool resolve_surface(uint p_vis, vec2 p_ndc, vec3 p_dir, vec3 p_dir_dx, vec3 p_d
                 r_s.custom = eye.custom;
                 eye_ao = eye.ao;
             } else if (flow) {
-                r_s.albedo *= hair_shade(m, uv, uv_dx, uv_dy);
+                hair_flow = sample_grad(m.model_data, uv, uv_dx, uv_dy);
+                r_s.albedo *= hair_shade(m, hair_flow.ba);
             } else if (m.base_tex != TEXTURE_NONE) {
                 r_s.albedo *= sample_grad(m.base_tex, uv, uv_dx, uv_dy).rgb;
             }
@@ -432,14 +441,22 @@ bool resolve_surface(uint p_vis, vec2 p_ndc, vec3 p_dir, vec3 p_dir_dx, vec3 p_d
             if (m.ao_tex != TEXTURE_NONE) r_s.ao = mix(1.0, sample_channel(m.ao_tex, material_ao_channel(m), uv, uv_dx, uv_dy, cached_tex, cached), material_ao_scale(m));
             r_s.ao *= eye_ao;
             vec3 t, bt;
-            if (m.normal_tex != TEXTURE_NONE && material_tangents(p1 - p0, p2 - p0, uv1 - uv0, uv2 - uv0, n, t, bt)) {
+            const bool tangents = (m.normal_tex != TEXTURE_NONE || model == MODEL_HAIR) && material_tangents(p1 - p0, p2 - p0, uv1 - uv0, uv2 - uv0, n, t, bt);
+            if (model == MODEL_HAIR) {
+                const vec4 params = unpackUnorm4x8(m.model_params);
+                const vec3 strand = tangents ? hair_tangent(hair_flow.xy * 2.0 - 1.0, hair_flow.z, side_n, t, bt) : normalize(cross(side_n, abs(side_n.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+                r_s.metallic = params.z;
+                r_s.model_value = params.w;
+                r_s.custom = gbuffer_pack_custom(strand, hair_flow.z);
+            }
+            if (tangents && m.normal_tex != TEXTURE_NONE) {
                 const vec3 mapped = material_normal(sample_grad(m.normal_tex, uv, uv_dx, uv_dy).rg, material_normal_scale(m), t, bt, n);
                 r_s.normal = flip ? -mapped : mapped;
             }
         }
     }
     r_s.bits = model & GB_MODEL_MASK;
-    if (model != MODEL_EYE && max(r_s.emissive.r, max(r_s.emissive.g, r_s.emissive.b)) > 0.0) r_s.bits |= GB_FLAG_EMISSIVE;
+    if (!gbuffer_has_custom(model) && max(r_s.emissive.r, max(r_s.emissive.g, r_s.emissive.b)) > 0.0) r_s.bits |= GB_FLAG_EMISSIVE;
     if (o.skin_id != SKIN_NONE) r_s.bits |= GB_FLAG_SKINNED;
     return true;
 }
@@ -488,7 +505,7 @@ void write_surface(ivec2 coord, Surface s) {
     imageStore(u_storage_rg16[pc.normal_slot], coord, vec4(gbuffer_encode_normal(s.normal), 0.0, 0.0));
     imageStore(u_storage_rgba8[pc.albedo_slot], coord, vec4(linear_to_srgb(s.albedo), s.ao));
     imageStore(u_storage_rgba8[pc.surface_slot], coord, vec4(s.roughness, s.metallic, s.model_value, gbuffer_pack_bits(s.bits)));
-    if (gbuffer_model(s.bits) == GB_MODEL_EYE) imageStore(u_storage_r32ui[pc.emissive_slot], coord, uvec4(s.custom));
+    if (gbuffer_has_custom(gbuffer_model(s.bits))) imageStore(u_storage_r32ui[pc.emissive_slot], coord, uvec4(s.custom));
     else if ((s.bits & GB_FLAG_EMISSIVE) != 0u) imageStore(u_storage_r32ui[pc.emissive_slot], coord, uvec4(gbuffer_pack_rgb9e5(s.emissive)));
     if ((pc.flags & RESOLVE_WRITE_MOTION) != 0u) imageStore(u_storage_rg16f[pc.motion_slot], coord, vec4(s.motion, 0.0, 0.0));
 }

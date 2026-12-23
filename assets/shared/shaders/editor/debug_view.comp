@@ -206,7 +206,8 @@ void main() {
         color = vec3(0);
         if (texelFetch(u_textures[nonuniformEXT(pc.depth_index)], coord, 0).r != 0.0) {
             const vec4 surface = texelFetch(u_textures[nonuniformEXT(pc.src_index)], coord, 0);
-            color = srgb_to_linear(vec3(pc.op == OP_ROUGHNESS ? surface.x : surface.y));
+            const float metallic = gbuffer_has_custom(gbuffer_model(gbuffer_unpack_bits(surface.a))) ? 0.0 : surface.y;
+            color = srgb_to_linear(vec3(pc.op == OP_ROUGHNESS ? surface.x : metallic));
         }
     } else if (pc.op == OP_AMBIENT_OCCLUSION) {
         color = vec3(0);

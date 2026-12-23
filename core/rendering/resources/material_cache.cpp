@@ -120,7 +120,7 @@ GPUMaterial MaterialCache::_build(const Material& p_material, const TextureCache
     }
     if (hair) {
         g.model_data = tex(m.flow_texture);
-        g.model_params = packUnorm4x8(vec4(m.strand_variation, m.root_darkening, 0.0f, 0.0f));
+        g.model_params = packUnorm4x8(vec4(m.strand_variation, m.root_darkening, m.hair_specular / HAIR_SPECULAR_MAX, m.hair_backlight));
     }
     if (m.has_surface()) {
         const bool metallic = m.has_metallic();
@@ -140,7 +140,7 @@ GPUMaterial MaterialCache::_build(const Material& p_material, const TextureCache
             | ((uint32_t)m.roughness_channel << MATERIAL_ROUGHNESS_CHANNEL_SHIFT)
             | ((uint32_t)m.metallic_channel << MATERIAL_METALLIC_CHANNEL_SHIFT)
             | ((uint32_t)m.ao_channel << MATERIAL_AO_CHANNEL_SHIFT)
-            | (eye || (hair && g.model_data != TEXTURE_NONE) || g.mask_tex != TEXTURE_NONE || g.base_tex != TEXTURE_NONE || surface_maps ? MATERIAL_FLAG_UV : 0u);
+            | (eye || hair || g.mask_tex != TEXTURE_NONE || g.base_tex != TEXTURE_NONE || surface_maps ? MATERIAL_FLAG_UV : 0u);
     return g;
 }
 

@@ -255,6 +255,8 @@ struct GPUMaterial
 };
 static_assert(sizeof(GPUMaterial) == 56, "GPUMaterial layout changed");
 
+static constexpr float HAIR_SPECULAR_MAX = 2.0f;
+
 inline uint32_t material_unorm8(float p_v)
 {
     return (uint32_t)(glm::clamp(p_v, 0.0f, 1.0f) * 255.0f + 0.5f);

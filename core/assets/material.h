@@ -49,6 +49,8 @@ struct MaterialParams
     Guid flow_texture;
     float strand_variation = 1.0f;
     float root_darkening = 1.0f;
+    float hair_specular = 1.0f;
+    float hair_backlight = 1.0f;
 
     Guid normal_texture;
     Guid roughness_texture;

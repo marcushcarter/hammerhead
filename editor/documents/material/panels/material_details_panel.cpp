@@ -77,6 +77,8 @@ static bool _hair(EditorContext& ctx, Material& r_m)
     } else {
         changed |= asset_field(ctx, "Base Color Map", "###mat_base_tex", r_m.base_color_texture, AssetType::TEXTURE);
     }
+    changed |= ImGui::SliderFloat("Specular", &r_m.hair_specular, 0.0f, 2.0f);
+    changed |= ImGui::SliderFloat("Backlight", &r_m.hair_backlight, 0.0f, 1.0f);
     return changed;
 }
 

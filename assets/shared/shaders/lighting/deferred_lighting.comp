@@ -110,6 +110,10 @@ const float EYE_REFLECTION = 1.4;
 const float EYE_LIMBUS_IN = 0.92;
 const float EYE_LIMBUS_OUT = 1.04;
 const float EYE_IRIS_SLOPE = 0.45;
+const float HAIR_SPECULAR_MAX = 2.0;
+const float HAIR_WIDTH_MIN = 0.35;
+const float HAIR_SHIFT = 0.22;
+const float HAIR_REFLECTION_ROUGHNESS = 0.84;
 const vec3 DEV_SKY = vec3(1.1, 1.15, 1.25);
 const vec3 DEV_GROUND = vec3(0.45);
 
@@ -129,7 +133,8 @@ float contact_shadow(ivec2 p_pixel, vec3 p_world, vec3 p_n, vec3 p_l) {
 
 vec3 eye_shade(ivec2 p_pixel, vec3 p_world, vec3 p_n, vec3 p_v, vec3 p_l, vec3 p_albedo, float p_roughness, float p_occlusion, float p_caustic) {
     float r;
-    const vec3 axis = gbuffer_unpack_eye(texelFetch(u_utextures[nonuniformEXT(pc.emissive_index)], p_pixel, 0).x, r);
+    const vec3 axis = gbuffer_unpack_custom(texelFetch(u_utextures[nonuniformEXT(pc.emissive_index)], p_pixel, 0).x, r);
+    r *= GB_EYE_RADIUS_MAX;
     const float iris = 1.0 - smoothstep(EYE_LIMBUS_IN, EYE_LIMBUS_OUT, r);
     const vec3 body_n = normalize(mix(p_n, axis, EYE_AXIS_BLEND));
     const float wrap = clamp(dot(body_n, p_l) * (1.0 - EYE_WRAP) + EYE_WRAP, 0.0, 1.0);
@@ -146,6 +151,40 @@ vec3 eye_shade(ivec2 p_pixel, vec3 p_world, vec3 p_n, vec3 p_v, vec3 p_l, vec3 p
     vec3 color = albedo * (pc.direct_light.illuminance * (wrap * shadow / PI) + sky_ambient(pc.direct_light, body_n)) * p_occlusion;
     if (n_dot_l > 0.0 && shadow > 0.0) color += min(brdf_specular(p_n, p_v, p_l, vec3(EYE_F0), brdf_alpha(min(p_roughness + EYE_SUN_ROUGHNESS, 1.0), pc.direct_light.angular_radius)) * n_dot_l, vec3(EYE_SUN_MAX)) * pc.direct_light.illuminance * shadow;
     if (pc.reflections != 0u) color += sky_specular(pc.direct_light, reflect(-p_v, p_n), p_roughness) * (brdf_env(vec3(EYE_F0), p_roughness, n_dot_v) * p_occlusion * EYE_REFLECTION);
+    return color;
+}
+
+float hair_lobe(float p_t_dot_lv, float p_shift, float p_width) {
+    const float x = (p_t_dot_lv - p_shift) / p_width;
+    return exp(-0.5 * x * x);
+}
+
+vec3 hair_shade(ivec2 p_pixel, vec3 p_world, vec3 p_n, vec3 p_v, vec3 p_l, vec3 p_albedo, float p_roughness, float p_ao, float p_specular, float p_backlight) {
+    float strand;
+    const vec3 t = gbuffer_unpack_custom(texelFetch(u_utextures[nonuniformEXT(pc.emissive_index)], p_pixel, 0).x, strand);
+    const vec3 tint = sqrt(max(p_albedo, vec3(0.0)));
+    const float n_dot_l = dot(p_n, p_l);
+    const float shift = (strand - 0.5) * HAIR_SHIFT;
+    const float ao = p_ao * p_ao;
+    const float strength = p_specular * HAIR_SPECULAR_MAX * (0.5 + 0.8 * strand);
+    const float shadow = n_dot_l > -2.0 / 3.0 ? sun_shadow_maps(p_world, p_n) : 0.0;
+
+    vec3 color = p_albedo * sky_ambient(pc.direct_light, p_n) * ao;
+    if (shadow > 0.0) {
+        const float width = max(p_roughness * 2.0, HAIR_WIDTH_MIN);
+        const float t_dot_lv = dot(t, p_l) + dot(t, p_v);
+        const vec3 lobes = (0.05 * hair_lobe(t_dot_lv, shift - 0.08, 0.13 * width) + 0.17 * tint * hair_lobe(t_dot_lv, shift + 0.13, 0.24 * width)) / width;
+        const float behind = clamp(0.5 - 0.5 * dot(p_v, p_l), 0.0, 1.0);
+        const float behind2 = behind * behind;
+        vec3 sun = p_albedo * (1.05 / PI * clamp(n_dot_l * 0.6 + 0.4, 0.0, 1.0));
+        sun += lobes * (strength * clamp(n_dot_l + 0.25, 0.0, 1.0));
+        sun += tint * (0.1 * p_backlight * behind2 * behind2 * behind2 * clamp(n_dot_l + 0.4, 0.0, 1.0));
+        color += pc.direct_light.illuminance * shadow * sun;
+    }
+    if (pc.reflections != 0u) {
+        const vec3 r = reflect(-p_v, normalize(p_n + t * shift));
+        color += sky_specular(pc.direct_light, r, min(p_roughness * HAIR_REFLECTION_ROUGHNESS, 1.0)) * (0.035 + 0.12 * tint) * (ao * (0.4 + strand) * strength);
+    }
     return color;
 }
 
@@ -244,9 +283,9 @@ void main() {
     const vec3 l = -pc.direct_light.direction;
     const float n_dot_v = max(dot(n, v), 1e-4);
 
-    if (gbuffer_model(bits) == GB_MODEL_EYE && pc.emissive_index != SS_NONE) {
-        const vec3 eye = eye_shade(p, world, n, v, l, albedo, roughness, ao, surface.z);
-        const vec3 lit = sky_apply_aerial(pc.direct_light, eye * pc.camera.pre_exposure, (vec2(p) + 0.5) / vec2(pc.width, pc.height), distance(world, pc.camera.position.xyz), pc.camera.pre_exposure);
+    if (gbuffer_has_custom(gbuffer_model(bits)) && pc.emissive_index != SS_NONE) {
+        const vec3 radiance = gbuffer_model(bits) == GB_MODEL_EYE ? eye_shade(p, world, n, v, l, albedo, roughness, ao, surface.z) : hair_shade(p, world, n, v, l, albedo, roughness, ao, metallic, surface.z);
+        const vec3 lit = sky_apply_aerial(pc.direct_light, radiance * pc.camera.pre_exposure, (vec2(p) + 0.5) / vec2(pc.width, pc.height), distance(world, pc.camera.position.xyz), pc.camera.pre_exposure);
         imageStore(u_storage_rgba16f[pc.out_slot], p, vec4(min(lit, vec3(HDR_MAX)), 1.0));
         return;
     }

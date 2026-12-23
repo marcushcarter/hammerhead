@@ -124,6 +124,8 @@ void _fields(P& m, V&& v)
     v("flow_texture", m.flow_texture);
     v("strand_variation", m.strand_variation);
     v("root_darkening", m.root_darkening);
+    v("hair_specular", m.hair_specular);
+    v("hair_backlight", m.hair_backlight);
     v("normal_texture", m.normal_texture);
     v("normal_scale", m.normal_scale);
     v("roughness", m.roughness);
