@@ -130,10 +130,6 @@ void EditorPlay::_sync_entity(Entity p_authored)
 
 void EditorPlay::_sync_environment()
 {
-    if (authored->shadows != _shadows) {
-        _shadows = authored->shadows;
-        runtime.shadows = authored->shadows;
-    }
     if (authored->physics != _physics) {
         _physics = authored->physics;
         runtime.physics = authored->physics;
@@ -154,8 +150,6 @@ void EditorPlay::_clone()
     runtime.guid = authored->guid;
     std::memcpy((void*)&_environment, &authored->environment, sizeof(EnvironmentSettings));
     runtime.environment = authored->environment;
-    _shadows = authored->shadows;
-    runtime.shadows = authored->shadows;
     _physics = authored->physics;
     runtime.physics = authored->physics;
     _terrain = authored->terrain;

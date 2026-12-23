@@ -144,6 +144,7 @@ Error ThumbnailCache::_ensure_view(EditorContext& ctx)
         return err;
     }
     render_view.path = path;
+    render_view.near_field_only = true;
 
     world.initialize();
     world.load();

@@ -31,6 +31,7 @@ Error PreviewView::_ensure(EditorContext& ctx, uint32_t p_width, uint32_t p_heig
         return err;
     }
     view.path = path;
+    view.near_field_only = true;
     return OK;
 }
 

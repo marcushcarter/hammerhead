@@ -27,7 +27,6 @@ struct EditorPlay
     LookAtSystem look_at_system;
     Guid scene_guid;
     EnvironmentSettings _environment;
-    ShadowSettings _shadows;
     PhysicsSettings _physics;
     TerrainSettings _terrain;
     bool simulating = false;

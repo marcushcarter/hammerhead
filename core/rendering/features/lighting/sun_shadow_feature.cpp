@@ -495,13 +495,7 @@ Error SunShadowFeature::create_resources()
             cascade_low_frames[c][k] = 0;
         }
     }
-    for (uint32_t c = 0; c < SUN_CASCADE_COUNT; c++) {
-        _create_cascade_passes(c);
-        const uint32_t size = ShadowTuning{}.cascade_size[c];
-        if (!size) continue;
-        const Error err = _create_cascade_image(c, size);
-        ERR_FAIL_COND_V(err != Error::OK, err);
-    }
+    for (uint32_t c = 0; c < SUN_CASCADE_COUNT; c++) _create_cascade_passes(c);
     _create_receiver_passes();
     _create_maps_pass();
     return Error::OK;
@@ -642,7 +636,7 @@ void SunShadowFeature::_cascade_casters(uint32_t p_cascade)
     const uint32_t plane_count = f.direct_light.cascade_plane_count[c];
     const float texel = 2.0f * f.sun_cascade_sphere[c].w / (float)std::max(f.shadow.cascade_size[c], 1u);
     const float min_radius = c == SUN_NEAR_FIELD || c == SUN_DYNAMIC0 ? 0.0f : texel * f.shadow.min_caster_texels;
-    const bool statics = c != SUN_NEAR_FIELD;
+    const bool statics = c != SUN_NEAR_FIELD || f.near_field_only;
     const bool dynamics = c == SUN_NEAR_FIELD || c == SUN_DYNAMIC0 || c == SUN_DYNAMIC1;
     work_scratch.clear();
 
@@ -669,7 +663,7 @@ void SunShadowFeature::_cascade_casters(uint32_t p_cascade)
         const Mesh* mesh = ctx->geometry->get(inst.mesh_id);
         if (!mesh) continue;
         const bool skinned = inst.skin_id != SKIN_NONE && inst.skin_id < f.skins_scratch.size();
-        if (c == SUN_NEAR_FIELD && base + j != f.player_instance) continue;
+        if (c == SUN_NEAR_FIELD && !f.near_field_only && base + j != f.player_instance) continue;
         if (c != SUN_NEAR_FIELD && base + j == f.player_instance && f.direct_light.cascade_params[SUN_NEAR_FIELD].z != 0.0f) continue;
         vec3 lo, hi;
         if (skinned) {
@@ -725,12 +719,15 @@ void SunShadowFeature::_resize_cascades()
 {
     const ShadowTuning& tuning = ctx->frame->shadow;
     bool changed = false;
+    bool replaced = false;
     for (uint32_t c = 0; c < SUN_CASCADE_COUNT; c++) {
         const uint32_t current = cascade_images[c].image ? cascade_images[c].extent.width : 0;
-        if (current != tuning.cascade_size[c]) changed = true;
+        if (current == tuning.cascade_size[c]) continue;
+        changed = true;
+        replaced = replaced || current != 0;
     }
     if (!changed) return;
-    ctx->dd->device_wait_idle();
+    if (replaced) ctx->dd->device_wait_idle();
     for (uint32_t c = 0; c < SUN_CASCADE_COUNT; c++) {
         const uint32_t size = tuning.cascade_size[c];
         const uint32_t current = cascade_images[c].image ? cascade_images[c].extent.width : 0;
@@ -741,7 +738,7 @@ void SunShadowFeature::_resize_cascades()
         ctx->frame->sun_cache[c].valid = false;
         if (size && _create_cascade_image(c, size) != Error::OK) log_write("Shadows: couldn't create a %ux%u cascade map.", size, size);
     }
-    ctx->graph->framebuffers_flush();
+    if (replaced) ctx->graph->framebuffers_flush();
 }
 
 void SunShadowFeature::_invalidate_static()

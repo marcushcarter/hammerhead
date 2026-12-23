@@ -63,7 +63,6 @@ struct Scene
     Camera default_camera;
     Camera* active_camera = &default_camera;
     EnvironmentSettings environment;
-    ShadowSettings shadows;
     PhysicsSettings physics;
     TerrainSettings terrain;
 

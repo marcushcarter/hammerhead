@@ -99,6 +99,9 @@ struct FrameData
     float player_lod_density = 0.0f;
     vec3 player_box_min = vec3(0.0f);
     vec3 player_box_max = vec3(0.0f);
+    bool near_field_only = false;
+    vec3 near_field_min = vec3(0.0f);
+    vec3 near_field_max = vec3(0.0f);
 
     float px_per_unit = 1.0f;
     float screen_px_per_unit = 1.0f;

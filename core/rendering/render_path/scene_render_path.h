@@ -32,6 +32,7 @@ struct SceneRenderPath : RenderPath
 
     void _register_features() override {
         features.push_back(&geometry);
+        features.push_back(&sun_shadow);
         features.push_back(&lighting);
         features.push_back(&translucency);
         features.push_back(&upscale);

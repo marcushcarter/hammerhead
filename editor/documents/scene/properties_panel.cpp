@@ -278,18 +278,6 @@ void PropertiesPanel::_draw_scene(EditorContext& ctx, Scene& world)
         _name("Plain (white, no maps)");
         ImGui::Checkbox("##plain_materials", &world.environment.plain_materials);
     }
-    if (_section("Shadows")) {
-        _name("Near Field (characters)");
-        ImGui::Checkbox("##near_field", &world.shadows.near_field);
-        _name("Dynamic Cascades (16-64m)");
-        ImGui::Checkbox("##dynamic_cascades", &world.shadows.dynamic_cascades);
-        _name("Static Cascades (160-640m)");
-        ImGui::Checkbox("##static_cascades", &world.shadows.static_cascades);
-        _name("Terrain Cascade (2km)");
-        ImGui::Checkbox("##terrain_cascade", &world.shadows.terrain_cascade);
-        _name("Contact Shadows");
-        ImGui::Checkbox("##contact_shadows", &world.shadows.contact_shadows);
-    }
     if (_section("Physics")) {
         _name("Gravity");
         ImGui::DragFloat("##gravity", &world.physics.gravity, 0.05f, 0.0f, 100.0f, "%.2f m/s2");

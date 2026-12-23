@@ -395,6 +395,10 @@ static constexpr float SUN_NEAR_FIELD_RECEIVER = 8.0f;
 static constexpr float SUN_NEAR_FIELD_MIN_RADIUS = 1.0f;
 static constexpr float SUN_NEAR_FIELD_RECEIVER_MAX = 48.0f;
 static constexpr float SUN_NEAR_FIELD_MIN_ELEVATION_SIN = 0.035f;
+static constexpr float SUN_NEAR_FIELD_FIT = 1.15f;
+static constexpr float SUN_NEAR_FIELD_FIT_STEPS = 4.0f;
+static constexpr float SUN_NEAR_FIELD_FIT_MIN_RADIUS = 0.001f;
+static constexpr float SUN_NEAR_FIELD_FIT_MIN_DISTANCE = 0.1f;
 static constexpr float SUN_STATIC_RECENTER = 0.2f;
 static constexpr float SUN_STATIC_BACK = 600.0f;
 static constexpr float SUN_STATIC_SUN_COS[3] = { 0.99999391f, 0.99996192f, 0.99996192f };
@@ -510,8 +514,25 @@ static void _sun_cascade_volume(DirectLight& r_light, uint32_t p_cascade, const 
     r_light.cascade_plane_count[p_cascade] = count;
 }
 
+static void _sun_near_field_fit(FrameData& r_frame)
+{
+    const vec3 lo = r_frame.near_field_min;
+    const vec3 hi = r_frame.near_field_max;
+    if (!all(lessThanEqual(lo, hi))) return;
+    const vec3 center = (lo + hi) * 0.5f;
+    const float extent = std::max(length(hi - lo) * 0.5f, SUN_NEAR_FIELD_FIT_MIN_RADIUS);
+    const float radius = std::exp2(std::ceil(std::log2(extent * SUN_NEAR_FIELD_FIT) * SUN_NEAR_FIELD_FIT_STEPS) / SUN_NEAR_FIELD_FIT_STEPS);
+    if (!std::isfinite(radius) || !std::isfinite(center.x + center.y + center.z)) return;
+    r_frame.shadow.caster_lod_distance[SUN_NEAR_FIELD] = std::max(length(center - vec3(r_frame.camera.position)) - extent, SUN_NEAR_FIELD_FIT_MIN_DISTANCE);
+    _sun_cascade_ortho(r_frame, SUN_NEAR_FIELD, center, radius, radius, radius);
+}
+
 static void _sun_near_field(FrameData& r_frame)
 {
+    if (r_frame.near_field_only) {
+        _sun_near_field_fit(r_frame);
+        return;
+    }
     if (r_frame.player_instance == UINT32_MAX) return;
     const vec3 lo = r_frame.player_box_min;
     const vec3 hi = r_frame.player_box_max;
@@ -603,17 +624,13 @@ static void _sun_dynamic_store(FrameData& r_frame, uint32_t p_cascade)
     c.valid = true;
 }
 
-static void _sun_cascade_fit(FrameData& r_frame, const Camera& p_camera, const ShadowSettings& p_settings)
+static void _sun_cascade_fit(FrameData& r_frame, const Camera& p_camera)
 {
     DirectLight& light = r_frame.direct_light;
     r_frame.sun_frame++;
     bool enabled[SUN_CASCADE_COUNT];
     for (uint32_t c = 0; c < SUN_CASCADE_COUNT; c++) {
-        bool on = r_frame.shadow.cascade_size[c] != 0;
-        if (c == SUN_NEAR_FIELD) on = on && p_settings.near_field;
-        else if (c == SUN_DYNAMIC0 || c == SUN_DYNAMIC1) on = on && p_settings.dynamic_cascades;
-        else if (c == SUN_STATIC0 || c == SUN_STATIC1) on = on && p_settings.static_cascades;
-        else on = on && p_settings.terrain_cascade;
+        const bool on = r_frame.shadow.cascade_size[c] != 0;
         enabled[c] = on;
         if (!on) r_frame.sun_cascade_history[c] = false;
         if (!on && c == SUN_DYNAMIC1) r_frame.sun_cache[c].valid = false;
@@ -664,6 +681,34 @@ static void _player_lod_fit(FrameData& r_frame)
     const float density = r_frame.px_per_unit / distance;
     if (!std::isfinite(density) || density <= 0.0f || !std::isfinite(scale) || scale <= 0.0f) return;
     r_frame.player_lod_density = scale * std::exp2(std::ceil(std::log2(density) * PLAYER_LOD_STEPS) / PLAYER_LOD_STEPS);
+}
+
+static void _near_field_bounds(FrameData& r_frame, const GeometryPool& p_geometry)
+{
+    vec3 lo(FLT_MAX);
+    vec3 hi(-FLT_MAX);
+    const StaticInstances& st = r_frame.static_insts;
+    for (size_t i = 0; i < st.bounds_min.size(); i++) {
+        lo = glm::min(lo, st.bounds_min[i]);
+        hi = glm::max(hi, st.bounds_max[i]);
+    }
+    for (size_t i = 0; i < r_frame.instances_scratch.size(); i++) {
+        const Instance& instance = r_frame.instances_scratch[i];
+        const mat4& model = r_frame.transforms_scratch[i].curr_mtx;
+        vec3 box_lo, box_hi;
+        if (instance.skin_id != SKIN_NONE) {
+            const SkinInstance& skin = r_frame.skins_scratch[instance.skin_id];
+            _box_transform(skin.box_min, skin.box_extent, model, box_lo, box_hi);
+        } else {
+            const Mesh* mesh = p_geometry.get(instance.mesh_id);
+            if (!mesh) continue;
+            _world_box(*mesh, model, box_lo, box_hi);
+        }
+        lo = glm::min(lo, box_lo);
+        hi = glm::max(hi, box_hi);
+    }
+    r_frame.near_field_min = lo;
+    r_frame.near_field_max = hi;
 }
 
 static void _static_add(StaticInstances& r_static, const Mesh& p_mesh, uint32_t p_mesh_index, uint32_t p_entity, uint32_t p_slot_base, const mat4& p_model, const vec4& p_tint, uint32_t p_flags)
@@ -893,6 +938,9 @@ void Renderer::_frame_build(RenderView& r_view, const Scene& p_world)
         _box_transform(skin.box_min, skin.box_extent, player_model, frame.player_box_min, frame.player_box_max);
     }
 
+    frame.near_field_only = r_view.near_field_only;
+    if (frame.near_field_only) _near_field_bounds(frame, geometry);
+
     frame.instance_count = base + (uint32_t)frame.instances_scratch.size();
 
     // Camera.
@@ -969,7 +1017,6 @@ void Renderer::_frame_build(RenderView& r_view, const Scene& p_world)
         frame.plain_materials = env.plain_materials || r_view.dev;
         frame.reflections = env.reflections && !r_view.dev;
     }
-    ShadowSettings shadows = p_world.shadows;
     frame.dev = r_view.dev;
     frame.ray_tracing = r_view.ray_tracing;
     frame.gi_dense = r_view.gi_dense;
@@ -979,8 +1026,12 @@ void Renderer::_frame_build(RenderView& r_view, const Scene& p_world)
         frame.shadow.dynamic_splits[0] = DEV_CASCADE_SPLIT;
         frame.shadow.caster_lod_distance[SUN_DYNAMIC0] = DEV_CASTER_LOD_DISTANCE;
     }
+    if (frame.near_field_only) {
+        for (uint32_t& size : frame.shadow.cascade_size) size = 0;
+        frame.shadow.cascade_size[SUN_NEAR_FIELD] = frame.dev ? DEV_CASCADE_SIZE : r_view.shadow.cascade_size[SUN_NEAR_FIELD];
+    }
     _player_lod_fit(frame);
-    _sun_cascade_fit(frame, camera, shadows);
+    _sun_cascade_fit(frame, camera);
     if (&r_view == &main_view) {
         terrain.update(p_world.guid, frame.camera, frame_number, current_frame);
         terrain.owner = &frame;

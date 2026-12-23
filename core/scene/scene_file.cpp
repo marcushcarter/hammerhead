@@ -138,10 +138,6 @@ std::string SceneFile::write_text(Scene& r_world, const SceneFile& p_file)
         TomlWriter env_writer(environment);
         serialize(env_writer, r_world.environment);
         section.insert_or_assign(KEY_ENVIRONMENT, std::move(environment));
-        toml::table shadows;
-        TomlWriter shadow_writer(shadows);
-        serialize(shadow_writer, r_world.shadows);
-        section.insert_or_assign(KEY_SHADOWS, std::move(shadows));
         toml::table physics;
         TomlWriter physics_writer(physics);
         serialize(physics_writer, r_world.physics);
@@ -201,10 +197,6 @@ Error SceneFile::read_text(std::string_view p_text, Scene& r_world, bool p_edito
         TomlReader reader(*environment);
         serialize(reader, r_world.environment);
     }
-    if (const toml::table* shadows = section->get_as<toml::table>(KEY_SHADOWS)) {
-        TomlReader reader(*shadows);
-        serialize(reader, r_world.shadows);
-    }
     if (const toml::table* physics = section->get_as<toml::table>(KEY_PHYSICS)) {
         TomlReader reader(*physics);
         serialize(reader, r_world.physics);
@@ -255,7 +247,6 @@ uint64_t SceneFile::hash(Scene& r_world)
 {
     HashWriter writer;
     serialize(writer, r_world.environment);
-    serialize(writer, r_world.shadows);
     serialize(writer, r_world.physics);
     serialize(writer, r_world.terrain);
 

@@ -68,7 +68,6 @@ void Scene::unload()
     _by_guid.clear();
     guid = {};
     environment = {};
-    shadows = {};
     physics = {};
     terrain = {};
     if (track_changes) changed_all = true;

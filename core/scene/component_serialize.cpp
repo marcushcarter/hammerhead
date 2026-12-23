@@ -172,15 +172,6 @@ void serialize(Archive& a, EnvironmentSettings& r_c)
     a.field("exposure_speed", r_c.exposure_speed);
 }
 
-void serialize(Archive& a, ShadowSettings& r_c)
-{
-    a.field("near_field", r_c.near_field);
-    a.field("dynamic_cascades", r_c.dynamic_cascades);
-    a.field("static_cascades", r_c.static_cascades);
-    a.field("terrain_cascade", r_c.terrain_cascade);
-    a.field("contact_shadows", r_c.contact_shadows);
-}
-
 void serialize(Archive& a, PhysicsSettings& r_c)
 {
     a.field("gravity", r_c.gravity);

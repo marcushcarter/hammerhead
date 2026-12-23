@@ -73,17 +73,6 @@ struct EnvironmentSettings
     bool operator==(const EnvironmentSettings&) const = default;
 };
 
-struct ShadowSettings
-{
-    bool near_field = true;
-    bool dynamic_cascades = true;
-    bool static_cascades = true;
-    bool terrain_cascade = true;
-    bool contact_shadows = true;
-
-    bool operator==(const ShadowSettings&) const = default;
-};
-
 struct PhysicsSettings
 {
     float gravity = 9.81f;
