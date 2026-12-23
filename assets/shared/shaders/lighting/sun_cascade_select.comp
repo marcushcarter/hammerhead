@@ -111,7 +111,7 @@ void main() {
 
     const mat4 vp = pc.light.cascade_view_proj[pc.cascade];
     const vec4 params = pc.light.cascade_params[pc.cascade];
-    const vec3 dir = pc.light.direction;
+    const vec3 dir = pc.light.studio != 0u && pc.cascade == SUN_DYNAMIC0 ? pc.light.rim_direction : pc.light.direction;
     const bool skinned = inst.skin_id != SKIN_NONE;
     bool inside = skinned;
     if (!skinned) {

@@ -125,7 +125,8 @@ void UpscaleFeature::_create_taa_pass()
         pc.history_valid = history_valid && !frame.upscale_reset ? 1u : 0u;
         history_exposure = exposure;
 
-        cl.dd->command_bind_pipeline(cl.cmd, taa_pipe);
+        const bool native = pc.render_width == pc.output_width && pc.render_height == pc.output_height;
+        cl.dd->command_bind_pipeline(cl.cmd, native ? taa_native_pipe : taa_pipe);
         cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
         cl.dispatch("TAA", (pc.output_width + 7) / 8, (pc.output_height + 7) / 8);
     };
@@ -184,6 +185,10 @@ Error UpscaleFeature::create_resources()
 Error UpscaleFeature::create_pipelines()
 {
     taa_pipe = _compute_pipeline(L"SHADERS_POST_TAA_COMP", "post/taa.comp");
+    const VkSpecializationMapEntry entry{ 0, 0, sizeof(VkBool32) };
+    const VkBool32 native = VK_TRUE;
+    const VkSpecializationInfo spec{ 1, &entry, sizeof(native), &native };
+    taa_native_pipe = _compute_pipeline(L"SHADERS_POST_TAA_COMP", "post/taa.comp (native)", &spec);
     return Error::OK;
 }
 
@@ -191,6 +196,8 @@ void UpscaleFeature::destroy_resources()
 {
     ctx->dd->pipeline_free(taa_pipe);
     taa_pipe = {};
+    ctx->dd->pipeline_free(taa_native_pipe);
+    taa_native_pipe = {};
     _collect(0, true);
     for (drivers::DeviceDriverVulkan::Image& img : history) {
         if (img.image) ctx->dd->image_free(img);
@@ -222,7 +229,7 @@ void UpscaleFeature::build(RenderGraph& g)
 
     _collect(g.epoch, false);
     _history_fit(g, f->output_width, f->output_height);
-    if (!history[0].image || !history[1].image || !taa_pipe.pipeline) {
+    if (!history[0].image || !history[1].image || !taa_pipe.pipeline || !taa_native_pipe.pipeline) {
         history_written = false;
         return;
     }

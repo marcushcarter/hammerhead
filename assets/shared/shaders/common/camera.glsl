@@ -20,7 +20,20 @@ layout(buffer_reference, scalar) readonly buffer CameraBuffer {
     SkinInstanceBuffer skins;
     JointBuffer joints;
     SkinCacheBuffer skin_cache;
+    uint alpha_dither;
+    uint _pad_dither;
+    vec4 ray_base;
+    vec4 ray_dx;
+    vec4 ray_dy;
 };
+
+vec3 camera_ray(CameraBuffer p_camera, vec2 p_ndc) {
+    return p_camera.ray_base.xyz + p_camera.ray_dx.xyz * p_ndc.x + p_camera.ray_dy.xyz * p_ndc.y;
+}
+
+float camera_linear_depth(CameraBuffer p_camera, float p_raw) {
+    return p_camera.near_z * p_camera.far_z / (p_raw * (p_camera.far_z - p_camera.near_z) + p_camera.near_z);
+}
 
 bool frustum_cull_sphere(CameraBuffer p_camera, vec3 p_center, float p_radius) {
     for (int i = 0; i < 6; i++) {

@@ -100,6 +100,7 @@ struct FrameData
     vec3 player_box_min = vec3(0.0f);
     vec3 player_box_max = vec3(0.0f);
     bool near_field_only = false;
+    bool studio = false;
     vec3 near_field_min = vec3(0.0f);
     vec3 near_field_max = vec3(0.0f);
 
@@ -117,6 +118,8 @@ struct FrameData
     bool reflections = true;
     bool dev = false;
     bool lit = true;
+    bool irradiance = false;
+    bool temporal = true;
     bool ray_tracing = true;
     bool gi_dense = false;
     bool world_sdf = false;

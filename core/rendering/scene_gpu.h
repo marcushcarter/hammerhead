@@ -44,7 +44,14 @@ struct CameraUniform
     uint64_t skins;
     uint64_t joints;
     uint64_t skin_cache;
+    uint32_t alpha_dither = 0;
+    uint32_t _pad_dither = 0;
+    vec4 ray_base;
+    vec4 ray_dx;
+    vec4 ray_dy;
 };
+
+static constexpr uint32_t STUDIO_HARMONICS = 9;
 
 struct DirectLight
 {
@@ -74,9 +81,18 @@ struct DirectLight
     vec3 moon_toa = vec3(0.0f);
     float light_scale = 1.0f;
     vec4 star_frame[3] = { vec4(1.0f, 0.0f, 0.0f, 0.0f), vec4(0.0f, 1.0f, 0.0f, 0.0f), vec4(0.0f, 0.0f, 1.0f, 0.0f) };
+    uint32_t studio = 0;
+    uint32_t studio_background = UINT32_MAX;
+    uint32_t studio_specular = UINT32_MAX;
+    uint32_t studio_sampler = UINT32_MAX;
+    vec3 rim_direction = vec3(0.0f, -1.0f, 0.0f);
+    float _pad_rim = 0.0f;
+    vec3 rim_illuminance = vec3(0.0f);
+    float _pad_studio = 0.0f;
+    vec4 studio_harmonics[STUDIO_HARMONICS] = {};
 };
 
-static_assert(sizeof(DirectLight) == 2224, "DirectLight layout changed");
+static_assert(sizeof(DirectLight) == 2416, "DirectLight layout changed");
 
 struct SunShadowMapsGpu
 {
@@ -214,6 +230,7 @@ static constexpr uint32_t MATERIAL_METALLIC_CHANNEL_SHIFT = 11u;
 static constexpr uint32_t MATERIAL_AO_CHANNEL_SHIFT = 13u;
 static constexpr uint32_t MATERIAL_FLAG_UV = 1u << 15;
 static constexpr uint32_t MATERIAL_FLAG_EMISSIVE = 1u << 16;
+static constexpr uint32_t MATERIAL_FLAG_NO_SHADOW = 1u << 17;
 
 static constexpr uint32_t RASTER_BIN_OPAQUE = 0u;
 static constexpr uint32_t RASTER_BIN_TWO_SIDED = 1u;

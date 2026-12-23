@@ -24,12 +24,15 @@ layout(push_constant, scalar) uniform Push {
     uvec2 render_size;
     uint blur_tile;
     uint frame;
+    uint studio;
 } pc;
 
 const vec3 SCOTOPIC_TINT = vec3(0.72, 0.86, 1.15);
 const float SCOTOPIC_MAX = 0.8;
 
 const float CONTRAST_PIVOT = 0.18;
+const float STUDIO_SHARPEN = 0.45;
+const float STUDIO_VIGNETTE = 0.55;
 
 const int BLUR_MAX_PAIRS = 6;
 const float BLUR_PX_PER_PAIR = 4.0;
@@ -92,10 +95,18 @@ void main() {
     const vec2 uv = (vec2(p) + 0.5) / vec2(pc.width, pc.height);
     vec3 hdr = color_at(uv);
     if (pc.blur_tile != 0u) hdr = motion_blur(p, uv, hdr);
+    if (pc.studio != 0u) {
+        const vec2 t = 1.0 / vec2(pc.width, pc.height);
+        const vec3 around = 0.25 * (color_at(uv + vec2(t.x, 0.0)) + color_at(uv - vec2(t.x, 0.0)) + color_at(uv + vec2(0.0, t.y)) + color_at(uv - vec2(0.0, t.y)));
+        const vec3 limit = 0.25 * hdr + 0.01;
+        hdr = max(hdr + clamp((hdr - around) * STUDIO_SHARPEN, -limit, limit), vec3(0.0));
+        const vec2 q = uv - 0.5;
+        hdr *= 1.0 - dot(q, q) * STUDIO_VIGNETTE;
+    }
     if (pc.night > 0.0) {
         const float rod = dot(hdr, vec3(0.06, 0.44, 0.50));
         hdr = mix(hdr, rod * SCOTOPIC_TINT, pc.night * SCOTOPIC_MAX);
     }
     if (pc.contrast != 1.0) hdr = CONTRAST_PIVOT * pow(max(hdr, vec3(1e-6)) / CONTRAST_PIVOT, vec3(pc.contrast));
-    imageStore(u_storage_rgba16f[pc.out_slot], p, pc.hdr_peak > 0.0 ? vec4(hdr_display(hdr, pc.hdr_peak), 1.0) : display_output(hdr, p));
+    imageStore(u_storage_rgba16f[pc.out_slot], p, pc.hdr_peak > 0.0 ? vec4(hdr_display(hdr, pc.hdr_peak), 1.0) : display_output(hdr, p, pc.studio != 0u));
 }

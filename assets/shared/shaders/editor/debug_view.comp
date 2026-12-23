@@ -212,6 +212,9 @@ void main() {
     } else if (pc.op == OP_AMBIENT_OCCLUSION) {
         color = vec3(0);
         if (texelFetch(u_textures[nonuniformEXT(pc.depth_index)], coord, 0).r != 0.0) color = srgb_to_linear(vec3(texelFetch(u_textures[nonuniformEXT(pc.src_index)], coord, 0).a));
+    } else if (pc.op == OP_IRRADIANCE) {
+        color = vec3(0);
+        if (texelFetch(u_textures[nonuniformEXT(pc.depth_index)], coord, 0).r != 0.0) color = display_output(texelFetch(u_textures[nonuniformEXT(pc.src_index)], coord, 0).rgb, coord).rgb;
     } else if (pc.op == OP_SHADING_MODEL) {
         color = vec3(0);
         if (texelFetch(u_textures[nonuniformEXT(pc.depth_index)], coord, 0).r != 0.0) color = srgb_to_linear(SHADING_MODEL_COLORS[min(gbuffer_model(gbuffer_unpack_bits(texelFetch(u_textures[nonuniformEXT(pc.src_index)], coord, 0).a)), 4u)]);

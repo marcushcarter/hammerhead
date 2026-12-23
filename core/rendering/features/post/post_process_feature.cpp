@@ -93,6 +93,7 @@ void PostProcessFeature::_create_composite_pass()
             uint32_t render_height;
             uint32_t blur_tile;
             uint32_t frame;
+            uint32_t studio;
         } pc{};
         pc.src_index = src->bindless_sampled;
         pc.sampler_index = linear_sampler.bindless_sampler;
@@ -100,7 +101,8 @@ void PostProcessFeature::_create_composite_pass()
         pc.width = out->extent.width;
         pc.height = out->extent.height;
         pc.contrast = ctx->frame->contrast;
-        pc.night = ctx->frame->dev ? 0.0f : ctx->frame->night;
+        pc.night = ctx->frame->dev || ctx->frame->studio ? 0.0f : ctx->frame->night;
+        pc.studio = ctx->frame->studio ? 1u : 0u;
         pc.hdr_peak = ctx->frame->hdr_peak;
         auto* tiles = blur ? cl.graph->image(MotionBlurFeature::NEIGHBORS) : nullptr;
         auto* packed = blur ? cl.graph->image(MotionBlurFeature::PACKED) : nullptr;
@@ -239,7 +241,7 @@ void PostProcessFeature::build(RenderGraph& g)
 {
     if (!g.image_resource("SceneColor") || g.image_resource("DisplayColor")) return;
     const FrameData* f = ctx->frame;
-    if (f && !f->dev && f->lit && histogram_pipe.pipeline) {
+    if (f && !f->dev && !f->studio && f->lit && histogram_pipe.pipeline) {
         _exposure_update();
         const uint32_t slot = g.current_frame;
         if (slot < histogram_readback.size()) {

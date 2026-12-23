@@ -31,5 +31,6 @@ const uint OP_GI_SH = 42u;
 const uint OP_GI_SH_HISTORY = 43u;
 const uint OP_AMBIENT_OCCLUSION = 44u;
 const uint OP_SHADING_MODEL = 45u;
+const uint OP_IRRADIANCE = 46u;
 
 #endif

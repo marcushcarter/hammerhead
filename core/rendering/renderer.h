@@ -6,6 +6,7 @@
 #include <core/rendering/resources/geometry_pool.h>
 #include <core/rendering/resources/mesh_slot_cache.h>
 #include <core/rendering/resources/material_cache.h>
+#include <core/rendering/resources/studio_light.h>
 #include <core/rendering/resources/skeleton_cache.h>
 #include <core/rendering/resources/terrain_cache.h>
 #include <core/rendering/frame_data.h>
@@ -34,6 +35,7 @@ struct Renderer
     MaterialCache materials;
     SkeletonCache skeletons;
     TerrainCache terrain;
+    StudioLight studio;
 
     uint32_t frame_count = 1;
     uint32_t current_frame = 0;

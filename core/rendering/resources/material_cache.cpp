@@ -137,6 +137,7 @@ GPUMaterial MaterialCache::_build(const Material& p_material, const TextureCache
     g.flags = ((uint32_t)m.shading_model & MATERIAL_MODEL_MASK)
             | ((uint32_t)m.alpha_mode << MATERIAL_ALPHA_SHIFT)
             | (m.two_sided ? MATERIAL_FLAG_TWO_SIDED : 0u)
+            | (m.cast_shadows ? 0u : MATERIAL_FLAG_NO_SHADOW)
             | ((uint32_t)m.mask_channel << MATERIAL_MASK_CHANNEL_SHIFT)
             | ((uint32_t)m.roughness_channel << MATERIAL_ROUGHNESS_CHANNEL_SHIFT)
             | ((uint32_t)m.metallic_channel << MATERIAL_METALLIC_CHANNEL_SHIFT)

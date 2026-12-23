@@ -13,7 +13,7 @@ struct Camera
     vec3 position = vec3(0.0f, 0.0f, 5.0f);
     quat rotation = quat(1.0f, 0.0f, 0.0f, 0.0f);
     float fov_y = radians(60.0f);
-    float near_z = 0.1f;
+    float near_z = 0.01f;
     float far_z = 10000.0f;
 
     vec3 forward() const;

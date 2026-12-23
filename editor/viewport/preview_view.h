@@ -19,6 +19,7 @@ struct PreviewView
     PreviewRenderPath* path = nullptr;
     DebugDraw lines;
     bool grid = true;
+    bool studio = false;
     uint32_t debug_view = 0;
     bool wireframe = false;
     bool freeze = false;

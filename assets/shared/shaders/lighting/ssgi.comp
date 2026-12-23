@@ -162,7 +162,7 @@ void main() {
     uint guide = 0u;
     const float raw = texelFetch(u_textures[pc.depth_index], pixel, 0).r;
     if (raw != 0.0) {
-        const SsgiView view = ssgi_view(pc.camera.inv_view_proj, pc.camera.position.xyz);
+        const SsgiView view = SsgiView(pc.camera.ray_base.xyz, pc.camera.ray_dx.xyz, pc.camera.ray_dy.xyz);
         const float depth = ss_linear_depth(raw, pc.camera.near_z, pc.camera.far_z);
         const vec3 position = ssgi_position(view, pixel, depth, full);
         const vec3 n = gbuffer_decode_normal(texelFetch(u_textures[pc.normal_index], pixel, 0).rg);

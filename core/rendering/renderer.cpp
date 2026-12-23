@@ -142,6 +142,7 @@ void Renderer::shutdown()
     terrain.shutdown();
     geometry.shutdown();
     textures.shutdown();
+    studio.shutdown(*dd);
 
     while (!views.empty()) view_destroy(*views.back());
 
@@ -456,7 +457,8 @@ static void _sun_cascade_set(FrameData& r_frame, uint32_t p_cascade, const mat4&
 
 static void _sun_cascade_ortho(FrameData& r_frame, uint32_t p_cascade, const vec3& p_center, float p_radius, float p_back, float p_front)
 {
-    const SunOrtho o = _sun_ortho(r_frame.direct_light.direction, p_center, p_radius, p_back, p_front, r_frame.shadow.cascade_size[p_cascade]);
+    const bool rim = r_frame.studio && p_cascade == SUN_DYNAMIC0;
+    const SunOrtho o = _sun_ortho(rim ? r_frame.direct_light.rim_direction : r_frame.direct_light.direction, p_center, p_radius, p_back, p_front, r_frame.shadow.cascade_size[p_cascade]);
     _sun_cascade_set(r_frame, p_cascade, o.view_proj, o.params, o.planes, 5, vec4(o.center, p_radius));
 }
 
@@ -525,6 +527,10 @@ static void _sun_near_field_fit(FrameData& r_frame)
     if (!std::isfinite(radius) || !std::isfinite(center.x + center.y + center.z)) return;
     r_frame.shadow.caster_lod_distance[SUN_NEAR_FIELD] = std::max(length(center - vec3(r_frame.camera.position)) - extent, SUN_NEAR_FIELD_FIT_MIN_DISTANCE);
     _sun_cascade_ortho(r_frame, SUN_NEAR_FIELD, center, radius, radius, radius);
+    if (!r_frame.studio) return;
+    r_frame.shadow.caster_lod_distance[SUN_DYNAMIC0] = r_frame.shadow.caster_lod_distance[SUN_NEAR_FIELD];
+    _sun_cascade_ortho(r_frame, SUN_DYNAMIC0, center, radius, radius, radius);
+    r_frame.sun_cascade_render[SUN_DYNAMIC0] = true;
 }
 
 static void _sun_near_field(FrameData& r_frame)
@@ -646,6 +652,8 @@ static void _sun_cascade_fit(FrameData& r_frame, const Camera& p_camera)
         _sun_near_field(r_frame);
         r_frame.sun_cascade_render[SUN_NEAR_FIELD] = light.cascade_params[SUN_NEAR_FIELD].z != 0.0f;
     }
+
+    if (r_frame.studio) return;
 
     const float tan_y = std::tan(p_camera.fov_y * 0.5f);
     const float k2 = tan_y * tan_y * (1.0f + r_frame.aspect * r_frame.aspect);
@@ -952,7 +960,7 @@ void Renderer::_frame_build(RenderView& r_view, const Scene& p_world)
         const mat4 prev_vp = frame.camera.curr_view_proj;
         const vec2 prev_jitter = vec2(frame.camera.jitter.x, frame.camera.jitter.y);
 
-        const bool upscale = r_view.upscaler != drivers::Upscaler::OFF && !r_view.dev && frame.lit && width > 0 && height > 0;
+        const bool upscale = r_view.upscaler != drivers::Upscaler::OFF && !r_view.dev && frame.lit && frame.temporal && width > 0 && height > 0;
         frame.upscaler = upscale ? r_view.upscaler : drivers::Upscaler::OFF;
         frame.jitter_px = vec2(0.0f);
         if (upscale) drivers::UpscalerSdks::jitter(r_view.jitter_index++, width, out_w, frame.jitter_px.x, frame.jitter_px.y);
@@ -967,6 +975,7 @@ void Renderer::_frame_build(RenderView& r_view, const Scene& p_world)
 
         frame.camera.curr_view_proj = jitter_mtx * camera.view_proj(aspect);
         frame.camera.prev_view_proj = r_view.camera_cut_pending ? frame.camera.curr_view_proj : prev_vp;
+        frame.camera.alpha_dither = upscale ? (r_view.jitter_index & 63u) + 1u : 0u;
         frame.camera.jitter = vec4(jitter_ndc, r_view.camera_cut_pending ? jitter_ndc : prev_jitter);
         frame.output_width = out_w;
         frame.output_height = out_h;
@@ -980,7 +989,12 @@ void Renderer::_frame_build(RenderView& r_view, const Scene& p_world)
         frame.camera.near_z = camera.near_z;
         frame.camera.far_z = camera.far_z;
         frame.camera.tan_half_fov_y = std::tan(camera.fov_y * 0.5f);
-        frame.camera.inv_view_proj = inverse(frame.camera.curr_view_proj);
+        frame.camera.inv_view_proj = mat4(inverse(glm::dmat4(frame.camera.curr_view_proj)));
+        const vec3 ray_x = camera.right() * (frame.camera.tan_half_fov_y * aspect);
+        const vec3 ray_y = camera.up() * frame.camera.tan_half_fov_y;
+        frame.camera.ray_base = vec4(camera.forward() - ray_x * jitter_ndc.x - ray_y * jitter_ndc.y, 0.0f);
+        frame.camera.ray_dx = vec4(ray_x, 0.0f);
+        frame.camera.ray_dy = vec4(ray_y, 0.0f);
         frame.screen_px_per_unit = 0.5f * (float)(out_h ? out_h : height) / std::tan(camera.fov_y * 0.5f);
         frame.px_per_unit = frame.screen_px_per_unit * r_view.lod_bias;
         frame.hiz_history_valid = !r_view.camera_cut_pending && !r_view.hiz_reset_pending;
@@ -1014,6 +1028,12 @@ void Renderer::_frame_build(RenderView& r_view, const Scene& p_world)
         const vec3 toa = moon ? light.moon_toa : light.sun_toa;
         light.illuminance = r_view.dev ? vec3(DEV_SUN_ILLUMINANCE) : toa * Atmosphere::sun_transmittance(light.camera_radius, -light.direction, light.haze);
         frame.camera.pre_exposure = r_view.dev ? FrameData::DEFAULT_EXPOSURE : frame.exposure / scale;
+        light.studio = 0;
+        frame.studio = r_view.studio && !r_view.dev && studio.ready(*dd);
+        if (frame.studio) {
+            studio.apply(light);
+            frame.camera.pre_exposure = 1.0f;
+        }
         frame.plain_materials = env.plain_materials || r_view.dev;
         frame.reflections = env.reflections && !r_view.dev;
     }
@@ -1029,6 +1049,7 @@ void Renderer::_frame_build(RenderView& r_view, const Scene& p_world)
     if (frame.near_field_only) {
         for (uint32_t& size : frame.shadow.cascade_size) size = 0;
         frame.shadow.cascade_size[SUN_NEAR_FIELD] = frame.dev ? DEV_CASCADE_SIZE : r_view.shadow.cascade_size[SUN_NEAR_FIELD];
+        if (frame.studio) frame.shadow.cascade_size[SUN_DYNAMIC0] = StudioLight::SHADOW_SIZE;
     }
     _player_lod_fit(frame);
     _sun_cascade_fit(frame, camera);

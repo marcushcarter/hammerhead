@@ -499,6 +499,7 @@ void ResourceViewerPanel::_draw_document_canvas(EditorContext& ctx, ImVec2 p_min
 
     if (kind == ViewerKind::MATERIAL) static_cast<MaterialDocument&>(doc).fit(ctx, size.x / size.y);
     preview.grid = doc.viewport.allow_grid;
+    preview.studio = kind == ViewerKind::MESH && static_cast<const MeshDocument&>(doc)._character_shown;
     const ViewportView* settings = view();
     preview.debug_view = settings ? (uint32_t)std::clamp(settings->debug_view, 0, DEBUG_VIEW_COUNT - 1) : 0;
     preview.wireframe = settings && settings->wireframe;

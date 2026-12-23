@@ -1,4 +1,5 @@
 #include <core/rendering/features/lighting/subsurface_feature.h>
+#include <core/rendering/features/lighting/lighting_feature.h>
 #include <core/rendering/frame_data.h>
 #include <core/rendering/scene_gpu.h>
 
@@ -23,7 +24,7 @@ void SubsurfaceFeature::_create_pass(RenderGraph::Pass& r_pass, bool p_composite
 {
     r_pass.name = p_composite ? "SubsurfaceComposite" : "SubsurfaceBlur";
     r_pass.category = PASS_CATEGORY_LIGHTING;
-    r_pass.setup = [p_composite](RenderGraph::Builder& b) {
+    r_pass.setup = [this, p_composite](RenderGraph::Builder& b) {
         for (const char* name : { p_composite ? BLUR_NAME : LIGHT_NAME, "G_Surface", "G_Emissive", "G_Albedo", "G_Depth" }) {
             b.read_image(name, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
         }
@@ -31,6 +32,7 @@ void SubsurfaceFeature::_create_pass(RenderGraph::Pass& r_pass, bool p_composite
         b.read_buffer("Camera", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_UNIFORM_READ_BIT);
         if (p_composite) {
             b.write_image("SceneColor", VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+            if (ctx->frame->irradiance) b.write_image(LightingFeature::IRRADIANCE_NAME, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
         } else {
             _create_image(b, BLUR_NAME);
             b.write_image(BLUR_NAME, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
@@ -46,6 +48,7 @@ void SubsurfaceFeature::_create_pass(RenderGraph::Pass& r_pass, bool p_composite
         auto* camera = cl.graph->buffer("Camera");
         auto* tiles = cl.graph->buffer("ShadingTiles");
         if (!light || !surface || !custom || !albedo || !depth || !out || !camera || !tiles) return;
+        auto* irradiance = p_composite && ctx->frame->irradiance ? cl.graph->image(LightingFeature::IRRADIANCE_NAME) : nullptr;
         struct Push {
             VkDeviceAddress camera_addr;
             VkDeviceAddress tiles_addr;
@@ -58,7 +61,8 @@ void SubsurfaceFeature::_create_pass(RenderGraph::Pass& r_pass, bool p_composite
             uint32_t width;
             uint32_t height;
             uint32_t frame;
-        } pc{ camera->device_address, tiles->device_address, light->bindless_sampled, surface->bindless_sampled, custom->bindless_sampled, albedo->bindless_sampled, depth->bindless_sampled, out->bindless_storage, out->extent.width, out->extent.height, frame };
+            uint32_t irradiance_slot;
+        } pc{ camera->device_address, tiles->device_address, light->bindless_sampled, surface->bindless_sampled, custom->bindless_sampled, albedo->bindless_sampled, depth->bindless_sampled, out->bindless_storage, out->extent.width, out->extent.height, frame, irradiance ? irradiance->bindless_storage : UINT32_MAX };
         static_assert(sizeof(Push) <= drivers::DeviceDriverVulkan::BindlessHeap::PUSH_CONSTANT_SIZE);
         cl.dd->command_bind_pipeline(cl.cmd, p_composite ? composite_pipe : blur_pipe);
         cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);

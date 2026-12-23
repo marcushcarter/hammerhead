@@ -50,6 +50,7 @@ struct RenderView
     float motion_blur = 0.0f;
     ShadowTuning shadow;
     bool near_field_only = false;
+    bool studio = false;
     bool dev = false;
     bool ray_tracing = true;
     bool gi_dense = false;

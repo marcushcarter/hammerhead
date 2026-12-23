@@ -57,7 +57,7 @@ app_generate_asset_rc(
 app_generate_asset_rc(
     ${APP_GENERATED_DIR}/embedded_assets_editor.rc
     ${CMAKE_SOURCE_DIR}/assets/editor/fonts
-    FILES ${APP_ICON_PNG}
+    FILES ${APP_ICON_PNG} ${CMAKE_SOURCE_DIR}/assets/editor/studio/glasshouse.bin
 )
 
 set(APP_SHARED_ASSETS ${APP_GENERATED_DIR}/embedded_assets_shared.rc)

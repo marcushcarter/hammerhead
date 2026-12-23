@@ -9,6 +9,8 @@ struct DiffuseGIFeature;
 
 struct LightingFeature : Feature
 {
+    static constexpr const char* IRRADIANCE_NAME = "Irradiance";
+
     RenderGraph::Pass lighting_pass;
     RenderGraph::Pass dev_pass;
     drivers::DeviceDriverVulkan::Pipeline lighting_pipes[SHADING_TILE_TYPES];

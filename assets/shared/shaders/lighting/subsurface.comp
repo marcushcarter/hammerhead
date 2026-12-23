@@ -29,6 +29,7 @@ layout(push_constant, scalar) uniform Push {
     uint width;
     uint height;
     uint frame;
+    uint irradiance_slot;
 } pc;
 
 const float HDR_MAX = 60000.0;
@@ -107,6 +108,7 @@ void main() {
         imageStore(u_storage_rgba16f[pc.out_slot], p, vec4(light, center.a));
         return;
     }
+    if (pc.irradiance_slot != 0xFFFFFFFFu) imageStore(u_storage_rgba16f[nonuniformEXT(pc.irradiance_slot)], p, vec4(light, 1.0));
     const vec3 albedo = srgb_to_linear(texelFetch(u_textures[pc.albedo_index], p, 0).rgb);
     const vec3 color = imageLoad(u_storage_rgba16f[pc.out_slot], p).rgb + light * albedo;
     imageStore(u_storage_rgba16f[pc.out_slot], p, vec4(min(color, vec3(HDR_MAX)), 1.0));

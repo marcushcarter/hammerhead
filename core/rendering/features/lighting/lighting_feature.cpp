@@ -32,6 +32,7 @@ struct LightingPush {
     uint32_t subsurface_slot;
     uint32_t ssgi_index;
     uint32_t ssgi_guide_index;
+    uint32_t irradiance_slot;
 };
 static_assert(sizeof(LightingPush) <= drivers::DeviceDriverVulkan::BindlessHeap::PUSH_CONSTANT_SIZE);
 
@@ -53,9 +54,17 @@ void LightingFeature::_create_lighting_pass()
 {
     lighting_pass.name = "DeferredLighting";
     lighting_pass.category = PASS_CATEGORY_LIGHTING;
-    lighting_pass.setup = [](RenderGraph::Builder& b) {
+    lighting_pass.setup = [this](RenderGraph::Builder& b) {
         if (!b.graph->image_resource("SceneColor")) _create_scene_color(b);
         SubsurfaceFeature::create_light(b);
+        if (ctx->frame->irradiance) {
+            drivers::DeviceDriverVulkan::ImageCreateInfo ci{};
+            ci.name = IRRADIANCE_NAME;
+            ci.format = VK_FORMAT_R16G16B16A16_SFLOAT;
+            ci.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+            b.create_image(IRRADIANCE_NAME, ci);
+            b.write_image(IRRADIANCE_NAME, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+        }
         for (const char* name : { "G_Depth", "G_Normal", "G_Albedo" }) _read_compute(b, name);
         for (const char* name : { "G_Surface", "G_Emissive" }) {
             if (b.graph->image_resource(name)) _read_compute(b, name);
@@ -114,6 +123,8 @@ void LightingFeature::_create_lighting_pass()
         auto* ssgi_guide = cl.graph->image_resource(SsgiFeature::GUIDE_NAMES[0]) ? cl.graph->image(SsgiFeature::GUIDE_NAMES[0]) : nullptr;
         pc.ssgi_index = ssgi_light && ssgi_guide ? ssgi_light->bindless_sampled : UINT32_MAX;
         pc.ssgi_guide_index = ssgi_guide ? ssgi_guide->bindless_sampled : UINT32_MAX;
+        auto* irradiance = ctx->frame->irradiance ? cl.graph->image(IRRADIANCE_NAME) : nullptr;
+        pc.irradiance_slot = irradiance ? irradiance->bindless_storage : UINT32_MAX;
         pc.contact = ctx->frame->sun_contact ? 1u : 0u;
         pc.reflections = ctx->frame->reflections ? 1u : 0u;
         static const char* NAMES[SHADING_TILE_TYPES] = { "Deferred lighting (sky)", "Deferred lighting (lit)", "Deferred lighting (mixed)" };

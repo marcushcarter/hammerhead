@@ -66,6 +66,7 @@ struct MaterialParams
     TextureChannel roughness_channel = TextureChannel::G;
     TextureChannel metallic_channel = TextureChannel::B;
     TextureChannel ao_channel = TextureChannel::R;
+    bool cast_shadows = true;
 
     ShadingModel active_model() const { return alpha_mode == AlphaMode::BLEND ? ShadingModel::DEFAULT_LIT : shading_model; }
     bool has_metallic() const { return active_model() == ShadingModel::DEFAULT_LIT; }

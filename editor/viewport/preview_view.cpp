@@ -62,12 +62,14 @@ void PreviewView::draw(EditorContext& ctx, const Scene& p_scene, const Camera& p
     const uint32_t h = (uint32_t)ImClamp(size.y, 1.0f, (float)MAX_SIZE);
     if (_ensure(ctx, w, h) != Error::OK) return;
 
+    if (view.studio != studio) view.camera_cut_pending = true;
+    view.studio = studio;
     view.camera = p_camera;
     const ImVec4 gc = ui_vec4(ui.color.grid);
     const ImVec4 xc = ui_vec4(ui.color.axis_x);
     const ImVec4 zc = ui_vec4(ui.color.axis_z);
-    path->grid.show_grid = grid;
-    path->grid.show_axes = grid;
+    path->grid.show_grid = grid && !studio;
+    path->grid.show_axes = path->grid.show_grid;
     path->grid.grid_color = vec4(gc.x, gc.y, gc.z, gc.w);
     path->grid.axis_x_color = vec4(xc.x, xc.y, xc.z, xc.w);
     path->grid.axis_z_color = vec4(zc.x, zc.y, zc.z, zc.w);

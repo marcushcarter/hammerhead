@@ -906,6 +906,7 @@ bool EditorApplication::renders_scene() const
 {
     if (!project.loaded()) return false;
     if (const EditorDocument* w = workspace.active_document) return w->preview_scene() != nullptr;
+    if (workspace.viewing_asset && !play.active()) return false;
     return workspace.scene.has_world() || workspace.scene.active_template();
 }
 

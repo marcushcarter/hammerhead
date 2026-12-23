@@ -2,6 +2,7 @@
 #include <editor/assets/import/clip_analyzer.h>
 #include <editor/application/editor_context.h>
 #include <editor/assets/import/animation_cooker.h>
+#include <editor/assets/import/material_guess.h>
 #include <editor/assets/import/mesh_cooker.h>
 #include <core/assets/asset_common.h>
 #include <core/assets/mesh.h>
@@ -27,16 +28,22 @@
 
 namespace hh {
 
-struct MapRef { std::filesystem::path source; TextureUsage usage = TextureUsage::COLOR; float alpha_cutoff = 0.0f; };
+struct MapRef { std::filesystem::path source; TextureUsage usage = TextureUsage::COLOR; float alpha_cutoff = 0.0f; bool flip_green = false; };
 struct SlotMaps
 {
+    MaterialKind kind = MaterialKind::GENERIC;
     MapRef base;
     MapRef normal;
     MapRef opacity;
     MapRef roughness;
     MapRef metallic;
     MapRef ao;
+    MapRef flow;
     bool gltf = false;
+    bool packed = false;
+    bool found_roughness = false;
+    bool found_metallic = false;
+    float opacity_factor = 1.0f;
     AlphaMode alpha_mode = AlphaMode::NONE;
     TextureChannel mask_channel = TextureChannel::A;
     float alpha_cutoff = 0.5f;
@@ -48,6 +55,15 @@ struct MapSource
     std::filesystem::path model;
     std::filesystem::path dir;
     std::filesystem::path embedded_dir;
+    std::vector<std::filesystem::path> images;
+    bool character = false;
+};
+
+struct FreshMaterial
+{
+    Material material;
+    bool roughness_authored = false;
+    bool metallic_authored = false;
 };
 
 struct AlphaStats
@@ -65,6 +81,12 @@ static constexpr float CUTOUT_CUTOFF_MIN = 0.1f;
 static constexpr float CUTOUT_PEAK_PERCENTILE = 0.95f;
 static constexpr const char* EMBEDDED_DIR = "Embedded";
 static constexpr glm::vec3 DEFAULT_IRIS_COLOR = glm::vec3(0.45f, 0.30f, 0.18f);
+static constexpr glm::vec3 DEFAULT_BROW_COLOR = glm::vec3(0.267f, 0.106f, 0.043f);
+static constexpr glm::vec3 DEFAULT_LASH_COLOR = glm::vec3(0.141f, 0.106f, 0.094f);
+static constexpr float FBX_DEFAULT_SHININESS = 20.0f;
+static constexpr float TRANSMISSIVE_MIN = 0.5f;
+static constexpr float TRANSMISSIVE_OPACITY = 0.25f;
+static constexpr float COLOR_WHITE_MIN = 0.999f;
 
 static std::string _file_safe(std::string p_name);
 
@@ -148,34 +170,21 @@ static int _image_channels(const std::filesystem::path& p_path)
     return ok ? c : 0;
 }
 
-static bool _has_word(const char* p_name, const char* p_word, std::initializer_list<const char*> p_excluded)
-{
-    std::string name = p_name;
-    std::string lower = name;
-    for (char& c : lower) c = (char)std::tolower((unsigned char)c);
-    for (const char* other : p_excluded) {
-        if (lower.find(other) != std::string::npos) return false;
-    }
-    for (size_t at = lower.find(p_word); at != std::string::npos; at = lower.find(p_word, at + 1)) {
-        if (at == 0 || !std::isalpha((unsigned char)name[at - 1]) || (std::isupper((unsigned char)name[at]) && std::islower((unsigned char)name[at - 1]))) return true;
-    }
-    return false;
-}
-
-static bool _is_eye_name(const char* p_name)
-{
-    return _has_word(p_name, "eye", { "lash", "brow", "lid", "shadow", "occlu", "wet", "tear", "liner", "socket", "cover", "glass" });
-}
-
-static bool _is_hair_name(const char* p_name)
-{
-    return _has_word(p_name, "hair", { "lash", "brow", "band", "clip", "pin", "tie", "brush", "cap", "scalp" });
-}
-
-static bool _is_hair(const aiMaterial* p_mat)
+static std::string _material_name(const aiMaterial* p_mat)
 {
     aiString name;
-    return p_mat->Get(AI_MATKEY_NAME, name) == AI_SUCCESS && _is_hair_name(name.C_Str());
+    return p_mat->Get(AI_MATKEY_NAME, name) == AI_SUCCESS ? std::string(name.C_Str()) : std::string{};
+}
+
+static MaterialKind _material_kind(const aiMaterial* p_mat, const std::filesystem::path& p_base, const MapSource& p_source)
+{
+    MaterialKind kind = material_kind_guess(_material_name(p_mat), p_source.character);
+    if (kind == MaterialKind::GENERIC && !p_base.empty()) kind = material_kind_guess(p_base.stem().string(), p_source.character);
+    for (uint32_t i = 0; i < p_source.scene->mNumMeshes && kind == MaterialKind::GENERIC; i++) {
+        const aiMesh* mesh = p_source.scene->mMeshes[i];
+        if (p_source.scene->mMaterials[mesh->mMaterialIndex] == p_mat) kind = material_kind_guess(mesh->mName.C_Str(), false);
+    }
+    return kind;
 }
 
 static std::filesystem::path _extract_embedded(const MapSource& p_source, const char* p_ref)
@@ -248,7 +257,7 @@ static void _resolve_alpha(const aiMaterial* p_mat, SlotMaps& r_maps)
     if (r_maps.alpha_mode != AlphaMode::MASKED) {
         const AlphaStats stats = _alpha_stats(source, (uint32_t)r_maps.mask_channel);
         if (r_maps.alpha_mode == AlphaMode::BLEND) {
-            const bool hair = _is_hair(p_mat);
+            const bool hair = material_kind_is_hair(r_maps.kind);
             if (!hair && _base_opacity(p_mat) < 1.0f) return;
             if (stats.solid >= OPAQUE_SOLID_MIN) r_maps.alpha_mode = AlphaMode::NONE;
             else if (hair || stats.clear >= CUTOUT_BLEND_CLEAR_MIN) r_maps.alpha_mode = AlphaMode::MASKED;
@@ -261,19 +270,74 @@ static void _resolve_alpha(const aiMaterial* p_mat, SlotMaps& r_maps)
     if (!separate) r_maps.base.alpha_cutoff = r_maps.alpha_cutoff;
 }
 
+static float _opacity(const aiMaterial* p_mat, bool p_gltf)
+{
+    float transmission = 0.0f;
+    if (p_mat->Get(AI_MATKEY_TRANSMISSION_FACTOR, transmission) == AI_SUCCESS && transmission >= TRANSMISSIVE_MIN) return TRANSMISSIVE_OPACITY;
+    float opacity = 1.0f;
+    if (!p_gltf && p_mat->Get(AI_MATKEY_OPACITY, opacity) == AI_SUCCESS && opacity > 0.01f && opacity < 0.99f) return opacity;
+    return _base_opacity(p_mat);
+}
+
+static void _find_near_maps(const aiMaterial* p_mat, const MapSource& p_source, SlotMaps& r_maps)
+{
+    const std::string name = _material_name(p_mat);
+    const std::string base = r_maps.base.source.stem().string();
+    const auto find = [&](MapKind p_map) { return material_images_find(p_source.images, { name, base }, p_map); };
+    const auto fill = [&](MapRef& r_ref, MapKind p_map, TextureUsage p_usage) {
+        if (!r_ref.source.empty()) return false;
+        const std::vector<std::filesystem::path> found = find(p_map);
+        if (found.empty()) return false;
+        r_ref = { found[0], p_usage };
+        return true;
+    };
+    if (r_maps.base.source.empty()) {
+        std::vector<std::filesystem::path> found = find(MapKind::BASE);
+        if (r_maps.kind == MaterialKind::EYE) {
+            MaterialParams scratch;
+            std::stable_partition(found.begin(), found.end(), [&](const std::filesystem::path& p) { return material_iris_find(p, scratch); });
+        }
+        if (!found.empty()) r_maps.base = { found[0], TextureUsage::COLOR };
+    }
+    if (!fill(r_maps.normal, MapKind::NORMAL, TextureUsage::NORMAL)) r_maps.normal.flip_green = fill(r_maps.normal, MapKind::NORMAL_DX, TextureUsage::NORMAL);
+    if (r_maps.roughness.source.empty() && r_maps.metallic.source.empty() && fill(r_maps.roughness, MapKind::PACKED, TextureUsage::MASK)) {
+        r_maps.metallic = r_maps.roughness;
+        if (r_maps.ao.source.empty()) r_maps.ao = r_maps.roughness;
+        r_maps.packed = r_maps.found_roughness = r_maps.found_metallic = true;
+    }
+    r_maps.found_roughness |= fill(r_maps.roughness, MapKind::ROUGHNESS, TextureUsage::MASK);
+    r_maps.found_metallic |= fill(r_maps.metallic, MapKind::METALLIC, TextureUsage::MASK);
+    fill(r_maps.ao, MapKind::AO, TextureUsage::MASK);
+    fill(r_maps.opacity, MapKind::OPACITY, TextureUsage::MASK);
+    if (r_maps.kind == MaterialKind::HAIR) fill(r_maps.flow, MapKind::FLOW, TextureUsage::LINEAR);
+}
+
 static SlotMaps _resolve_maps(const aiMaterial* p_mat, const MapSource& p_source)
 {
     SlotMaps maps;
     maps.base = _find_map(p_mat, { aiTextureType_BASE_COLOR, aiTextureType_DIFFUSE }, TextureUsage::COLOR, p_source);
     maps.opacity = _find_map(p_mat, { aiTextureType_OPACITY }, TextureUsage::MASK, p_source);
     maps.normal = _find_map(p_mat, { aiTextureType_NORMALS, aiTextureType_NORMAL_CAMERA }, TextureUsage::NORMAL, p_source);
+    if (maps.normal.source.empty()) {
+        const MapRef bump = _find_map(p_mat, { aiTextureType_HEIGHT }, TextureUsage::NORMAL, p_source);
+        if (!bump.source.empty() && texture_usage_guess(bump.source) == TextureUsage::NORMAL) maps.normal = bump;
+    }
     maps.roughness = _find_map(p_mat, { aiTextureType_DIFFUSE_ROUGHNESS }, TextureUsage::MASK, p_source);
+    if (maps.roughness.source.empty()) {
+        const MapRef shininess = _find_map(p_mat, { aiTextureType_SHININESS }, TextureUsage::MASK, p_source);
+        if (!shininess.source.empty() && material_image_is_roughness(shininess.source)) maps.roughness = shininess;
+    }
     maps.metallic = _find_map(p_mat, { aiTextureType_METALNESS }, TextureUsage::MASK, p_source);
     maps.ao = _find_map(p_mat, { aiTextureType_AMBIENT_OCCLUSION, aiTextureType_LIGHTMAP }, TextureUsage::MASK, p_source);
     aiString tag;
     maps.gltf = p_mat->Get("$mat.gltf.alphaMode", 0, 0, tag) == AI_SUCCESS;
+    maps.packed = maps.gltf || (!maps.roughness.source.empty() && maps.roughness.source == maps.metallic.source);
+    maps.kind = _material_kind(p_mat, maps.base.source, p_source);
+    maps.opacity_factor = _opacity(p_mat, maps.gltf);
+    _find_near_maps(p_mat, p_source, maps);
     _resolve_alpha(p_mat, maps);
-    if (maps.alpha_mode == AlphaMode::BLEND && _is_hair(p_mat)) maps.alpha_mode = AlphaMode::NONE;
+    if (maps.alpha_mode == AlphaMode::NONE && maps.opacity_factor < 1.0f && (!maps.gltf || maps.opacity_factor == TRANSMISSIVE_OPACITY)) maps.alpha_mode = AlphaMode::BLEND;
+    if (maps.alpha_mode == AlphaMode::BLEND && material_kind_is_hair(maps.kind)) maps.alpha_mode = AlphaMode::NONE;
     if (maps.alpha_mode == AlphaMode::NONE) maps.opacity = {};
     return maps;
 }
@@ -297,6 +361,7 @@ static std::vector<TextureCooker::Job> _texture_jobs(const ModelCooker::Job& p_j
         refs.push_back(m.roughness);
         refs.push_back(m.metallic);
         refs.push_back(m.ao);
+        refs.push_back(m.flow);
     }
     for (const MapRef& r : refs) {
         if (r.source.empty()) continue;
@@ -317,6 +382,7 @@ static std::vector<TextureCooker::Job> _texture_jobs(const ModelCooker::Job& p_j
         if (!std::filesystem::exists(dst, exists_ec) || !TextureCooker::load_settings(dst, tex.settings, saved_source)) {
             tex.settings = p_job.settings.texture_settings;
             tex.settings.usage = r.usage;
+            tex.settings.flip_green = tex.settings.flip_green || r.flip_green;
             tex.settings.source_channel = -1;
             tex.settings.alpha_cutoff = r.alpha_cutoff;
         }
@@ -391,28 +457,58 @@ static float _factor(const aiMaterial* p_mat, const char* p_key, unsigned int p_
     return std::clamp(f, 0.0f, 1.0f);
 }
 
-static void _build_surface(const std::vector<TextureCooker::Job>& p_textures, const aiMaterial* p_mat, const SlotMaps& p_maps, Material& r_m)
+static void _build_surface(const std::vector<TextureCooker::Job>& p_textures, const aiMaterial* p_mat, const SlotMaps& p_maps, FreshMaterial& r_fresh)
 {
-    r_m.normal_texture = _texture_guid(p_textures, p_maps.normal);
-    r_m.roughness_texture = _texture_guid(p_textures, p_maps.roughness);
-    r_m.metallic_texture = _texture_guid(p_textures, p_maps.metallic);
-    r_m.ao_texture = _texture_guid(p_textures, p_maps.ao);
+    Material& m = r_fresh.material;
+    const MaterialParams defaults;
+    m.normal_texture = _texture_guid(p_textures, p_maps.normal);
+    m.roughness_texture = _texture_guid(p_textures, p_maps.roughness);
+    m.metallic_texture = _texture_guid(p_textures, p_maps.metallic);
+    m.ao_texture = _texture_guid(p_textures, p_maps.ao);
+    if (m.roughness_texture.valid()) m.roughness_channel = p_maps.packed && (!p_maps.found_roughness || p_maps.roughness.source == p_maps.metallic.source) ? TextureChannel::G : TextureChannel::R;
+    if (m.metallic_texture.valid()) m.metallic_channel = p_maps.packed && (!p_maps.found_metallic || p_maps.roughness.source == p_maps.metallic.source) ? TextureChannel::B : TextureChannel::R;
 
-    const bool packed = p_maps.gltf || (!p_maps.roughness.source.empty() && p_maps.roughness.source == p_maps.metallic.source);
-    r_m.roughness_channel = packed ? TextureChannel::G : TextureChannel::R;
-    r_m.metallic_channel = packed ? TextureChannel::B : TextureChannel::R;
-    if (!r_m.roughness_texture.valid()) r_m.roughness_channel = MaterialParams{}.roughness_channel;
-    if (!r_m.metallic_texture.valid()) r_m.metallic_channel = MaterialParams{}.metallic_channel;
-
-    const bool factors = p_maps.gltf;
-    r_m.roughness = r_m.roughness_texture.valid() && !factors ? 1.0f : _factor(p_mat, AI_MATKEY_ROUGHNESS_FACTOR, MaterialParams{}.roughness);
-    r_m.metallic = r_m.metallic_texture.valid() && !factors ? 1.0f : _factor(p_mat, AI_MATKEY_METALLIC_FACTOR, MaterialParams{}.metallic);
-    r_m.normal_scale = _factor(p_mat, AI_MATKEY_GLTF_TEXTURE_SCALE(aiTextureType_NORMALS, 0), 1.0f);
-    r_m.ao_scale = _factor(p_mat, AI_MATKEY_GLTF_TEXTURE_STRENGTH(aiTextureType_LIGHTMAP, 0), 1.0f);
+    float roughness = defaults.roughness;
+    float metallic = defaults.metallic;
+    float shininess = 0.0f;
+    float value = 0.0f;
+    if (p_mat->Get(AI_MATKEY_ROUGHNESS_FACTOR, value) == AI_SUCCESS) {
+        roughness = value;
+        r_fresh.roughness_authored = p_maps.gltf || p_mat->Get(AI_MATKEY_SHININESS, shininess) != AI_SUCCESS || shininess != FBX_DEFAULT_SHININESS;
+    } else if (p_mat->Get(AI_MATKEY_GLOSSINESS_FACTOR, value) == AI_SUCCESS) {
+        roughness = 1.0f - value;
+        r_fresh.roughness_authored = true;
+    } else if (p_mat->Get(AI_MATKEY_SHININESS, value) == AI_SUCCESS && value > 0.0f) {
+        roughness = std::sqrt(2.0f / (value + 2.0f));
+        r_fresh.roughness_authored = true;
+    }
+    if (p_mat->Get(AI_MATKEY_METALLIC_FACTOR, value) == AI_SUCCESS) {
+        metallic = value;
+        r_fresh.metallic_authored = true;
+    }
+    if (p_maps.gltf && roughness >= 1.0f) {
+        if (metallic >= 1.0f) r_fresh.metallic_authored = false;
+        if (p_maps.kind != MaterialKind::GENERIC) r_fresh.roughness_authored = false;
+        else m.roughness = 1.0f;
+    }
+    if (r_fresh.roughness_authored) m.roughness = std::clamp(roughness, 0.0f, 1.0f);
+    if (r_fresh.metallic_authored) m.metallic = std::clamp(metallic, 0.0f, 1.0f);
+    if (m.roughness_texture.valid()) {
+        m.roughness = p_maps.gltf && !p_maps.found_roughness ? std::clamp(roughness, 0.0f, 1.0f) : 1.0f;
+        r_fresh.roughness_authored = true;
+    }
+    if (m.metallic_texture.valid()) {
+        m.metallic = p_maps.gltf && !p_maps.found_metallic ? std::clamp(metallic, 0.0f, 1.0f) : 1.0f;
+        r_fresh.metallic_authored = true;
+    }
+    m.normal_scale = _factor(p_mat, AI_MATKEY_GLTF_TEXTURE_SCALE(aiTextureType_NORMALS, 0), 1.0f);
+    m.ao_scale = _factor(p_mat, AI_MATKEY_GLTF_TEXTURE_STRENGTH(aiTextureType_LIGHTMAP, 0), 1.0f);
 }
 
-static void _update_surface(const Material& p_fresh, Material& r_m)
+static void _update_surface(const FreshMaterial& p_from, Material& r_m)
 {
+    const Material& p_fresh = p_from.material;
+    const MaterialParams defaults;
     if (p_fresh.normal_texture.valid() || !r_m.normal_texture.valid()) {
         r_m.normal_texture = p_fresh.normal_texture;
         r_m.normal_scale = p_fresh.normal_scale;
@@ -420,12 +516,12 @@ static void _update_surface(const Material& p_fresh, Material& r_m)
     if (p_fresh.roughness_texture.valid() || !r_m.roughness_texture.valid()) {
         r_m.roughness_texture = p_fresh.roughness_texture;
         r_m.roughness_channel = p_fresh.roughness_channel;
-        r_m.roughness = p_fresh.roughness;
+        if (p_from.roughness_authored || r_m.roughness == defaults.roughness) r_m.roughness = p_fresh.roughness;
     }
     if (p_fresh.metallic_texture.valid() || !r_m.metallic_texture.valid()) {
         r_m.metallic_texture = p_fresh.metallic_texture;
         r_m.metallic_channel = p_fresh.metallic_channel;
-        r_m.metallic = p_fresh.metallic;
+        if (p_from.metallic_authored || r_m.metallic == defaults.metallic) r_m.metallic = p_fresh.metallic;
     }
     if (p_fresh.ao_texture.valid() || !r_m.ao_texture.valid()) {
         r_m.ao_texture = p_fresh.ao_texture;
@@ -434,28 +530,54 @@ static void _update_surface(const Material& p_fresh, Material& r_m)
     }
 }
 
-static Material _build_material(const std::vector<TextureCooker::Job>& p_textures, const aiMaterial* p_mat, const SlotMaps& p_maps)
+static void _update_model(const Material& p_fresh, Material& r_m)
 {
-    Material m;
+    if (r_m.shading_model == ShadingModel::DEFAULT_LIT) r_m.shading_model = p_fresh.shading_model;
+    if (r_m.shading_model != p_fresh.shading_model) return;
+    const MaterialParams defaults;
+    const auto fill = [&](auto MaterialParams::* p_field) {
+        if (r_m.*p_field == defaults.*p_field) r_m.*p_field = p_fresh.*p_field;
+    };
+    fill(&MaterialParams::iris_color);
+    fill(&MaterialParams::iris_center_u);
+    fill(&MaterialParams::iris_center_v);
+    fill(&MaterialParams::iris_radius);
+    fill(&MaterialParams::flow_texture);
+    fill(&MaterialParams::hair_specular);
+    fill(&MaterialParams::hair_backlight);
+    fill(&MaterialParams::cast_shadows);
+    fill(&MaterialParams::scatter_radius);
+    fill(&MaterialParams::translucency);
+}
+
+static FreshMaterial _build_material(const std::vector<TextureCooker::Job>& p_textures, const aiMaterial* p_mat, const SlotMaps& p_maps)
+{
+    FreshMaterial fresh;
+    Material& m = fresh.material;
+    material_kind_apply(p_maps.kind, m);
+    int mode = 0;
+    if (p_maps.gltf && p_mat->Get(AI_MATKEY_SHADING_MODEL, mode) == AI_SUCCESS && mode == aiShadingMode_Unlit) m.shading_model = ShadingModel::UNLIT;
     int two_sided = 0;
     if (p_mat->Get(AI_MATKEY_TWOSIDED, two_sided) == AI_SUCCESS) m.two_sided = two_sided != 0;
     m.alpha_mode = p_maps.alpha_mode;
     m.alpha_cutoff = p_maps.alpha_cutoff;
     m.mask_channel = p_maps.mask_channel;
     m.color = _base_color(p_mat);
-    if (m.alpha_mode == AlphaMode::BLEND) m.opacity = _base_opacity(p_mat);
+    if (m.alpha_mode == AlphaMode::BLEND) m.opacity = p_maps.opacity_factor;
     if (m.alpha_mode != AlphaMode::NONE) m.mask_texture = _texture_guid(p_textures, p_maps.opacity.source.empty() ? p_maps.base : p_maps.opacity);
     m.base_color_texture = _texture_guid(p_textures, p_maps.base);
-    _build_surface(p_textures, p_mat, p_maps, m);
-    aiString name;
-    if (p_mat->Get(AI_MATKEY_NAME, name) == AI_SUCCESS && _is_eye_name(name.C_Str())) {
-        m.shading_model = ShadingModel::EYE;
+    m.flow_texture = _texture_guid(p_textures, p_maps.flow);
+    _build_surface(p_textures, p_mat, p_maps, fresh);
+
+    const bool white = std::min({ m.color.x, m.color.y, m.color.z }) >= COLOR_WHITE_MIN;
+    if (m.shading_model == ShadingModel::EYE) {
         if (!m.base_color_texture.valid()) m.iris_color = DEFAULT_IRIS_COLOR;
-    } else if (_is_hair(p_mat)) {
-        m.shading_model = ShadingModel::HAIR;
-        if (m.base_color_texture.valid()) m.color = glm::vec3(1.0f);
+        else material_iris_find(p_maps.base.source, m);
+    } else if (m.shading_model == ShadingModel::HAIR) {
+        if (m.base_color_texture.valid() && material_image_is_black(p_maps.base.source)) m.base_color_texture = {};
+        if (white && (m.flow_texture.valid() || !m.base_color_texture.valid())) m.color = p_maps.kind == MaterialKind::BROW ? DEFAULT_BROW_COLOR : p_maps.kind == MaterialKind::LASH ? DEFAULT_LASH_COLOR : DEFAULT_HAIR_COLOR;
     }
-    return m;
+    return fresh;
 }
 
 static std::vector<Guid> _import_materials(const ModelCooker::Job& p_job, const aiScene* p_scene, const std::vector<uint32_t>& p_slots, const std::vector<SlotMaps>& p_maps, const std::vector<TextureCooker::Job>& p_textures)
@@ -488,24 +610,22 @@ static std::vector<Guid> _import_materials(const ModelCooker::Job& p_job, const 
             e.taken = true;
             out[s] = e.material.guid;
             if (p_job.settings.update_materials) {
-                const Material fresh = _build_material(p_textures, mat, p_maps[s]);
+                const FreshMaterial built = _build_material(p_textures, mat, p_maps[s]);
+                const Material& fresh = built.material;
                 Material& m = e.material;
-                if (m.shading_model != ShadingModel::HAIR) m.color = fresh.color;
+                const auto imported = [&](Guid p_guid) { return std::any_of(p_textures.begin(), p_textures.end(), [&](const TextureCooker::Job& p_tex) { return p_tex.guid == p_guid; }); };
+                if (m.shading_model != ShadingModel::HAIR || m.color == MaterialParams{}.color) m.color = fresh.color;
                 m.opacity = fresh.opacity;
                 m.two_sided = fresh.two_sided;
-                if (fresh.base_color_texture.valid()) m.base_color_texture = fresh.base_color_texture;
-                _update_surface(fresh, m);
-                const bool custom_mask = m.mask_texture.valid() && !fresh.mask_texture.valid()
-                    && std::none_of(p_textures.begin(), p_textures.end(), [&](const TextureCooker::Job& p_tex) { return p_tex.guid == m.mask_texture; });
+                if (fresh.base_color_texture.valid() || (fresh.shading_model == ShadingModel::HAIR && imported(m.base_color_texture))) m.base_color_texture = fresh.base_color_texture;
+                _update_surface(built, m);
+                _update_model(fresh, m);
+                const bool custom_mask = m.mask_texture.valid() && !fresh.mask_texture.valid() && !imported(m.mask_texture);
                 if (!custom_mask) {
                     m.alpha_mode = fresh.alpha_mode;
                     m.alpha_cutoff = fresh.alpha_cutoff;
                     m.mask_texture = fresh.mask_texture;
                     m.mask_channel = fresh.mask_channel;
-                }
-                if (m.shading_model == ShadingModel::DEFAULT_LIT && fresh.shading_model != ShadingModel::DEFAULT_LIT) {
-                    m.shading_model = fresh.shading_model;
-                    if (!m.base_color_texture.valid()) m.iris_color = fresh.iris_color;
                 }
                 if (m.save(p_job.session->stage(*p_job.project, e.path, m.guid, false, false).asset) != Error::OK) {
                     log_write("ModelCooker: failed to write '%s'.", e.path.string().c_str());
@@ -525,7 +645,7 @@ static std::vector<Guid> _import_materials(const ModelCooker::Job& p_job, const 
             if (!std::filesystem::exists(dst, ec) && !p_job.session->staged_exists(dst)) break;
         }
 
-        Material m = _build_material(p_textures, mat, p_maps[s]);
+        Material m = _build_material(p_textures, mat, p_maps[s]).material;
         m.guid = Guid::generate();
         m.import.source = source;
         m.import.name = original;
@@ -689,7 +809,9 @@ Error ModelCooker::_import(const Job& p_job)
     std::vector<TextureCooker::Job> textures;
     std::vector<std::filesystem::path> texture_finals;
     if (generate) {
-        const MapSource source{ scene, p_job.source, p_job.source.parent_path(), p_job.project->editor_dir / EMBEDDED_DIR / p_job.mesh_guid.to_string() };
+        MapSource source{ scene, p_job.source, p_job.source.parent_path(), p_job.project->editor_dir / EMBEDDED_DIR / p_job.mesh_guid.to_string() };
+        source.images = material_images_near(source.dir);
+        for (uint32_t i = 0; i < scene->mNumMeshes; i++) source.character |= scene->mMeshes[i]->mNumBones > 0;
         for (uint32_t index : slots) maps.push_back(_resolve_maps(scene->mMaterials[index], source));
         textures = _texture_jobs(p_job, maps, texture_finals);
     }

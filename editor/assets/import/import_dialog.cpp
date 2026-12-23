@@ -132,7 +132,7 @@ void ImportDialog::_draw_model(ModelCooker::Settings& r_settings, bool p_materia
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Creates materials and imports their textures for slots that have no material yet");
         if (p_reimport) {
             ImGui::Checkbox("Update Materials", &r_settings.update_materials);
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Resets color, base color texture, opacity, masking and sidedness of materials that came from this file");
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Reloads values and textures of materials that came from this file. Guessed values only fill what is still at its default.");
         }
     }
     ui_category_flush();

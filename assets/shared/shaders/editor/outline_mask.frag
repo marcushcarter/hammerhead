@@ -22,5 +22,5 @@ layout(location = 0) in vec2 v_uv;
 
 void main() {
     const uint material = pc.materials.data[uint(gl_PrimitiveID)];
-    if (material != OUTLINE_MASK_OPAQUE && raster_alpha_clipped(pc.geometry, material, v_uv, pc.sampler_index)) discard;
+    if (material != OUTLINE_MASK_OPAQUE && raster_alpha_clipped(pc.geometry, material, v_uv, pc.sampler_index, 0u)) discard;
 }

@@ -20,6 +20,6 @@ layout(location = 2) in vec2 v_uv;
 layout(location = 0) out uint o_vis;
 
 void main() {
-    if (raster_alpha_clipped(pc.geometry, v_material, v_uv, pc.sampler_index)) discard;
+    if (raster_alpha_clipped(pc.geometry, v_material, v_uv, pc.sampler_index, pc.camera.alpha_dither)) discard;
     o_vis = v_vis;
 }

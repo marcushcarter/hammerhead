@@ -59,7 +59,9 @@ struct LegacyParams
     glm::vec3 color;
     float opacity;
 };
-static_assert(sizeof(LegacyParams) == 40 && sizeof(LegacyParams) != sizeof(MaterialParams));
+static constexpr uint8_t COOKED_REVISION = 1;
+static constexpr size_t COOKED_SIZE = sizeof(MaterialParams) + 1;
+static_assert(sizeof(LegacyParams) == 40 && sizeof(LegacyParams) != COOKED_SIZE);
 
 struct Reader
 {
@@ -103,6 +105,7 @@ void _fields(P& m, V&& v)
     v("shading_model", m.shading_model);
     v("alpha_mode", m.alpha_mode);
     v("two_sided", m.two_sided);
+    v("cast_shadows", m.cast_shadows);
     v("mask_texture", m.mask_texture);
     v("mask_channel", m.mask_channel);
     v("alpha_cutoff", m.alpha_cutoff);
@@ -196,7 +199,7 @@ Error Material::load_cooked(const std::filesystem::path& p_path)
     if (!read_cooked_asset(p_path, AssetType::MATERIAL, header, payload)) return FAILED;
 
     MaterialParams p;
-    if (payload.size() == sizeof(MaterialParams)) {
+    if (payload.size() == COOKED_SIZE && payload.back() == COOKED_REVISION) {
         std::memcpy(&p, payload.data(), sizeof(p));
     } else if (payload.size() == sizeof(LegacyParams)) {
         LegacyParams old;
@@ -224,7 +227,10 @@ Error Material::save_cooked(const std::filesystem::path& p_path) const
 {
     using enum Error;
     const MaterialParams& p = *this;
-    return write_cooked_asset(p_path, AssetType::MATERIAL, guid, &p, sizeof(p)) ? OK : FAILED;
+    uint8_t payload[COOKED_SIZE];
+    std::memcpy(payload, &p, sizeof(p));
+    payload[sizeof(p)] = COOKED_REVISION;
+    return write_cooked_asset(p_path, AssetType::MATERIAL, guid, payload, sizeof(payload)) ? OK : FAILED;
 }
 
 }

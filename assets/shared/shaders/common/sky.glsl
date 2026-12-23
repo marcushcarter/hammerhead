@@ -8,6 +8,10 @@ layout(set = 0, binding = 0) uniform texture2D u_sky_textures[];
 layout(set = 0, binding = 0) uniform texture3D u_sky_textures3d[];
 layout(set = 0, binding = 2) uniform sampler u_sky_samplers[];
 
+#ifndef SKY_STUDIO
+#define SKY_STUDIO(p_light) ((p_light).studio != 0u)
+#endif
+
 const float SKY_PI = 3.14159265359;
 const vec3 SKY_ZENITH = vec3(0.25, 0.45, 0.85);
 const vec3 SKY_HORIZON = vec3(0.7, 0.8, 0.95);
@@ -35,7 +39,19 @@ vec3 sky_gradient(vec3 p_dir) {
     return mix(SKY_HORIZON, SKY_ZENITH, sqrt(clamp(p_dir.y, 0.0, 1.0)));
 }
 
+vec3 studio_sample(DirectLightBuffer p_light, uint p_texture, vec3 p_dir, float p_lod) {
+    return textureLod(sampler2D(u_sky_textures[nonuniformEXT(p_texture)], u_sky_samplers[nonuniformEXT(p_light.studio_sampler)]), atmo_oct_encode(p_dir), p_lod).rgb;
+}
+
+vec3 studio_ambient(DirectLightBuffer p_light, vec3 p_n) {
+    const float basis[9] = float[9](1.0, p_n.y, p_n.z, p_n.x, p_n.x * p_n.y, p_n.y * p_n.z, 3.0 * p_n.z * p_n.z - 1.0, p_n.x * p_n.z, p_n.x * p_n.x - p_n.y * p_n.y);
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < 9; i++) sum += p_light.studio_harmonics[i].rgb * basis[i];
+    return max(sum, vec3(0.0));
+}
+
 vec3 sky_radiance(DirectLightBuffer p_light, vec3 p_dir) {
+    if (SKY_STUDIO(p_light)) return studio_sample(p_light, p_light.studio_background, p_dir, 0.0);
     const uint lut = p_light.sky_view_lut;
     if (lut == SKY_NONE) return sky_gradient(p_dir) * SKY_GRADIENT_STRENGTH * sky_sun_scale(p_light.illuminance);
     const vec2 uv = atmo_sky_view_uv(p_light.camera_radius, p_dir);
@@ -43,9 +59,10 @@ vec3 sky_radiance(DirectLightBuffer p_light, vec3 p_dir) {
 }
 
 vec3 sky_specular(DirectLightBuffer p_light, vec3 p_dir, float p_roughness) {
+    const float lod = sqrt(clamp(p_roughness, 0.0, 1.0)) * (ATMO_SPECULAR_MIPS - 1.0);
+    if (SKY_STUDIO(p_light)) return studio_sample(p_light, p_light.studio_specular, p_dir, lod);
     const uint lut = p_light.sky_specular_lut;
     if (lut == SKY_NONE) return sky_radiance(p_light, p_dir);
-    const float lod = sqrt(clamp(p_roughness, 0.0, 1.0)) * (ATMO_SPECULAR_MIPS - 1.0);
     return textureLod(sampler2D(u_sky_textures[nonuniformEXT(lut)], u_sky_samplers[nonuniformEXT(p_light.sky_sampler)]), atmo_oct_encode(p_dir), lod).rgb;
 }
 
@@ -114,6 +131,7 @@ vec3 sky_background(DirectLightBuffer p_light, vec3 p_dir) {
 }
 
 vec3 sky_ambient(DirectLightBuffer p_light, vec3 p_n) {
+    if (SKY_STUDIO(p_light)) return studio_ambient(p_light, p_n);
     const uint lut = p_light.ambient_lut;
     if (lut == SKY_NONE) return mix(SKY_GROUND, SKY_ZENITH, p_n.y * 0.5 + 0.5) * SKY_GRADIENT_STRENGTH * sky_sun_scale(p_light.illuminance);
     const vec3 up = texelFetch(u_sky_textures[nonuniformEXT(lut)], ivec2(0, 0), 0).rgb;

@@ -15,6 +15,7 @@ struct UpscaleFeature : Feature
     RenderGraph::Pass sdk_pass;
     RenderGraph::Pass taa_pass;
     drivers::DeviceDriverVulkan::Pipeline taa_pipe;
+    drivers::DeviceDriverVulkan::Pipeline taa_native_pipe;
     drivers::DeviceDriverVulkan::Sampler linear_sampler;
     drivers::DeviceDriverVulkan::Image history[2];
     std::vector<std::pair<uint64_t, drivers::DeviceDriverVulkan::Image>> retired;

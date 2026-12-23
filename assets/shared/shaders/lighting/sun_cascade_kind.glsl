@@ -5,9 +5,10 @@
 #include "common/compact_draw.glsl"
 #include "lighting/sun_cascade_common.glsl"
 
-uint sun_cascade_kind(uint p_entry, bool p_mixed) {
+uint sun_cascade_kind(GeometryBuffer p_geometry, uint p_entry, bool p_mixed) {
     const uint bin = slot_bin(p_entry);
     if ((bin & RASTER_BIN_TRANSLUCENT) != 0u) return SUN_CASCADE_KINDS;
+    if ((p_geometry.materials.data[slot_material(p_entry)].flags & MATERIAL_FLAG_NO_SHADOW) != 0u) return SUN_CASCADE_KINDS;
     if ((bin & RASTER_BIN_MASKED) != 0u) return p_mixed ? SUN_CASCADE_MIXED : SUN_CASCADE_MASKED;
     if ((bin & RASTER_BIN_TWO_SIDED) != 0u) return SUN_CASCADE_TWO_SIDED;
     return SUN_CASCADE_OPAQUE;

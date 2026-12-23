@@ -76,8 +76,8 @@ float sun_terrain(SunShadowBuffer p_s, DirectLightBuffer p_l, vec3 p_world, vec3
 
 float sun_visibility(SunShadowBuffer p_s, DirectLightBuffer p_l, vec3 p_world, vec3 p_n, uint p_quality) {
     float vis = 1.0;
-    bool dynamic = false;
-    for (uint c = SUN_DYNAMIC0; c <= SUN_DYNAMIC1; c++) {
+    bool dynamic = p_l.studio != 0u;
+    for (uint c = SUN_DYNAMIC0; c <= SUN_DYNAMIC1 && p_l.studio == 0u; c++) {
         float lit, edge;
         if (!sun_map(p_s, p_l, c, p_world, p_n, p_quality, lit, edge)) continue;
         dynamic = true;

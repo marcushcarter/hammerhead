@@ -26,6 +26,10 @@ struct EditorRenderPath : SceneRenderPath
         return DEBUG_VIEWS[debug.view < (uint32_t)DEBUG_VIEW_COUNT ? debug.view : 0].inputs & DebugViewInputs::SDF;
     }
 
+    bool irradiance() const override { return debug.enabled && debug_view_irradiance(debug.view); }
+
+    bool temporal() const override { return !debug.enabled || debug_view_temporal(debug.view); }
+
     void _register_features() override {
         SceneRenderPath::_register_features();
         ui.viewport = "Viewport";

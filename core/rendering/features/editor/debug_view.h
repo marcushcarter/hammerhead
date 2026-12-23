@@ -35,6 +35,7 @@ enum class DebugViewOp : uint32_t {
     GI_SH_HISTORY = 43,
     AMBIENT_OCCLUSION = 44,
     SHADING_MODEL = 45,
+    IRRADIANCE = 46,
 };
 
 enum class DebugViewInputs : uint32_t {
@@ -87,6 +88,7 @@ static constexpr DebugView DEBUG_VIEWS[] = {
     { ICON_FA_CUBE, "Dev", nullptr, "DisplayColor", DebugViewOp::COPY, DebugViewInputs::SOURCE, false, true },
 
     { nullptr, "Base Color", &DV_CAT_BUFFERS, "G_Albedo", DebugViewOp::BASE_COLOR, DebugViewInputs::SOURCE | DebugViewInputs::DEPTH },
+    { nullptr, "Irradiance", &DV_CAT_BUFFERS, "Irradiance", DebugViewOp::IRRADIANCE, DebugViewInputs::SOURCE | DebugViewInputs::DEPTH | DebugViewInputs::LIT },
     { nullptr, "Roughness", &DV_CAT_BUFFERS, "G_Surface", DebugViewOp::ROUGHNESS, DebugViewInputs::SOURCE | DebugViewInputs::DEPTH },
     { nullptr, "Metallic", &DV_CAT_BUFFERS, "G_Surface", DebugViewOp::METALLIC, DebugViewInputs::SOURCE | DebugViewInputs::DEPTH },
     { nullptr, "Ambient Occlusion", &DV_CAT_BUFFERS, "G_Albedo", DebugViewOp::AMBIENT_OCCLUSION, DebugViewInputs::SOURCE | DebugViewInputs::DEPTH },
@@ -130,6 +132,17 @@ static constexpr DebugView DEBUG_VIEWS[] = {
     { nullptr, "World SDF Steps", &DV_CAT_GEOMETRY, nullptr, DebugViewOp::SDF_STEPS, DebugViewInputs::SDF , true },
 };
 static constexpr int DEBUG_VIEW_COUNT = (int)(sizeof(DEBUG_VIEWS) / sizeof(DEBUG_VIEWS[0]));
+
+inline bool debug_view_irradiance(uint32_t p_view)
+{
+    return p_view < (uint32_t)DEBUG_VIEW_COUNT && DEBUG_VIEWS[p_view].op == DebugViewOp::IRRADIANCE;
+}
+
+inline bool debug_view_temporal(uint32_t p_view)
+{
+    const DebugViewOp op = DEBUG_VIEWS[p_view < (uint32_t)DEBUG_VIEW_COUNT ? p_view : 0].op;
+    return op == DebugViewOp::COPY || op == DebugViewOp::TAA_HISTORY;
+}
 
 inline bool debug_view_lit(uint32_t p_view)
 {

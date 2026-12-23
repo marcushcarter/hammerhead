@@ -1354,16 +1354,18 @@ static uint32_t _bc_block_bytes(VkFormat p_format)
         case VK_FORMAT_BC5_UNORM_BLOCK: return 16;
         case VK_FORMAT_BC7_UNORM_BLOCK:
         case VK_FORMAT_BC7_SRGB_BLOCK:  return 16;
+        case VK_FORMAT_E5B9G9R9_UFLOAT_PACK32: return 4;
         default:                        return 16;
     }
 }
 
-DeviceDriverVulkan::Image DeviceDriverVulkan::image_create_texture_compressed(VkFormat p_format, uint32_t p_width, uint32_t p_height, uint32_t p_mip_count, const void* p_blocks, VkDeviceSize p_blocks_size, const char* p_name)
+DeviceDriverVulkan::Image DeviceDriverVulkan::image_create_texture_mips(VkFormat p_format, uint32_t p_width, uint32_t p_height, uint32_t p_mip_count, const void* p_blocks, VkDeviceSize p_blocks_size, const char* p_name)
 {
     using enum Error;
 
     const uint32_t mip_count = p_mip_count ? p_mip_count : 1;
     const uint32_t block_bytes = _bc_block_bytes(p_format);
+    const uint32_t block_size = p_format == VK_FORMAT_E5B9G9R9_UFLOAT_PACK32 ? 1 : 4;
 
     ImageCreateInfo ci{};
     ci.format = p_format;
@@ -1394,8 +1396,8 @@ DeviceDriverVulkan::Image DeviceDriverVulkan::image_create_texture_compressed(Vk
     VkDeviceSize offset = 0;
     uint32_t mw = p_width, mh = p_height;
     for (uint32_t m = 0; m < mip_count; ++m) {
-        const uint32_t bx = (mw + 3) / 4;
-        const uint32_t by = (mh + 3) / 4;
+        const uint32_t bx = (mw + block_size - 1) / block_size;
+        const uint32_t by = (mh + block_size - 1) / block_size;
 
         VkBufferImageCopy& r = regions[m];
         r = {};
@@ -1414,10 +1416,10 @@ DeviceDriverVulkan::Image DeviceDriverVulkan::image_create_texture_compressed(Vk
     if (offset > p_blocks_size) {
         buffer_free(staging);
         image_free(image);
-        ERR_FAIL_COND_V_MSG(true, {}, "Compressed texture blob is smaller than its mip chain.");
+        ERR_FAIL_COND_V_MSG(true, {}, "Texture blob is smaller than its mip chain.");
     }
     if (offset != p_blocks_size)
-        log_write("image_create_texture_compressed: derived %llu != blob %llu for '%s'", (unsigned long long)offset, (unsigned long long)p_blocks_size, p_name ? p_name : "<unnamed>");
+        log_write("image_create_texture_mips: derived %llu != blob %llu for '%s'", (unsigned long long)offset, (unsigned long long)p_blocks_size, p_name ? p_name : "<unnamed>");
 
     CommandPool pool = command_pool_create(cd->graphics_queue_family, VK_COMMAND_BUFFER_LEVEL_PRIMARY);
     VkCommandBuffer cmd = command_buffer_create(pool);

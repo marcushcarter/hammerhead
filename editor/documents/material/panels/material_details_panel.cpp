@@ -148,6 +148,7 @@ void MaterialDetailsPanel::draw_contents(EditorContext& ctx)
             ImGui::EndCombo();
         }
         changed |= ImGui::Checkbox("Two Sided", &m.two_sided);
+        if (m.alpha_mode != AlphaMode::BLEND) changed |= ImGui::Checkbox("Cast Shadows", &m.cast_shadows);
     }
 
     changed |= _model_section(ctx, m, m.active_model() != previous);

@@ -19,6 +19,8 @@ struct RenderPath
     virtual void _register_features() {}
     virtual bool lit() const { return true; }
     virtual bool world_sdf() const { return false; }
+    virtual bool irradiance() const { return false; }
+    virtual bool temporal() const { return true; }
     Error create_resources();
     void destroy_resources();
     void build(RenderGraph& g, bool p_scene = true);

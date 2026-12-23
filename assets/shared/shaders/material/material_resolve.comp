@@ -33,6 +33,8 @@ layout(set = 0, binding = 1, r32ui) uniform writeonly uimage2D u_storage_r32ui[]
 
 layout(buffer_reference, scalar) readonly buffer MeshletRefsBuffer { uint count; uint _pad; uvec2 data[]; };
 
+layout(constant_id = 0) const bool SKIN_FALLBACK = true;
+
 layout(push_constant) uniform Push {
     CameraBuffer camera;
     GeometryBuffer geometry;
@@ -274,8 +276,7 @@ bool resolve_terrain(uint p_vis, ivec2 p_coord, vec2 p_ndc, bool p_motion, out S
     r_s.albedo = (pc.flags & RESOLVE_PLAIN) != 0u ? vec3(1.0) : TERRAIN_ALBEDO;
     if (all(equal(uvec2(pc.terrain), uvec2(0u)))) return false;
     const float depth = texelFetch(u_textures[pc.depth_index], p_coord, 0).r;
-    const vec4 h = pc.camera.inv_view_proj * vec4(p_ndc, depth, 1.0);
-    const vec3 world = h.xyz / h.w;
+    const vec3 world = pc.camera.position.xyz + camera_ray(pc.camera, p_ndc) * camera_linear_depth(pc.camera, depth);
     r_s.normal = terrain_normal(pc.terrain, world);
     if (p_motion) {
         const vec4 prev_clip = pc.camera.prev_view_proj * vec4(world, 1.0);
@@ -303,7 +304,7 @@ float hair_shade(Material p_m, vec2 strand_root) {
     return shade.x * shade.y;
 }
 
-bool resolve_surface(uint p_vis, vec2 p_ndc, vec3 p_dir, vec3 p_dir_dx, vec3 p_dir_dy, bool p_motion, out Surface r_s) {
+bool resolve_surface(uint p_vis, vec2 p_ndc, vec3 p_dir, vec3 p_ddx, vec3 p_ddy, bool p_motion, out Surface r_s) {
     surface_defaults(r_s, DEFAULT_ROUGHNESS);
 
     const uint ref_index = vis_meshlet_ref(p_vis);
@@ -341,7 +342,7 @@ bool resolve_surface(uint p_vis, vec2 p_ndc, vec3 p_dir, vec3 p_dir_dx, vec3 p_d
         prev0 = tri.l0;
         prev1 = tri.l1;
         prev2 = tri.l2;
-        if (o.skin_id != SKIN_NONE) {
+        if (SKIN_FALLBACK && o.skin_id != SKIN_NONE) {
             const SkinInstance skin = pc.camera.skins.data[o.skin_id];
             const Meshlet meshlet = pc.geometry.meshlets.data[ref.y];
             const uint joint_base = skin_view_base(skin);
@@ -376,8 +377,15 @@ bool resolve_surface(uint p_vis, vec2 p_ndc, vec3 p_dir, vec3 p_dir_dx, vec3 p_d
     const vec3 p1 = object_to_world_rel(o, cam, tri.l1);
     const vec3 p2 = object_to_world_rel(o, cam, tri.l2);
 
-    vec3 b;
-    if (!ray_barycentrics(p_dir, p0, p1, p2, b)) return false;
+    const vec3 e1 = p1 - p0;
+    const vec3 e2 = p2 - p0;
+    const vec3 edge_d = cross(e2, e1);
+    const vec3 edge_u = cross(p0, e2);
+    const vec3 edge_v = cross(e1, p0);
+    const vec3 hit = vec3(dot(p_dir, edge_d), dot(p_dir, edge_u), dot(p_dir, edge_v));
+    if (abs(hit.x) < 1e-20) return false;
+    const vec2 bary = hit.yz / hit.x;
+    const vec3 b = vec3(1.0 - bary.x - bary.y, bary);
 
     const vec3 local_n = tri.n0 * b.x + tri.n1 * b.y + tri.n2 * b.z;
     vec3 n = normalize(o.c0 * local_n.x + o.c1 * local_n.y + o.c2 * local_n.z);
@@ -393,8 +401,7 @@ bool resolve_surface(uint p_vis, vec2 p_ndc, vec3 p_dir, vec3 p_dir_dx, vec3 p_d
     const Material m = pc.geometry.materials.data[material_index];
     bool flip = false;
     if (material_two_sided(m)) {
-        const vec3 ng = cross(p1 - p0, p2 - p0);
-        flip = dot(ng, p_dir) * dot(ng, n) > 0.0;
+        flip = hit.x * dot(edge_d, n) > 0.0;
     }
 
     const vec3 side_n = flip ? -n : n;
@@ -420,17 +427,16 @@ bool resolve_surface(uint p_vis, vec2 p_ndc, vec3 p_dir, vec3 p_dir_dx, vec3 p_d
             const vec2 uv0 = stream_uv(pc.geometry, streams, lv.x, o.uv_min, o.uv_extent);
             const vec2 uv1 = stream_uv(pc.geometry, streams, lv.y, o.uv_min, o.uv_extent);
             const vec2 uv2 = stream_uv(pc.geometry, streams, lv.z, o.uv_min, o.uv_extent);
-            const vec2 uv = uv0 * b.x + uv1 * b.y + uv2 * b.z;
-            vec3 bx, by;
-            vec2 uv_dx = vec2(0.0);
-            vec2 uv_dy = vec2(0.0);
-            if (ray_barycentrics(p_dir_dx, p0, p1, p2, bx)) uv_dx = uv0 * bx.x + uv1 * bx.y + uv2 * bx.z - uv;
-            if (ray_barycentrics(p_dir_dy, p0, p1, p2, by)) uv_dy = uv0 * by.x + uv1 * by.y + uv2 * by.z - uv;
+            const vec2 d1 = uv1 - uv0;
+            const vec2 d2 = uv2 - uv0;
+            const vec2 uv = uv0 + d1 * bary.x + d2 * bary.y;
+            const vec3 hit_dx = hit + vec3(dot(p_ddx, edge_d), dot(p_ddx, edge_u), dot(p_ddx, edge_v));
+            const vec3 hit_dy = hit + vec3(dot(p_ddy, edge_d), dot(p_ddy, edge_u), dot(p_ddy, edge_v));
+            const vec2 bary_dx = abs(hit_dx.x) < 1e-20 ? vec2(0.0) : hit_dx.yz / hit_dx.x - bary;
+            const vec2 bary_dy = abs(hit_dy.x) < 1e-20 ? vec2(0.0) : hit_dy.yz / hit_dy.x - bary;
+            const vec2 uv_dx = d1 * bary_dx.x + d2 * bary_dx.y;
+            const vec2 uv_dy = d1 * bary_dy.x + d2 * bary_dy.y;
             if (model == MODEL_EYE) {
-                const vec3 e1 = p1 - p0;
-                const vec3 e2 = p2 - p0;
-                const vec2 d1 = uv1 - uv0;
-                const vec2 d2 = uv2 - uv0;
                 const float side = d1.x * d2.y - d2.x * d1.y < 0.0 ? -1.0 : 1.0;
                 const EyeSurface eye = eye_surface(m, uv, uv_dx, uv_dy, normalize(p_dir), side_n, (e1 * d2.y - e2 * d1.y) * side, (e2 * d1.x - e1 * d2.x) * side);
                 r_s.albedo *= eye.albedo;
@@ -452,7 +458,7 @@ bool resolve_surface(uint p_vis, vec2 p_ndc, vec3 p_dir, vec3 p_dir_dx, vec3 p_d
             if (m.ao_tex != TEXTURE_NONE) r_s.ao = mix(1.0, sample_channel(m.ao_tex, material_ao_channel(m), uv, uv_dx, uv_dy, cached_tex, cached), material_ao_scale(m));
             r_s.ao *= eye_ao;
             vec3 t, bt;
-            const bool tangents = (m.normal_tex != TEXTURE_NONE || model == MODEL_HAIR) && material_tangents(p1 - p0, p2 - p0, uv1 - uv0, uv2 - uv0, n, t, bt);
+            const bool tangents = (m.normal_tex != TEXTURE_NONE || model == MODEL_HAIR) && material_tangents(e1, e2, d1, d2, n, t, bt);
             if (model == MODEL_HAIR) {
                 const vec4 params = unpackUnorm4x8(m.model_params);
                 const vec3 strand = tangents ? hair_tangent(hair_flow.xy * 2.0 - 1.0, hair_flow.z, side_n, t, bt) : normalize(cross(side_n, abs(side_n.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
@@ -464,7 +470,7 @@ bool resolve_surface(uint p_vis, vec2 p_ndc, vec3 p_dir, vec3 p_dir_dx, vec3 p_d
                 const vec4 bump = sample_grad(m.normal_tex, uv, uv_dx, uv_dy);
                 float scale = material_normal_scale(m);
                 if (model == MODEL_SUBSURFACE) {
-                    const float pixel = length(p0 * b.x + p1 * b.y + p2 * b.z) * length(p_dir_dx - p_dir) / length(p_dir);
+                    const float pixel = length(p0 * b.x + p1 * b.y + p2 * b.z) * length(p_ddx) / length(p_dir);
                     const float fade = smoothstep(SKIN_PORE_NEAR, SKIN_PORE_FAR, pixel);
                     scale *= 1.0 - SKIN_PORE_FADE * fade;
                     const vec3 smoothed = material_normal(bump.rg, scale * SKIN_DIFFUSE_NORMAL, t, bt, n);
@@ -501,15 +507,12 @@ bool resolve_pixel(ivec2 coord, out Surface s) {
     const uint v = texelFetch(u_textures_uint[pc.vis_index], coord, 0).x;
 
     const vec2 ndc = (vec2(coord) + 0.5) * (2.0 / vec2(pc.width, pc.height)) - 1.0;
-    const vec3 cam = pc.camera.position.xyz;
-    const vec4 h = pc.camera.inv_view_proj * vec4(ndc, 1.0, 1.0);
-    const vec4 hx = h + pc.camera.inv_view_proj[0] * (2.0 / float(pc.width));
-    const vec4 hy = h + pc.camera.inv_view_proj[1] * (2.0 / float(pc.height));
+    const vec3 dir = camera_ray(pc.camera, ndc);
     const bool write_motion = (pc.flags & RESOLVE_WRITE_MOTION) != 0u;
 
     if (vis_is_empty(v)) {
         if (write_motion) {
-            const vec4 prev_clip = pc.camera.prev_view_proj * vec4(h.xyz / h.w - cam, 0.0);
+            const vec4 prev_clip = pc.camera.prev_view_proj * vec4(dir, 0.0);
             const vec2 motion = prev_clip.w > 0.0 ? ((ndc - pc.camera.jitter.xy) - (prev_clip.xy / prev_clip.w - pc.camera.jitter.zw)) * 0.5 : vec2(0.0);
             imageStore(u_storage_rg16f[pc.motion_slot], coord, vec4(motion, 0.0, 0.0));
         }
@@ -518,7 +521,7 @@ bool resolve_pixel(ivec2 coord, out Surface s) {
     }
 
     if (vis_is_terrain(v)) resolve_terrain(v, coord, ndc, write_motion, s);
-    else resolve_surface(v, ndc, h.xyz / h.w - cam, hx.xyz / hx.w - cam, hy.xyz / hy.w - cam, write_motion, s);
+    else resolve_surface(v, ndc, dir, pc.camera.ray_dx.xyz * (2.0 / float(pc.width)), pc.camera.ray_dy.xyz * (2.0 / float(pc.height)), write_motion, s);
 
     return true;
 }

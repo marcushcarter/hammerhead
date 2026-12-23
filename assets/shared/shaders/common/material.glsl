@@ -9,6 +9,7 @@ const uint MATERIAL_DEFAULT = 0u;
 
 const uint MATERIAL_FLAG_TWO_SIDED = 1u << 6u;
 const uint MATERIAL_FLAG_UV = 1u << 15u;
+const uint MATERIAL_FLAG_NO_SHADOW = 1u << 17u;
 
 const uint MODEL_DEFAULT_LIT = 0u;
 const uint MODEL_UNLIT = 1u;
