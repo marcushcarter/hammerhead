@@ -24,7 +24,7 @@ struct TexturePayloadHeader
     uint32_t height;
     uint32_t mip_count;
     uint32_t flags;
-    uint32_t _pad;
+    float normal_detail;
 };
 
 static_assert(sizeof(TexturePayloadHeader) == 24, "TexturePayloadHeader layout changed");

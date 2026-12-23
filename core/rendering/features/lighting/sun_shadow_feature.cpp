@@ -346,6 +346,24 @@ void SunShadowFeature::_create_cascade_passes(uint32_t p_cascade)
     };
 }
 
+void SunShadowFeature::_create_stage_passes()
+{
+    static const char* NAMES[STAGE_COUNT] = { "SunCascadeReset", "SunCascadeSelect", "SunCascadeDispatchArgs", "SunCascadeCompact", "SunCascadeDrawArgs", "SunCascadeFeedback" };
+    RenderGraph::Pass* stages[STAGE_COUNT] = { cascade_reset_pass, cascade_select_pass, cascade_dispatch_args_pass, cascade_compact_pass, cascade_draw_args_pass, cascade_feedback_pass };
+    for (uint32_t s = 0; s < STAGE_COUNT; s++) {
+        RenderGraph::Pass* passes = stages[s];
+        cascade_stage_pass[s].name = NAMES[s];
+        cascade_stage_pass[s].category = PASS_CATEGORY_SHADOWS;
+        cascade_stage_pass[s].never_cull = s == STAGE_FEEDBACK;
+        cascade_stage_pass[s].setup = [this, passes](RenderGraph::Builder& b) {
+            for (uint32_t c : cascade_active) passes[c].setup(b);
+        };
+        cascade_stage_pass[s].execute = [this, passes](RenderGraph::CommandList& cl) {
+            for (uint32_t c : cascade_active) passes[c].execute(cl);
+        };
+    }
+}
+
 void SunShadowFeature::_create_receiver_passes()
 {
     receiver_clear_pass.name = "SunReceiverClear";
@@ -496,6 +514,7 @@ Error SunShadowFeature::create_resources()
         }
     }
     for (uint32_t c = 0; c < SUN_CASCADE_COUNT; c++) _create_cascade_passes(c);
+    _create_stage_passes();
     _create_receiver_passes();
     _create_maps_pass();
     return Error::OK;
@@ -768,13 +787,15 @@ void SunShadowFeature::build(RenderGraph& g)
     const bool terrain = g.buffer_resource("Terrain") && g.buffer_resource("TerrainHeights");
     bool receivers = false;
     for (uint32_t c = SUN_DYNAMIC0; c <= SUN_DYNAMIC1; c++) receivers = receivers || (f->sun_cascade_render[c] && cascade_images[c].image);
-    receivers = receivers && g.image_resource("G_Depth");
+    receivers = receivers && !f->studio && g.image_resource("G_Depth");
     if (receivers) {
         g.add(&receiver_clear_pass);
         g.add(&receiver_mask_pass);
         g.add(&receiver_pyramid_pass);
     }
     bool any = false;
+    cascade_active.clear();
+    bool terrain_only = false;
     for (uint32_t c = 0; c < SUN_CASCADE_COUNT; c++) {
         cascade_terrain[c] = false;
         cascade_meshlets[c] = false;
@@ -790,7 +811,7 @@ void SunShadowFeature::build(RenderGraph& g)
         f->sun_cascade_history[c] = true;
         cascade_terrain[c] = terrain && (c == SUN_STATIC0 || c == SUN_STATIC1 || c == SUN_TERRAIN);
         if (c == SUN_TERRAIN) {
-            g.add(&cascade_draw_pass[c]);
+            terrain_only = true;
             continue;
         }
         _cascade_capacity_update(c);
@@ -799,19 +820,21 @@ void SunShadowFeature::build(RenderGraph& g)
         cascade_meshlets[c] = true;
         CascadeWork& w = cascade_work[g.current_frame % cascade_work.size()][c];
         g.import_buffer(cascade_names[c][NAME_WORK], &w.buffer, VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, 0);
-        g.add(&cascade_reset_pass[c]);
-        if (cascade_work_count[c]) g.add(&cascade_select_pass[c]);
-        g.add(&cascade_dispatch_args_pass[c]);
-        g.add(&cascade_compact_pass[c]);
-        g.add(&cascade_draw_args_pass[c]);
+        cascade_active.push_back(c);
         if (!cascade_feedback.empty()) {
             CascadeFeedback& fb = cascade_feedback[g.current_frame % cascade_feedback.size()][c];
             g.import_buffer(cascade_names[c][NAME_FEEDBACK], &fb.buffer, VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_HOST_READ_BIT, true);
-            g.add(&cascade_feedback_pass[c]);
             fb.written = true;
         }
-        g.add(&cascade_draw_pass[c]);
     }
+    if (!cascade_active.empty()) {
+        for (uint32_t s = 0; s < STAGE_COUNT; s++) {
+            if (s == STAGE_FEEDBACK && cascade_feedback.empty()) continue;
+            g.add(&cascade_stage_pass[s]);
+        }
+        for (uint32_t c : cascade_active) g.add(&cascade_draw_pass[c]);
+    }
+    if (terrain_only) g.add(&cascade_draw_pass[SUN_TERRAIN]);
     if (any) g.add(&maps_pass);
 }
 

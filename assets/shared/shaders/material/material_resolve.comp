@@ -466,9 +466,17 @@ bool resolve_surface(uint p_vis, vec2 p_ndc, vec3 p_dir, vec3 p_ddx, vec3 p_ddy,
                 r_s.model_value = params.w;
                 r_s.custom = gbuffer_pack_custom(strand, hair_flow.z);
             }
-            if (tangents && m.normal_tex != TEXTURE_NONE) {
+            float normal_fade = 0.0;
+            if (m.normal_tex != TEXTURE_NONE && model != MODEL_EYE && model != MODEL_SUBSURFACE) {
+                const float footprint = material_footprint(uv_dx, uv_dy) * pc.mip_scale;
+                const float scale = material_normal_scale(m);
+                const float a = r_s.roughness * r_s.roughness;
+                normal_fade = material_lod_fade(MATERIAL_LOD_NORMAL, footprint);
+                r_s.roughness = sqrt(sqrt(min(a * a + uintBitsToFloat(m.model_extra) * scale * scale * material_normal_lost(footprint), 1.0)));
+            }
+            if (tangents && m.normal_tex != TEXTURE_NONE && normal_fade < 1.0) {
                 const vec4 bump = sample_grad(m.normal_tex, uv, uv_dx, uv_dy);
-                float scale = material_normal_scale(m);
+                float scale = material_normal_scale(m) * (1.0 - normal_fade);
                 if (model == MODEL_SUBSURFACE) {
                     const float pixel = length(p0 * b.x + p1 * b.y + p2 * b.z) * length(p_ddx) / length(p_dir);
                     const float fade = smoothstep(SKIN_PORE_NEAR, SKIN_PORE_FAR, pixel);

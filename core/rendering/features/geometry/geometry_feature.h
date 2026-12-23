@@ -70,6 +70,8 @@ struct GeometryFeature : Feature
 
     bool occlusion = true;
     bool occlusion_frame = true;
+    static constexpr uint32_t OCCLUSION_MIN_INSTANCES = 32;
+    static constexpr uint32_t OCCLUSION_MIN_MESHLETS = 65536;
     bool hiz_build_frame = true;
     bool freeze = false;
     bool collect_stats = false;
@@ -167,6 +169,7 @@ struct GeometryFeature : Feature
     drivers::DeviceDriverVulkan::Pipeline visbuffer_spill_wire_pipes[RASTER_BIN_COUNT];
     drivers::DeviceDriverVulkan::Pipeline terrain_wire_pipe;
     drivers::DeviceDriverVulkan::Pipeline material_resolve_pipe;
+    drivers::DeviceDriverVulkan::Pipeline material_resolve_skin_pipe;
     drivers::DeviceDriverVulkan::Pipeline skin_select_pipe;
     drivers::DeviceDriverVulkan::Pipeline skin_vertices_pipe;
     drivers::DeviceDriverVulkan::Pipeline terrain_pipe;

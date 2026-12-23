@@ -13,6 +13,7 @@ struct Texture
 {
     Guid guid;
     drivers::DeviceDriverVulkan::Image image;
+    float normal_detail = 0.0f;
 };
 
 struct TextureCache
@@ -43,6 +44,11 @@ struct TextureCache
     const Texture* get(Guid p_guid) const {
         auto it = by_guid.find(p_guid);
         return it == by_guid.end() ? nullptr : &slots[it->second];
+    }
+
+    float normal_detail_of(Guid p_guid) const {
+        const Texture* t = get(p_guid);
+        return t ? t->normal_detail : 0.0f;
     }
 
     uint32_t bindless_of(Guid p_guid) const {

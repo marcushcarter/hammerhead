@@ -2,10 +2,47 @@
 #include <core/assets/asset_common.h>
 #include <core/assets/texture.h>
 #include <vulkan/vk_enum_string_helper.h>
+#include <algorithm>
 #include <cstring>
 #include <fstream>
 
 namespace hh {
+
+static constexpr size_t NORMAL_DETAIL_BLOCKS = 4096;
+
+static void _bc4_decode(const uint8_t* p_block, float* r_values)
+{
+    const float a = p_block[0];
+    const float b = p_block[1];
+    float palette[8] = { a, b };
+    if (p_block[0] > p_block[1]) {
+        for (int i = 1; i < 7; i++) palette[i + 1] = (a * (7 - i) + b * i) / 7.0f;
+    } else {
+        for (int i = 1; i < 5; i++) palette[i + 1] = (a * (5 - i) + b * i) / 5.0f;
+        palette[6] = 0.0f;
+        palette[7] = 255.0f;
+    }
+    uint64_t bits = 0;
+    std::memcpy(&bits, p_block + 2, 6);
+    for (int i = 0; i < 16; i++) r_values[i] = palette[(bits >> (3 * i)) & 7u] / 127.5f - 1.0f;
+}
+
+static float _normal_detail_bc5(const uint8_t* p_blocks, uint32_t p_width, uint32_t p_height, size_t p_size)
+{
+    const size_t count = std::min((size_t)((p_width + 3) / 4) * ((p_height + 3) / 4), p_size / 16);
+    if (count == 0) return 0.0f;
+    const size_t step = std::max<size_t>(count / NORMAL_DETAIL_BLOCKS, 1) | 1;
+    float sum = 0.0f;
+    size_t texels = 0;
+    for (size_t i = 0; i < count; i += step) {
+        float x[16], y[16];
+        _bc4_decode(p_blocks + i * 16, x);
+        _bc4_decode(p_blocks + i * 16 + 8, y);
+        for (int k = 0; k < 16; k++) sum += x[k] * x[k] + y[k] * y[k];
+        texels += 16;
+    }
+    return sum / (float)texels;
+}
 
 Error TextureCache::initialize(drivers::DeviceDriverVulkan& r_dd)
 {
@@ -79,13 +116,16 @@ uint32_t TextureCache::load(Guid p_guid, const std::filesystem::path& p_path)
         return UINT32_MAX;
     }
 
+    float normal_detail = ph.normal_detail;
+    if (normal_detail == 0.0f && (ph.flags & (uint32_t)TextureFlags::NORMAL_MAP) && ph.vk_format == VK_FORMAT_BC5_UNORM_BLOCK) normal_detail = _normal_detail_bc5(bytes.data() + payload_off, ph.width, ph.height, blocks_size);
+
     uint32_t slot;
     if (!free_slots.empty()) {
         slot = free_slots.back(); free_slots.pop_back();
-        slots[slot] = Texture{ p_guid, img };
+        slots[slot] = Texture{ p_guid, img, normal_detail };
     } else {
         slot = (uint32_t)slots.size();
-        slots.push_back(Texture{ p_guid, img });
+        slots.push_back(Texture{ p_guid, img, normal_detail });
     }
     by_guid.emplace(p_guid, slot);
     version++;

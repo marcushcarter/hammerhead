@@ -1051,7 +1051,9 @@ void GeometryFeature::_create_material_resolve_pass()
         dep.pMemoryBarriers = &mb;
         vkCmdPipelineBarrier2(cl.cmd, &dep);
 
-        cl.dd->command_bind_pipeline(cl.cmd, material_resolve_pipe);
+        const std::vector<SkinInstance>& skins = ctx->frame->skins_scratch;
+        const bool uncached = frozen || std::any_of(skins.begin(), skins.end(), [](const SkinInstance& p_skin) { return p_skin.slot == SKIN_SLOT_NONE; });
+        cl.dd->command_bind_pipeline(cl.cmd, uncached ? material_resolve_skin_pipe : material_resolve_pipe);
         cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
         const uint32_t groups = gx * gy;
         cl.dispatch("Material resolve", std::min(groups, 65535u), (groups + 65534u) / 65535u);
@@ -1330,7 +1332,11 @@ Error GeometryFeature::create_pipelines()
     hiz_build_pipe = _compute_pipeline(L"SHADERS_CULLING_HIZ_BUILD_COMP", "culling/hiz_build.comp");
     meshlet_retest_args_pipe = _compute_pipeline(L"SHADERS_CULLING_MESHLET_RETEST_ARGS_COMP", "culling/meshlet_retest_args.comp");
     meshlet_retest_pipe = _compute_pipeline(L"SHADERS_CULLING_MESHLET_RETEST_COMP", "culling/meshlet_retest.comp");
-    material_resolve_pipe = _compute_pipeline(L"SHADERS_MATERIAL_MATERIAL_RESOLVE_COMP", "material/material_resolve.comp");
+    const VkSpecializationMapEntry resolve_entry{ 0, 0, sizeof(VkBool32) };
+    const VkBool32 skin_fallback[2] = { VK_FALSE, VK_TRUE };
+    const VkSpecializationInfo resolve_spec[2] = { { 1, &resolve_entry, sizeof(VkBool32), &skin_fallback[0] }, { 1, &resolve_entry, sizeof(VkBool32), &skin_fallback[1] } };
+    material_resolve_pipe = _compute_pipeline(L"SHADERS_MATERIAL_MATERIAL_RESOLVE_COMP", "material/material_resolve.comp", &resolve_spec[0]);
+    material_resolve_skin_pipe = _compute_pipeline(L"SHADERS_MATERIAL_MATERIAL_RESOLVE_COMP", "material/material_resolve.comp (uncached skin)", &resolve_spec[1]);
     draw_compact_pipe = _compute_pipeline(L"SHADERS_RASTER_DRAW_COMPACT_COMP", "raster/draw_compact.comp");
     skin_select_pipe = _compute_pipeline(L"SHADERS_RASTER_SKIN_SELECT_COMP", "raster/skin_select.comp");
     skin_vertices_pipe = _compute_pipeline(L"SHADERS_RASTER_SKIN_VERTICES_COMP", "raster/skin_vertices.comp");
@@ -1419,6 +1425,7 @@ void GeometryFeature::destroy_resources()
     ctx->dd->pipeline_free(meshlet_retest_args_pipe);
     ctx->dd->pipeline_free(meshlet_retest_pipe);
     ctx->dd->pipeline_free(material_resolve_pipe);
+    ctx->dd->pipeline_free(material_resolve_skin_pipe);
     ctx->dd->pipeline_free(draw_compact_pipe);
     ctx->dd->pipeline_free(skin_select_pipe);
     ctx->dd->pipeline_free(skin_vertices_pipe);
@@ -1493,7 +1500,9 @@ void GeometryFeature::build(RenderGraph& g)
 
     const drivers::DeviceDriverVulkan::Image* hiz = g.image("HiZ");
     hiz_ok = hiz && hiz->image && hiz->mip_levels >= HIZ_TILE_MIPS && hiz->mip_levels <= 16 && hiz->extent.width % HIZ_TILE == 0 && hiz->extent.height % HIZ_TILE == 0 && hiz->extent.width / HIZ_TILE <= HIZ_TAIL_MAX && hiz->extent.height / HIZ_TILE <= HIZ_TAIL_MAX;
-    occlusion_frame = occlusion && !frozen;
+    const bool occluders = ctx->frame->candidate_count >= OCCLUSION_MIN_INSTANCES || ctx->frame->meshlet_ref_capacity >= OCCLUSION_MIN_MESHLETS;
+    occlusion_frame = occlusion && occluders && !frozen;
+    const bool late = occlusion_frame || freeze;
     hiz_use_prev = occlusion_frame && hiz_ok && hiz_history && ctx->frame->hiz_history_valid;
     hiz_history = occlusion_frame && hiz_ok;
     hiz_build_frame = occlusion_frame && hiz_ok;
@@ -1561,15 +1570,17 @@ void GeometryFeature::build(RenderGraph& g)
         g.add(&instance_cull_pass_2);
         add_expand(true);
     }
-    g.add(&meshlet_retest_args_pass);
-    if (!frozen) g.add(&meshlet_retest_pass);
+    if (late) g.add(&meshlet_retest_args_pass);
+    if (late && !frozen) g.add(&meshlet_retest_pass);
     if (task_active) {
 
     } else if (ms_active) {
 
     } else {
-        g.add(&draw_compact_pass_2);
-        g.add(&visbuffer_compact_pass_2);
+        if (late) {
+            g.add(&draw_compact_pass_2);
+            g.add(&visbuffer_compact_pass_2);
+        }
         if (slot < compact_feedback.size()) {
             g.import_buffer("CompactFeedbackReadback", &compact_feedback[slot], VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_HOST_READ_BIT, true);
             g.add(&compact_feedback_pass);

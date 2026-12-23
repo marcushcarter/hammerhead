@@ -126,6 +126,7 @@ GPUMaterial MaterialCache::_build(const Material& p_material, const TextureCache
     if (m.has_surface()) {
         const bool metallic = m.has_metallic();
         g.normal_tex = m.normal_scale > 0.0f ? tex(m.normal_texture) : TEXTURE_NONE;
+        if (!eye && g.normal_tex != TEXTURE_NONE) g.model_extra = floatBitsToUint(p_textures.normal_detail_of(m.normal_texture));
         g.roughness_tex = m.has_roughness() ? tex(m.roughness_texture) : TEXTURE_NONE;
         g.metallic_tex = metallic && m.metallic > 0.0f ? tex(m.metallic_texture) : TEXTURE_NONE;
         g.ao_tex = m.ao_scale > 0.0f ? tex(m.ao_texture) : TEXTURE_NONE;

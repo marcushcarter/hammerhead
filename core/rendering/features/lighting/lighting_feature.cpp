@@ -128,8 +128,11 @@ void LightingFeature::_create_lighting_pass()
         pc.contact = ctx->frame->sun_contact ? 1u : 0u;
         pc.reflections = ctx->frame->reflections ? 1u : 0u;
         static const char* NAMES[SHADING_TILE_TYPES] = { "Deferred lighting (sky)", "Deferred lighting (lit)", "Deferred lighting (mixed)" };
+        const bool traced = pc.contact || pc.diffuse_index != UINT32_MAX || pc.specular_index != UINT32_MAX;
+        const uint32_t variant = (ctx->frame->studio ? VARIANT_STUDIO : 0u) | (traced ? VARIANT_TRACED : 0u);
+        if (!lighting_pipes[variant][0].pipeline) _create_variant(variant);
         for (uint32_t t = 0; t < SHADING_TILE_TYPES; t++) {
-            cl.dd->command_bind_pipeline(cl.cmd, lighting_pipes[t]);
+            cl.dd->command_bind_pipeline(cl.cmd, lighting_pipes[variant][t]);
             cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
             cl.dispatch_indirect(NAMES[t], *tiles, t * SHADING_TILES_ARGS_STRIDE);
         }
@@ -176,29 +179,38 @@ Error LightingFeature::create_resources()
     return Error::OK;
 }
 
-Error LightingFeature::create_pipelines()
+void LightingFeature::_create_variant(uint32_t p_variant)
 {
     static const char* NAMES[SHADING_TILE_TYPES] = { "lighting/deferred_lighting (sky)", "lighting/deferred_lighting (lit)", "lighting/deferred_lighting (mixed)" };
     EmbeddedResource::Blob blob = EmbeddedResource::load(L"SHADERS_LIGHTING_DEFERRED_LIGHTING_COMP");
     VkShaderModule cs = ctx->dd->shader_create({ .stage = drivers::DeviceDriverVulkan::ShaderStage::COMPUTE, .glsl = (const char*)blob.data, .glsl_size = blob.size, .name = "lighting/deferred_lighting.comp" });
-    const VkSpecializationMapEntry entries[2] = { { 0, 0, sizeof(uint32_t) }, { 1, sizeof(uint32_t), sizeof(VkBool32) } };
+    const VkSpecializationMapEntry entries[4] = { { 0, 0, 4 }, { 1, 4, 4 }, { 2, 8, 4 }, { 3, 12, 4 } };
     for (uint32_t t = 0; t < SHADING_TILE_TYPES; t++) {
-        const uint32_t data[2] = { t, VK_FALSE };
-        const VkSpecializationInfo spec{ 2, entries, sizeof(data), data };
-        lighting_pipes[t] = ctx->dd->compute_pipeline_create({ .compute_shader = cs, .name = NAMES[t], .specialization = &spec });
+        const uint32_t data[4] = { t, VK_FALSE, (p_variant & VARIANT_STUDIO) ? VK_TRUE : VK_FALSE, (p_variant & VARIANT_TRACED) ? VK_TRUE : VK_FALSE };
+        const VkSpecializationInfo spec{ 4, entries, sizeof(data), data };
+        lighting_pipes[p_variant][t] = ctx->dd->compute_pipeline_create({ .compute_shader = cs, .name = NAMES[t], .specialization = &spec });
     }
-    const uint32_t dev_data[2] = { SHADING_TILE_MIXED, VK_TRUE };
-    const VkSpecializationInfo dev_spec{ 2, entries, sizeof(dev_data), dev_data };
-    dev_pipe = ctx->dd->compute_pipeline_create({ .compute_shader = cs, .name = "lighting/deferred_lighting (dev)", .specialization = &dev_spec });
+    if (!dev_pipe.pipeline) {
+        const uint32_t dev_data[4] = { SHADING_TILE_MIXED, VK_TRUE, VK_FALSE, VK_FALSE };
+        const VkSpecializationInfo dev_spec{ 4, entries, sizeof(dev_data), dev_data };
+        dev_pipe = ctx->dd->compute_pipeline_create({ .compute_shader = cs, .name = "lighting/deferred_lighting (dev)", .specialization = &dev_spec });
+    }
     ctx->dd->shader_free(cs);
+}
+
+Error LightingFeature::create_pipelines()
+{
+    _create_variant(0);
     return Error::OK;
 }
 
 void LightingFeature::destroy_resources()
 {
-    for (drivers::DeviceDriverVulkan::Pipeline& p : lighting_pipes) {
-        ctx->dd->pipeline_free(p);
-        p = {};
+    for (auto& variant : lighting_pipes) {
+        for (drivers::DeviceDriverVulkan::Pipeline& p : variant) {
+            ctx->dd->pipeline_free(p);
+            p = {};
+        }
     }
     ctx->dd->pipeline_free(dev_pipe);
     dev_pipe = {};

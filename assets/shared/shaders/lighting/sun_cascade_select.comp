@@ -30,6 +30,7 @@ layout(push_constant, scalar) uniform Push {
 } pc;
 
 const uint MAX_PLANES = 16u;
+const uint PAGE_GROUP = 64u;
 const float STREAM_PRIORITY_SCALE = 0.5;
 const float RECEIVER_FILTER_TEXELS = 4.0;
 const float RECEIVER_TEXELS = 2048.0;
@@ -85,6 +86,22 @@ bool sun_backfacing(Instance p_inst, mat4 p_model, uint p_meshlet, vec3 p_dir) {
     return dot(p_dir, cone.axis) >= cone.cutoff;
 }
 
+uvec2 page_request(uint p_page, float p_error_px) {
+    const uint residency = pc.geometry.page_resident.data[p_page];
+    const uint frame = pc.geometry.stream_frame;
+    if (residency != PAGE_PERMANENT && pc.geometry.page_stamp.data[p_page] != frame && atomicExchange(pc.geometry.page_stamp.data[p_page], frame) != frame) {
+        const uint request = atomicAdd(pc.geometry.stream_requests.count, 1u);
+        if (request < pc.geometry.stream_request_capacity) {
+            const uint key = p_page | (residency == PAGE_ABSENT ? 0u : STREAM_REQUEST_RESIDENT_BIT);
+            pc.geometry.stream_requests.data[request] = uvec2(key, floatBitsToUint(min(p_error_px * STREAM_PRIORITY_SCALE, 3.0e38)));
+        }
+    }
+    return residency == PAGE_ABSENT ? uvec2(0u) : pc.geometry.page_meshlets.data[p_page];
+}
+
+shared uint s_first[PAGE_GROUP];
+shared uint s_end[PAGE_GROUP];
+
 void main() {
     const uint item_index = gl_WorkGroupID.y * gl_NumWorkGroups.x + gl_WorkGroupID.x;
     if (item_index >= pc.work_count) return;
@@ -106,7 +123,6 @@ void main() {
     }
     const MeshLod lod = pc.geometry.lods.data[mesh.lod_base + lod_index];
     const uint n = item.y + gl_LocalInvocationID.x;
-    if (n >= lod.page_count) return;
     const float error_px = max(lod.error * density, LOD_THRESHOLD_PX);
 
     const mat4 vp = pc.light.cascade_view_proj[pc.cascade];
@@ -122,23 +138,23 @@ void main() {
         inside = volume == VOLUME_INSIDE;
     }
 
-    const uint page = mesh.page_base + lod.page_first + n;
-    const uint residency = pc.geometry.page_resident.data[page];
-    const uint frame = pc.geometry.stream_frame;
-    if (residency != PAGE_PERMANENT && pc.geometry.page_stamp.data[page] != frame && atomicExchange(pc.geometry.page_stamp.data[page], frame) != frame) {
-        const uint request = atomicAdd(pc.geometry.stream_requests.count, 1u);
-        if (request < pc.geometry.stream_request_capacity) {
-            const uint key = page | (residency == PAGE_ABSENT ? 0u : STREAM_REQUEST_RESIDENT_BIT);
-            pc.geometry.stream_requests.data[request] = uvec2(key, floatBitsToUint(min(error_px * STREAM_PRIORITY_SCALE, 3.0e38)));
-        }
+    const uint lid = gl_LocalInvocationID.x;
+    const uvec2 page_meshlets = n < lod.page_count ? page_request(mesh.page_base + lod.page_first + n, error_px) : uvec2(0u);
+    s_first[lid] = page_meshlets.x;
+    s_end[lid] = page_meshlets.y;
+    barrier();
+    if (lid == 0u) {
+        for (uint i = 1u; i < PAGE_GROUP; i++) s_end[i] += s_end[i - 1u];
     }
-    if (residency == PAGE_ABSENT) return;
+    barrier();
 
-    const uvec2 page_meshlets = pc.geometry.page_meshlets.data[page];
-    for (uint k = 0u; k < page_meshlets.y; k++) {
-        const uint id = page_meshlets.x + k;
-        const Meshlet c = pc.geometry.meshlets.data[id];
-        if (!skinned && culled(vp, params, (model * vec4(c.cull_sphere.xyz, 1.0)).xyz, c.cull_sphere.w * scale, inside)) continue;
+    const uint total = s_end[PAGE_GROUP - 1u];
+    uint page = 0u;
+    for (uint i = lid; i < total; i += PAGE_GROUP) {
+        while (i >= s_end[page]) page++;
+        const uint id = s_first[page] + i - (page == 0u ? 0u : s_end[page - 1u]);
+        const vec4 sphere = pc.geometry.meshlets.data[id].cull_sphere;
+        if (!skinned && culled(vp, params, (model * vec4(sphere.xyz, 1.0)).xyz, sphere.w * scale, inside)) continue;
         if (sun_backfacing(inst, model, id, dir)) continue;
         const uint slot = atomicAdd(pc.list.meshlet_count, 1u);
         if (slot < pc.list.capacity) pc.list.entries[slot] = uvec2(item.x, id);

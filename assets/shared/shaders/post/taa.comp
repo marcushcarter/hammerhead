@@ -85,6 +85,7 @@ const float STILL_PX = 1e-3;
 const int TILE = NATIVE ? 10 : 12;
 shared f16vec3 s_color[TILE * TILE];
 shared float s_depth[TILE * TILE];
+shared bool s_covered;
 
 void main() {
     const vec2 out_size = vec2(pc.output_size);
@@ -94,20 +95,32 @@ void main() {
     const ivec2 group_origin = ivec2(gl_WorkGroupID.xy) * 8;
     const ivec2 tile_base = NATIVE ? group_origin - 1 : ivec2(floor((vec2(group_origin) + 0.5) * to_render + pc.jitter)) - 1;
 
+    if (gl_LocalInvocationIndex == 0u) s_covered = false;
+    barrier();
     for (uint i = gl_LocalInvocationIndex; i < uint(TILE * TILE); i += 64u) {
         const ivec2 tp = clamp(tile_base + ivec2(int(i) % TILE, int(i) / TILE), ivec2(0), render_max);
-        const vec3 c = tonemap(fetch_color(tp));
         const float z = texelFetch(sampler2D(u_textures[pc.depth_index], u_samplers[pc.sampler_index]), tp, 0).r;
-        s_color[i] = f16vec3(to_ycocg(c));
         s_depth[i] = z;
+        if (z != 0.0) s_covered = true;
     }
     barrier();
 
     const ivec2 p = ivec2(gl_GlobalInvocationID.xy);
-    if (p.x >= int(pc.output_size.x) || p.y >= int(pc.output_size.y)) return;
-
+    const bool inside = p.x < int(pc.output_size.x) && p.y < int(pc.output_size.y);
     const vec2 uv = (vec2(p) + 0.5) / out_size;
     const vec2 pos = uv * render_size + pc.jitter;
+    if (!s_covered) {
+        if (inside) imageStore(u_storage_rgba16f[pc.out_slot], p, vec4(max(textureLod(sampler2D(u_textures[pc.color_index], u_samplers[pc.sampler_index]), pos / render_size, 0.0).rgb, vec3(0.0)), MAX_HISTORY_WEIGHT));
+        return;
+    }
+
+    for (uint i = gl_LocalInvocationIndex; i < uint(TILE * TILE); i += 64u) {
+        const ivec2 tp = clamp(tile_base + ivec2(int(i) % TILE, int(i) / TILE), ivec2(0), render_max);
+        s_color[i] = f16vec3(to_ycocg(tonemap(fetch_color(tp))));
+    }
+    barrier();
+    if (!inside) return;
+
     const ivec2 center = ivec2(floor(pos));
     const float ratio = out_size.x / render_size.x;
     const float sharp_k = FILTER_K * ratio * ratio;

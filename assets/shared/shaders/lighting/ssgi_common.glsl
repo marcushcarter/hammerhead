@@ -28,21 +28,6 @@ struct SsgiSlice {
 
 ivec2 ssgi_full_pixel(ivec2 p_half, ivec2 p_full) { return min(p_half * 2, p_full - 1); }
 
-vec3 ssgi_ray(mat4 p_inv_view_proj, vec3 p_camera, vec3 p_forward, vec2 p_ndc) {
-    const vec4 h = p_inv_view_proj * vec4(p_ndc, 0.5, 1.0);
-    const vec3 d = h.xyz / h.w - p_camera;
-    return d / dot(d, p_forward);
-}
-
-SsgiView ssgi_view(mat4 p_inv_view_proj, vec3 p_camera) {
-    const vec3 forward = ss_camera_forward(p_inv_view_proj, p_camera);
-    SsgiView v;
-    v.center = ssgi_ray(p_inv_view_proj, p_camera, forward, vec2(0.0));
-    v.dx = ssgi_ray(p_inv_view_proj, p_camera, forward, vec2(1.0, 0.0)) - v.center;
-    v.dy = ssgi_ray(p_inv_view_proj, p_camera, forward, vec2(0.0, 1.0)) - v.center;
-    return v;
-}
-
 vec3 ssgi_position(SsgiView p_view, ivec2 p_pixel, float p_linear, ivec2 p_full) {
     const vec2 ndc = (vec2(p_pixel) + 0.5) * (2.0 / vec2(p_full)) - 1.0;
     return (p_view.center + p_view.dx * ndc.x + p_view.dy * ndc.y) * p_linear;

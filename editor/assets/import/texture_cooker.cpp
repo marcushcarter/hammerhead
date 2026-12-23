@@ -116,6 +116,17 @@ static void _alpha_coverage_preserve(std::vector<uint8_t>& r_px, float p_cutoff,
     for (size_t i = 3; i < r_px.size(); i += 4) r_px[i] = static_cast<uint8_t>(std::clamp(r_px[i] * best, 0.0f, 255.0f) + 0.5f);
 }
 
+static float _normal_detail(const std::vector<uint8_t>& p_px)
+{
+    double sum = 0.0;
+    for (size_t i = 0; i + 3 < p_px.size(); i += 4) {
+        const float x = p_px[i + 0] / 127.5f - 1.0f;
+        const float y = p_px[i + 1] / 127.5f - 1.0f;
+        sum += x * x + y * y;
+    }
+    return p_px.empty() ? 0.0f : (float)(sum / (double)(p_px.size() / 4));
+}
+
 struct FormatMap { DXGI_FORMAT dxgi; uint32_t vk; bool bc45; bool srgb; };
 
 static constexpr uint8_t CAVITY_ALPHA = 250;
@@ -298,6 +309,7 @@ Error TextureCooker::_cook(const Job& p_job)
     ph.width = base_w;
     ph.height = base_h;
     ph.mip_count = mip_count;
+    ph.normal_detail = normal ? _normal_detail(mips[0]) : 0.0f;
     ph.flags = (uint32_t)((fmt.srgb ? TextureFlags::SRGB : TextureFlags::NONE) | (normal ? TextureFlags::NORMAL_MAP : TextureFlags::NONE));
 
     AssetHeader ah{};

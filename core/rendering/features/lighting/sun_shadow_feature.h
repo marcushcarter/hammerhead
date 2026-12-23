@@ -66,6 +66,9 @@ struct SunShadowFeature : Feature
     RenderGraph::Pass cascade_draw_args_pass[SUN_CASCADE_COUNT];
     RenderGraph::Pass cascade_feedback_pass[SUN_CASCADE_COUNT];
     RenderGraph::Pass cascade_draw_pass[SUN_CASCADE_COUNT];
+    enum CascadeStage { STAGE_RESET, STAGE_SELECT, STAGE_DISPATCH_ARGS, STAGE_COMPACT, STAGE_DRAW_ARGS, STAGE_FEEDBACK, STAGE_COUNT };
+    RenderGraph::Pass cascade_stage_pass[STAGE_COUNT];
+    std::vector<uint32_t> cascade_active;
     RenderGraph::Pass receiver_clear_pass;
     RenderGraph::Pass receiver_mask_pass;
     RenderGraph::Pass receiver_pyramid_pass;
@@ -90,6 +93,7 @@ struct SunShadowFeature : Feature
     static VkDeviceAddress address(RenderGraph::CommandList& cl);
 
     void _create_cascade_passes(uint32_t p_cascade);
+    void _create_stage_passes();
     void _create_receiver_passes();
     void _create_maps_pass();
     void _cascade_casters(uint32_t p_cascade);
