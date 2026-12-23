@@ -946,7 +946,7 @@ void GeometryFeature::_create_material_resolve_pass()
         b.create_image("G_SpecMask", spec_ci);
 
         drivers::DeviceDriverVulkan::BufferCreateInfo tiles_ci{};
-        tiles_ci.size = SHADING_TILES_HEADER_SIZE + (VkDeviceSize)SHADING_TILE_TYPES * shading_tile_count(b.graph->width, b.graph->height) * sizeof(uint32_t);
+        tiles_ci.size = SHADING_TILES_HEADER_SIZE + (VkDeviceSize)SHADING_TILE_LISTS * shading_tile_count(b.graph->width, b.graph->height) * sizeof(uint32_t);
         tiles_ci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
         tiles_ci.device_local = true;
         b.create_buffer("ShadingTiles", tiles_ci);

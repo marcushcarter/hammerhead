@@ -126,6 +126,8 @@ void _fields(P& m, V&& v)
     v("root_darkening", m.root_darkening);
     v("hair_specular", m.hair_specular);
     v("hair_backlight", m.hair_backlight);
+    v("scatter_radius", m.scatter_radius);
+    v("translucency", m.translucency);
     v("normal_texture", m.normal_texture);
     v("normal_scale", m.normal_scale);
     v("roughness", m.roughness);

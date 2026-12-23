@@ -1,0 +1,113 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_scalar_block_layout : require
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_samplerless_texture_functions : require
+
+#include "common/camera.glsl"
+#include "common/gbuffer.glsl"
+#include "common/color.glsl"
+#include "common/shading_tiles.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0) uniform texture2D u_textures[];
+layout(set = 0, binding = 0) uniform utexture2D u_utextures[];
+layout(set = 0, binding = 1, rgba16f) uniform image2D u_storage_rgba16f[];
+
+layout(constant_id = 0) const bool COMPOSITE = false;
+
+layout(push_constant, scalar) uniform Push {
+    CameraBuffer camera;
+    ShadingTileBuffer tiles;
+    uint light_index;
+    uint surface_index;
+    uint custom_index;
+    uint albedo_index;
+    uint depth_index;
+    uint out_slot;
+    uint width;
+    uint height;
+    uint frame;
+} pc;
+
+const float HDR_MAX = 60000.0;
+const float SCATTER_RADIUS_MAX = 0.020;
+const float SCATTER_RADIUS_REFERENCE = 0.0085;
+const float EYE_SCATTER = 0.35;
+const float DEPTH_FALLOFF = 0.00006;
+const float DEPTH_PRECISION = 0.002;
+const float MIN_RADIUS_PX = 0.5;
+const int TAPS = 6;
+const vec3 PROFILE_NARROW = vec3(0.24, 0.115, 0.07);
+const vec3 PROFILE_WIDE = vec3(0.42, 0.19, 0.10);
+
+float ign(vec2 p_pixel) {
+    return fract(52.9829189 * fract(dot(p_pixel, vec2(0.06711056, 0.00583715))));
+}
+
+bool is_sky(ivec2 p_pixel) { return texelFetch(u_textures[pc.depth_index], p_pixel, 0).r == 0.0; }
+
+uint surface_model(vec4 p_surface) { return gbuffer_model(gbuffer_unpack_bits(p_surface.a)); }
+
+vec3 profile(float p_x) {
+    const float x2 = -0.5 * p_x * p_x;
+    return exp(x2 / (PROFILE_NARROW * PROFILE_NARROW)) * 0.75 + exp(x2 / (PROFILE_WIDE * PROFILE_WIDE)) * 0.25;
+}
+
+float scatter_radius(ivec2 p_pixel, vec4 p_surface, uint p_model) {
+    if (p_model == GB_MODEL_SUBSURFACE) return p_surface.z * SCATTER_RADIUS_MAX;
+    float r;
+    gbuffer_unpack_custom(texelFetch(u_utextures[pc.custom_index], p_pixel, 0).x, r);
+    return (1.0 - gbuffer_eye_iris(r * GB_EYE_RADIUS_MAX)) * EYE_SCATTER * SCATTER_RADIUS_REFERENCE;
+}
+
+vec3 scatter(ivec2 p_pixel, vec4 p_center, float p_radius) {
+    const float radius_px = p_radius * 0.5 * float(pc.height) / (pc.camera.tan_half_fov_y * p_center.a);
+    if (radius_px < MIN_RADIUS_PX) return p_center.rgb;
+    const ivec2 size = ivec2(pc.width, pc.height);
+    const vec2 direction = COMPOSITE ? vec2(0.0, radius_px) : vec2(radius_px, 0.0);
+    const float jitter = ign(vec2(COMPOSITE ? p_pixel.yx : p_pixel) + 5.588238 * float(pc.frame & 63u)) - 0.5;
+    const float relative = p_radius / SCATTER_RADIUS_REFERENCE;
+    const float precision_z = p_center.a * DEPTH_PRECISION;
+    const float falloff = -1.0 / (DEPTH_FALLOFF * relative * relative + precision_z * precision_z);
+    vec3 sum = p_center.rgb;
+    vec3 weights = vec3(1.0);
+    for (int i = -TAPS; i <= TAPS; i++) {
+        if (i == 0) continue;
+        const float u = (float(i) + jitter * 0.8) / float(TAPS);
+        const float x = u * abs(u);
+        const ivec2 q = ivec2(floor(vec2(p_pixel) + 0.5 + direction * x));
+        if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size)) || is_sky(q)) continue;
+        if (!gbuffer_scatters(surface_model(texelFetch(u_textures[pc.surface_index], q, 0)))) continue;
+        const vec4 tap = texelFetch(u_textures[pc.light_index], q, 0);
+        if (tap.a <= 0.0) continue;
+        const float dz = tap.a - p_center.a;
+        const vec3 w = profile(x) * ((abs(x) * 2.0 + 0.12) * 3.0 * exp(dz * dz * falloff));
+        sum += tap.rgb * w;
+        weights += w;
+    }
+    return sum / weights;
+}
+
+void main() {
+    const uint group = gl_WorkGroupID.y * gl_NumWorkGroups.x + gl_WorkGroupID.x;
+    if (group >= pc.tiles.args[SHADING_TILE_SUBSURFACE].w) return;
+    const uvec2 tile = shading_tile_unpack(pc.tiles.tiles[SHADING_TILE_SUBSURFACE * pc.tiles.capacity + group]);
+    const ivec2 p = ivec2(tile * SHADING_TILE_SIZE + gl_LocalInvocationID.xy);
+    if (p.x >= int(pc.width) || p.y >= int(pc.height) || is_sky(p)) return;
+    const vec4 surface = texelFetch(u_textures[pc.surface_index], p, 0);
+    const uint model = surface_model(surface);
+    if (!gbuffer_scatters(model)) return;
+
+    const vec4 center = texelFetch(u_textures[pc.light_index], p, 0);
+    vec3 light = center.rgb;
+    if (center.a > 0.0) light = scatter(p, center, scatter_radius(p, surface, model));
+    if (!COMPOSITE) {
+        imageStore(u_storage_rgba16f[pc.out_slot], p, vec4(light, center.a));
+        return;
+    }
+    const vec3 albedo = srgb_to_linear(texelFetch(u_textures[pc.albedo_index], p, 0).rgb);
+    const vec3 color = imageLoad(u_storage_rgba16f[pc.out_slot], p).rgb + light * albedo;
+    imageStore(u_storage_rgba16f[pc.out_slot], p, vec4(min(color, vec3(HDR_MAX)), 1.0));
+}

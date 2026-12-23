@@ -43,6 +43,7 @@ layout(push_constant, scalar) uniform Push {
     uint specular_index;
     uint guide_index;
     uint diffuse_guide_index;
+    uint subsurface_slot;
 } pc;
 
 #include "lighting/gi_guide.glsl"
@@ -107,13 +108,22 @@ const float EYE_WRAP = 0.15;
 const float EYE_SUN_ROUGHNESS = 0.05;
 const float EYE_SUN_MAX = 6.0;
 const float EYE_REFLECTION = 1.4;
-const float EYE_LIMBUS_IN = 0.92;
-const float EYE_LIMBUS_OUT = 1.04;
+const float EYE_SCATTER = 0.35;
 const float EYE_IRIS_SLOPE = 0.45;
 const float HAIR_SPECULAR_MAX = 2.0;
 const float HAIR_WIDTH_MIN = 0.35;
 const float HAIR_SHIFT = 0.22;
 const float HAIR_REFLECTION_ROUGHNESS = 0.84;
+const float SKIN_F0 = 0.028;
+const float SKIN_OIL_ROUGHNESS = 0.61;
+const float SKIN_OIL_MIX = 0.28;
+const float SKIN_FUZZ = 0.05;
+const vec3 SKIN_ABSORPTION = vec3(210.0, 820.0, 1500.0);
+const vec3 SKIN_TRANSMIT_COLOR = vec3(1.0, 0.45, 0.3);
+const float SKIN_TRANSMIT_SCALE = 0.8;
+const float SKIN_TRANSMIT_THICKNESS = 0.0012;
+const float SKIN_THICKNESS_OFFSET = 0.002;
+const float SKIN_THICKNESS_SPREAD = 0.002;
 const vec3 DEV_SKY = vec3(1.1, 1.15, 1.25);
 const vec3 DEV_GROUND = vec3(0.45);
 
@@ -131,11 +141,11 @@ float contact_shadow(ivec2 p_pixel, vec3 p_world, vec3 p_n, vec3 p_l) {
     return contact_shadow_trace(pc.camera, pc.depth_index, ivec2(pc.width, pc.height), pc.frame, p_pixel, p_world, p_n, p_l);
 }
 
-vec3 eye_shade(ivec2 p_pixel, vec3 p_world, vec3 p_n, vec3 p_v, vec3 p_l, vec3 p_albedo, float p_roughness, float p_occlusion, float p_caustic) {
+vec3 eye_shade(ivec2 p_pixel, vec3 p_world, vec3 p_n, vec3 p_v, vec3 p_l, float p_roughness, float p_occlusion, float p_caustic, out vec3 r_irradiance, out float r_scatter) {
     float r;
     const vec3 axis = gbuffer_unpack_custom(texelFetch(u_utextures[nonuniformEXT(pc.emissive_index)], p_pixel, 0).x, r);
     r *= GB_EYE_RADIUS_MAX;
-    const float iris = 1.0 - smoothstep(EYE_LIMBUS_IN, EYE_LIMBUS_OUT, r);
+    const float iris = gbuffer_eye_iris(r);
     const vec3 body_n = normalize(mix(p_n, axis, EYE_AXIS_BLEND));
     const float wrap = clamp(dot(body_n, p_l) * (1.0 - EYE_WRAP) + EYE_WRAP, 0.0, 1.0);
     const float shadow = wrap > 0.0 ? sun_shadow_maps(p_world, p_n) : 0.0;
@@ -146,11 +156,65 @@ vec3 eye_shade(ivec2 p_pixel, vec3 p_world, vec3 p_n, vec3 p_v, vec3 p_l, vec3 p
     const vec3 light_side = p_l - axis * dot(p_l, axis);
     const float across = clamp(-dot(radial * inversesqrt(max(dot(radial, radial), 1e-8)), light_side), 0.0, 1.0);
     const float caustic = 1.1 * across * smoothstep(0.1, 0.45, r * EYE_IRIS_SLOPE) * clamp(dot(axis, p_l) + 0.3, 0.0, 1.0) * shadow;
-    const vec3 albedo = p_albedo * mix(1.0, 0.75 + caustic, iris * p_caustic);
+    r_scatter = EYE_SCATTER * (1.0 - iris);
+    r_irradiance = (pc.direct_light.illuminance * (wrap * shadow / PI) + sky_ambient(pc.direct_light, body_n)) * (p_occlusion * mix(1.0, 0.75 + caustic, iris * p_caustic));
 
-    vec3 color = albedo * (pc.direct_light.illuminance * (wrap * shadow / PI) + sky_ambient(pc.direct_light, body_n)) * p_occlusion;
+    vec3 color = vec3(0.0);
     if (n_dot_l > 0.0 && shadow > 0.0) color += min(brdf_specular(p_n, p_v, p_l, vec3(EYE_F0), brdf_alpha(min(p_roughness + EYE_SUN_ROUGHNESS, 1.0), pc.direct_light.angular_radius)) * n_dot_l, vec3(EYE_SUN_MAX)) * pc.direct_light.illuminance * shadow;
     if (pc.reflections != 0u) color += sky_specular(pc.direct_light, reflect(-p_v, p_n), p_roughness) * (brdf_env(vec3(EYE_F0), p_roughness, n_dot_v) * p_occlusion * EYE_REFLECTION);
+    return color;
+}
+
+float skin_thickness(ivec2 p_pixel, vec3 p_world, vec3 p_n) {
+    if (all(equal(uvec2(pc.shadows), uvec2(0u)))) return -1.0;
+    const float angle = 2.0 * PI * ss_ign(vec2(p_pixel) + 5.588238 * float(pc.frame & 63u));
+    float thickness = -1.0;
+    for (uint c = SUN_NEAR_FIELD; c <= SUN_DYNAMIC1; c++) {
+        const uint index = pc.shadows.index[c];
+        const vec4 params = pc.direct_light.cascade_params[c];
+        if (index == SUN_SHADOW_NONE || params.z == 0.0) continue;
+        const vec3 s = (pc.direct_light.cascade_view_proj[c] * vec4(p_world - p_n * SKIN_THICKNESS_OFFSET, 1.0)).xyz;
+        if (max(abs(s.x), abs(s.y)) >= 1.0 - SUN_SHADOW_MARGIN || s.z >= 1.0) continue;
+        const ivec2 size = textureSize(u_textures[nonuniformEXT(index)], 0);
+        const vec2 center = (s.xy * 0.5 + 0.5) * vec2(size);
+        const float spread = max(SKIN_THICKNESS_SPREAD * 0.5 * params.z * float(size.x), 1.0);
+        float sum = 0.0;
+        for (uint i = 0u; i < 3u; i++) {
+            const float a = angle + float(i) * 2.0943951;
+            const ivec2 t = clamp(ivec2(center + vec2(cos(a), sin(a)) * spread), ivec2(0), size - 1);
+            sum += max(s.z - texelFetch(u_textures[nonuniformEXT(index)], t, 0).r, 0.0);
+        }
+        thickness = max(thickness, sum / (3.0 * params.w));
+        if (c != SUN_NEAR_FIELD) break;
+    }
+    return thickness;
+}
+
+vec3 skin_shade(ivec2 p_pixel, vec3 p_world, vec3 p_n, vec3 p_v, vec3 p_l, float p_roughness, float p_ao, float p_translucency, out vec3 r_irradiance) {
+    float cavity;
+    const vec3 body_n = gbuffer_unpack_custom(texelFetch(u_utextures[nonuniformEXT(pc.emissive_index)], p_pixel, 0).x, cavity);
+    const float body_l = dot(body_n, p_l);
+    const float n_dot_l = clamp(dot(p_n, p_l), 0.0, 1.0);
+    const float n_dot_v = max(dot(p_n, p_v), 1e-4);
+    const float shadow = max(body_l, n_dot_l) > 0.0 ? sun_shadow_maps(p_world, body_n) : 0.0;
+    const vec3 sun = pc.direct_light.illuminance;
+    const vec3 ambient = sky_ambient(pc.direct_light, body_n);
+
+    r_irradiance = sun * (max(body_l, 0.0) * shadow / PI) + ambient * mix(vec3(p_ao), vec3(sqrt(p_ao), p_ao, p_ao), 0.6);
+    const float back = clamp(0.1 - 0.8 * body_l, 0.0, 1.0) * p_translucency;
+    if (back > 0.0) {
+        const float thickness = skin_thickness(p_pixel, p_world, body_n);
+        if (thickness >= 0.0) r_irradiance += sun * SKIN_TRANSMIT_COLOR * exp(-(thickness + SKIN_TRANSMIT_THICKNESS) * SKIN_ABSORPTION) * (back * SKIN_TRANSMIT_SCALE / PI);
+    }
+
+    const vec3 f0 = vec3(SKIN_F0);
+    vec3 color = (ambient + sun * (shadow * clamp(body_l + 0.3, 0.0, 1.0) / PI)) * (pow(1.0 - clamp(dot(body_n, p_v), 0.0, 1.0), 4.0) * SKIN_FUZZ * p_ao);
+    if (n_dot_l > 0.0 && shadow > 0.0) {
+        const vec3 broad = brdf_specular(p_n, p_v, p_l, f0, brdf_alpha(p_roughness, pc.direct_light.angular_radius));
+        const vec3 oil = brdf_specular(p_n, p_v, p_l, f0, brdf_alpha(p_roughness * SKIN_OIL_ROUGHNESS, pc.direct_light.angular_radius));
+        color += mix(broad, oil, SKIN_OIL_MIX) * sun * (n_dot_l * shadow * cavity);
+    }
+    if (pc.reflections != 0u) color += brdf_env(f0, p_roughness, n_dot_v) * sky_specular(pc.direct_light, reflect(-p_v, p_n), p_roughness) * (brdf_specular_occlusion(n_dot_v, p_ao, p_roughness) * cavity);
     return color;
 }
 
@@ -284,8 +348,25 @@ void main() {
     const float n_dot_v = max(dot(n, v), 1e-4);
 
     if (gbuffer_has_custom(gbuffer_model(bits)) && pc.emissive_index != SS_NONE) {
-        const vec3 radiance = gbuffer_model(bits) == GB_MODEL_EYE ? eye_shade(p, world, n, v, l, albedo, roughness, ao, surface.z) : hair_shade(p, world, n, v, l, albedo, roughness, ao, metallic, surface.z);
-        const vec3 lit = sky_apply_aerial(pc.direct_light, radiance * pc.camera.pre_exposure, (vec2(p) + 0.5) / vec2(pc.width, pc.height), distance(world, pc.camera.position.xyz), pc.camera.pre_exposure);
+        const uint model = gbuffer_model(bits);
+        vec3 irradiance = vec3(0.0);
+        float scatter = 0.0;
+        vec3 radiance;
+        if (model == GB_MODEL_EYE) {
+            radiance = eye_shade(p, world, n, v, l, roughness, ao, surface.z, irradiance, scatter);
+        } else if (model == GB_MODEL_SUBSURFACE) {
+            radiance = skin_shade(p, world, n, v, l, roughness, ao, metallic, irradiance);
+            scatter = surface.z;
+        } else {
+            radiance = hair_shade(p, world, n, v, l, albedo, roughness, ao, metallic, surface.z);
+        }
+        const vec4 air = sky_aerial(pc.direct_light, (vec2(p) + 0.5) / vec2(pc.width, pc.height), distance(world, pc.camera.position.xyz));
+        irradiance = min(irradiance * (pc.camera.pre_exposure * air.a), vec3(HDR_MAX));
+        vec3 lit = (radiance * air.a + air.rgb) * pc.camera.pre_exposure;
+        if (gbuffer_scatters(model)) {
+            if (pc.subsurface_slot != SS_NONE) imageStore(u_storage_rgba16f[nonuniformEXT(pc.subsurface_slot)], p, vec4(irradiance, scatter > 0.01 ? 1.0 / h.w : 0.0));
+            else lit += irradiance * albedo;
+        }
         imageStore(u_storage_rgba16f[pc.out_slot], p, vec4(min(lit, vec3(HDR_MAX)), 1.0));
         return;
     }

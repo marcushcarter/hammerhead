@@ -52,6 +52,9 @@ struct MaterialParams
     float hair_specular = 1.0f;
     float hair_backlight = 1.0f;
 
+    float scatter_radius = 8.5f;
+    float translucency = 1.0f;
+
     Guid normal_texture;
     Guid roughness_texture;
     Guid metallic_texture;

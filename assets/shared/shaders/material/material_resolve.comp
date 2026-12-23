@@ -285,6 +285,11 @@ bool resolve_terrain(uint p_vis, ivec2 p_coord, vec2 p_ndc, bool p_motion, out S
 }
 
 const float HAIR_STRAND_TILT = 0.35;
+const float SKIN_PORE_NEAR = 0.00012;
+const float SKIN_PORE_FAR = 0.0007;
+const float SKIN_PORE_FADE = 0.8;
+const float SKIN_PORE_ROUGHNESS = 0.02;
+const float SKIN_DIFFUSE_NORMAL = 0.5;
 
 vec3 hair_tangent(vec2 p_flow, float p_strand, vec3 p_n, vec3 p_t, vec3 p_b) {
     const vec3 along = p_t * p_flow.x + p_b * p_flow.y;
@@ -403,6 +408,12 @@ bool resolve_surface(uint p_vis, vec2 p_ndc, vec3 p_dir, vec3 p_dir_dx, vec3 p_d
         if (model != MODEL_EYE) r_s.albedo *= srgb_to_linear(unpackUnorm4x8(m.color).rgb);
         r_s.roughness = material_roughness(m);
         r_s.metallic = material_metallic(m);
+        if (model == MODEL_SUBSURFACE) {
+            const vec4 params = unpackUnorm4x8(m.model_params);
+            r_s.metallic = params.y;
+            r_s.model_value = params.x;
+            r_s.custom = gbuffer_pack_custom(side_n, 1.0);
+        }
         if (material_has(m, MATERIAL_FLAG_UV)) {
             float eye_ao = 1.0;
             vec4 hair_flow = vec4(0.5, 1.0, 0.5, 1.0);
@@ -450,7 +461,18 @@ bool resolve_surface(uint p_vis, vec2 p_ndc, vec3 p_dir, vec3 p_dir_dx, vec3 p_d
                 r_s.custom = gbuffer_pack_custom(strand, hair_flow.z);
             }
             if (tangents && m.normal_tex != TEXTURE_NONE) {
-                const vec3 mapped = material_normal(sample_grad(m.normal_tex, uv, uv_dx, uv_dy).rg, material_normal_scale(m), t, bt, n);
+                const vec4 bump = sample_grad(m.normal_tex, uv, uv_dx, uv_dy);
+                float scale = material_normal_scale(m);
+                if (model == MODEL_SUBSURFACE) {
+                    const float pixel = length(p0 * b.x + p1 * b.y + p2 * b.z) * length(p_dir_dx - p_dir) / length(p_dir);
+                    const float fade = smoothstep(SKIN_PORE_NEAR, SKIN_PORE_FAR, pixel);
+                    scale *= 1.0 - SKIN_PORE_FADE * fade;
+                    const vec3 smoothed = material_normal(bump.rg, scale * SKIN_DIFFUSE_NORMAL, t, bt, n);
+                    r_s.custom = gbuffer_pack_custom(flip ? -smoothed : smoothed, bump.a);
+                    const float a = r_s.roughness * r_s.roughness;
+                    r_s.roughness = sqrt(sqrt(min(a * a + SKIN_PORE_ROUGHNESS * fade, 1.0)));
+                }
+                const vec3 mapped = material_normal(bump.rg, scale, t, bt, n);
                 r_s.normal = flip ? -mapped : mapped;
             }
         }
@@ -518,10 +540,14 @@ void classify_tile(uvec2 p_tile, uint p_tiles) {
     const uint type = shading_tile_type(s_paths);
     const uint k = atomicAdd(pc.shading_tiles.args[type].w, 1u);
     pc.shading_tiles.tiles[type * p_tiles + k] = shading_tile_pack(p_tile);
+    if ((s_paths & SHADING_PATH_SUBSURFACE) != 0u) {
+        const uint slot = atomicAdd(pc.shading_tiles.args[SHADING_TILE_SUBSURFACE].w, 1u);
+        pc.shading_tiles.tiles[SHADING_TILE_SUBSURFACE * p_tiles + slot] = shading_tile_pack(p_tile);
+    }
     memoryBarrierBuffer();
     if (atomicAdd(pc.shading_tiles.done, 1u) != p_tiles - 1u) return;
     pc.shading_tiles.capacity = p_tiles;
-    for (uint t = 0u; t < SHADING_TILE_TYPES; t++) {
+    for (uint t = 0u; t < SHADING_TILE_LISTS; t++) {
         const uint count = atomicAdd(pc.shading_tiles.args[t].w, 0u);
         pc.shading_tiles.args[t].x = min(count, SHADING_TILE_DISPATCH_MAX);
         pc.shading_tiles.args[t].y = (count + SHADING_TILE_DISPATCH_MAX - 1u) / SHADING_TILE_DISPATCH_MAX;
@@ -551,7 +577,8 @@ void main() {
         write_surface(ivec2(px), s);
         if (s.roughness < GI_SPEC_ROUGH_MAX && gbuffer_model(s.bits) != GB_MODEL_UNLIT) atomicOr(s_spec[gl_LocalInvocationIndex >> 4u], 1u << ((px.x & 3u) | ((px.y & 3u) << 2u)));
     }
-    const uint wave_paths = subgroupOr(path);
+    const uint scatter = path == SHADING_PATH_LIT && gbuffer_scatters(gbuffer_model(s.bits)) ? SHADING_PATH_SUBSURFACE : 0u;
+    const uint wave_paths = subgroupOr(path | scatter);
     if (subgroupElect()) atomicOr(s_paths, wave_paths);
     barrier();
     if ((gl_LocalInvocationIndex & 15u) == 0u) {

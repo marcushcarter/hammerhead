@@ -2,6 +2,7 @@
 #include <core/rendering/render_path/render_path.h>
 #include <core/rendering/features/geometry/geometry_feature.h>
 #include <core/rendering/features/lighting/lighting_feature.h>
+#include <core/rendering/features/lighting/subsurface_feature.h>
 #include <core/rendering/features/lighting/translucency_feature.h>
 #include <core/rendering/features/lighting/sun_shadow_feature.h>
 #include <core/rendering/features/post/post_process_feature.h>
@@ -24,6 +25,7 @@ struct SceneRenderPath : RenderPath
     DiffuseGIFeature diffuse_gi;
     SpecularGIFeature specular_gi;
     LightingFeature lighting;
+    SubsurfaceFeature subsurface;
     TranslucencyFeature translucency;
     UpscaleFeature upscale;
     MotionBlurFeature motion_blur;
@@ -34,6 +36,7 @@ struct SceneRenderPath : RenderPath
         features.push_back(&geometry);
         features.push_back(&sun_shadow);
         features.push_back(&lighting);
+        features.push_back(&subsurface);
         features.push_back(&translucency);
         features.push_back(&upscale);
         features.push_back(&motion_blur);

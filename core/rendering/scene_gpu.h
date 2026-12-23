@@ -228,7 +228,9 @@ static constexpr uint32_t SHADING_TILE_SKY = 0u;
 static constexpr uint32_t SHADING_TILE_LIT = 1u;
 static constexpr uint32_t SHADING_TILE_MIXED = 2u;
 static constexpr uint32_t SHADING_TILE_TYPES = 3u;
-static constexpr uint32_t SHADING_TILES_HEADER_SIZE = SHADING_TILE_TYPES * 16u + 16u;
+static constexpr uint32_t SHADING_TILE_SUBSURFACE = 3u;
+static constexpr uint32_t SHADING_TILE_LISTS = 4u;
+static constexpr uint32_t SHADING_TILES_HEADER_SIZE = SHADING_TILE_LISTS * 16u + 16u;
 static constexpr uint32_t SHADING_TILES_ARGS_STRIDE = 16u;
 
 inline uint32_t shading_tile_count(uint32_t p_width, uint32_t p_height)
@@ -256,6 +258,7 @@ struct GPUMaterial
 static_assert(sizeof(GPUMaterial) == 56, "GPUMaterial layout changed");
 
 static constexpr float HAIR_SPECULAR_MAX = 2.0f;
+static constexpr float SCATTER_RADIUS_MAX_MM = 20.0f;
 
 inline uint32_t material_unorm8(float p_v)
 {

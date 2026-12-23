@@ -90,7 +90,7 @@ static std::vector<uint8_t> _downsample_normal_rgba8(const std::vector<uint8_t>&
         uint8_t* o = &dst[(static_cast<size_t>(ny) * r_nw + nx) * 4];
         for (int ch = 0; ch < 2; ++ch) o[ch] = static_cast<uint8_t>(std::clamp((len > 1e-6f ? n[ch] * inv : 0.0f) * 127.5f + 127.5f, 0.0f, 255.0f) + 0.5f);
         o[2] = 0;
-        o[3] = 255;
+        o[3] = static_cast<uint8_t>((texel(x0, y0)[3] + texel(x1, y0)[3] + texel(x0, y1)[3] + texel(x1, y1)[3] + 2) / 4);
     }
     return dst;
 }
@@ -118,11 +118,15 @@ static void _alpha_coverage_preserve(std::vector<uint8_t>& r_px, float p_cutoff,
 
 struct FormatMap { DXGI_FORMAT dxgi; uint32_t vk; bool bc45; bool srgb; };
 
+static constexpr uint8_t CAVITY_ALPHA = 250;
+
 static FormatMap _map_format(TextureUsage p_usage, uint8_t p_channels)
 {
     switch (p_usage) {
         case TextureUsage::COLOR: return { DXGI_FORMAT_BC7_UNORM, VK_FORMAT_BC7_SRGB_BLOCK, false, true };
-        case TextureUsage::NORMAL: return { DXGI_FORMAT_BC5_UNORM, VK_FORMAT_BC5_UNORM_BLOCK, true, false };
+        case TextureUsage::NORMAL:
+            if (p_channels == 4) return { DXGI_FORMAT_BC7_UNORM, VK_FORMAT_BC7_UNORM_BLOCK, false, false };
+            return { DXGI_FORMAT_BC5_UNORM, VK_FORMAT_BC5_UNORM_BLOCK, true, false };
         case TextureUsage::MASK:
         case TextureUsage::LINEAR:
             if (p_channels == 1) return { DXGI_FORMAT_BC4_UNORM, VK_FORMAT_BC4_UNORM_BLOCK, true, false };
@@ -209,12 +213,14 @@ Error TextureCooker::_cook(const Job& p_job)
     }
     const bool normal = cs.usage == TextureUsage::NORMAL;
     if (normal) {
+        bool cavity = false;
+        for (size_t i = 3; i < mip0.size() && !cavity; i += 4) cavity = mip0[i] < CAVITY_ALPHA;
         for (size_t i = 0; i < mip0.size(); i += 4) {
             if (cs.flip_green) mip0[i + 1] = static_cast<uint8_t>(255 - mip0[i + 1]);
             mip0[i + 2] = 0;
-            mip0[i + 3] = 255;
+            if (!cavity) mip0[i + 3] = 255;
         }
-        channels = 2;
+        channels = cavity ? 4 : 2;
     }
     const FormatMap fmt = _map_format(cs.usage, channels);
 

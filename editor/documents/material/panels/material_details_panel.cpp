@@ -94,6 +94,10 @@ static bool _model_section(EditorContext& ctx, Material& r_m, bool p_open)
     if (!ui_category(label)) return false;
     bool changed = model == ShadingModel::HAIR ? _hair(ctx, r_m) : _base_color(ctx, r_m);
     if (model == ShadingModel::EYE) changed |= _eye(r_m);
+    if (model == ShadingModel::SUBSURFACE) {
+        changed |= ImGui::SliderFloat("Scatter Radius", &r_m.scatter_radius, 0.0f, 20.0f, "%.1f mm");
+        changed |= ImGui::SliderFloat("Translucency", &r_m.translucency, 0.0f, 1.0f);
+    }
     if (r_m.has_surface()) changed |= _surface(ctx, r_m);
     return changed;
 }
@@ -105,7 +109,6 @@ void MaterialDetailsPanel::_draw_warnings(EditorContext& ctx)
     if (m.alpha_mode == AlphaMode::MASKED && !m.mask_texture.valid()) {
         ui_warning("Masked with no mask texture: renders as opaque");
     }
-    if (m.active_model() == ShadingModel::SUBSURFACE) ui_warning("Subsurface has no lighting yet: shades as Default Lit");
     if (m.active_model() == ShadingModel::HAIR && _is_color(ctx, m.flow_texture)) ui_warning("Flow Map is imported as Color: set its usage to Linear");
     if (m.has_surface()) {
         if (_is_color(ctx, m.normal_texture)) ui_warning("Normal Map is imported as Color: set its usage to Normal");

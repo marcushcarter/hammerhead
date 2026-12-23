@@ -122,6 +122,7 @@ GPUMaterial MaterialCache::_build(const Material& p_material, const TextureCache
         g.model_data = tex(m.flow_texture);
         g.model_params = packUnorm4x8(vec4(m.strand_variation, m.root_darkening, m.hair_specular / HAIR_SPECULAR_MAX, m.hair_backlight));
     }
+    if (m.active_model() == ShadingModel::SUBSURFACE) g.model_params = packUnorm4x8(vec4(m.scatter_radius / SCATTER_RADIUS_MAX_MM, m.translucency, 0.0f, 0.0f));
     if (m.has_surface()) {
         const bool metallic = m.has_metallic();
         g.normal_tex = m.normal_scale > 0.0f ? tex(m.normal_texture) : TEXTURE_NONE;

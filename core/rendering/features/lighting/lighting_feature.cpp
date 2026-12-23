@@ -1,5 +1,6 @@
 #include <core/rendering/features/lighting/lighting_feature.h>
 #include <core/rendering/features/lighting/sun_shadow_feature.h>
+#include <core/rendering/features/lighting/subsurface_feature.h>
 #include <core/rendering/features/lighting/diffuse_gi_feature.h>
 #include <core/rendering/features/lighting/specular_gi_feature.h>
 #include <core/rendering/frame_data.h>
@@ -27,6 +28,7 @@ struct LightingPush {
     uint32_t specular_index;
     uint32_t guide_index;
     uint32_t diffuse_guide_index;
+    uint32_t subsurface_slot;
 };
 static_assert(sizeof(LightingPush) <= drivers::DeviceDriverVulkan::BindlessHeap::PUSH_CONSTANT_SIZE);
 
@@ -50,6 +52,7 @@ void LightingFeature::_create_lighting_pass()
     lighting_pass.category = PASS_CATEGORY_LIGHTING;
     lighting_pass.setup = [](RenderGraph::Builder& b) {
         if (!b.graph->image_resource("SceneColor")) _create_scene_color(b);
+        SubsurfaceFeature::create_light(b);
         for (const char* name : { "G_Depth", "G_Normal", "G_Albedo" }) _read_compute(b, name);
         for (const char* name : { "G_Surface", "G_Emissive" }) {
             if (b.graph->image_resource(name)) _read_compute(b, name);
@@ -99,6 +102,8 @@ void LightingFeature::_create_lighting_pass()
         pc.height = out->extent.height;
         pc.shadows_addr = SunShadowFeature::address(cl);
         pc.frame = frame;
+        auto* subsurface = cl.graph->image(SubsurfaceFeature::LIGHT_NAME);
+        pc.subsurface_slot = subsurface ? subsurface->bindless_storage : UINT32_MAX;
         pc.contact = ctx->frame->sun_contact ? 1u : 0u;
         pc.reflections = ctx->frame->reflections ? 1u : 0u;
         static const char* NAMES[SHADING_TILE_TYPES] = { "Deferred lighting (sky)", "Deferred lighting (lit)", "Deferred lighting (mixed)" };

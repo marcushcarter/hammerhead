@@ -10,14 +10,17 @@ const uint SHADING_TILE_SKY = 0u;
 const uint SHADING_TILE_LIT = 1u;
 const uint SHADING_TILE_MIXED = 2u;
 const uint SHADING_TILE_TYPES = 3u;
+const uint SHADING_TILE_SUBSURFACE = 3u;
+const uint SHADING_TILE_LISTS = 4u;
 
 const uint SHADING_PATH_SKY = 1u << 0u;
 const uint SHADING_PATH_LIT = 1u << 1u;
+const uint SHADING_PATH_SUBSURFACE = 1u << 2u;
 
 const uint SHADING_TILE_DISPATCH_MAX = 65535u;
 
 layout(buffer_reference, scalar) buffer ShadingTileBuffer {
-    uvec4 args[SHADING_TILE_TYPES];
+    uvec4 args[SHADING_TILE_LISTS];
     uint done;
     uint capacity;
     uint _pad0;
@@ -26,8 +29,9 @@ layout(buffer_reference, scalar) buffer ShadingTileBuffer {
 };
 
 uint shading_tile_type(uint p_paths) {
-    if (p_paths == SHADING_PATH_SKY) return SHADING_TILE_SKY;
-    if (p_paths == SHADING_PATH_LIT) return SHADING_TILE_LIT;
+    const uint paths = p_paths & (SHADING_PATH_SKY | SHADING_PATH_LIT);
+    if (paths == SHADING_PATH_SKY) return SHADING_TILE_SKY;
+    if (paths == SHADING_PATH_LIT) return SHADING_TILE_LIT;
     return SHADING_TILE_MIXED;
 }
 
