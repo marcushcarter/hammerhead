@@ -489,6 +489,81 @@ bool WindowDriverWin32::system_accent_color(float& r_r, float& r_g, float& r_b)
     return true;
 }
 
+HCURSOR WindowDriverWin32::_grab_cursor(HWND p_hwnd)
+{
+    static constexpr int ART = 16;
+    static constexpr const char* ROWS[ART] = {
+        "................",
+        "................",
+        "....XX.XX.XX....",
+        "...XOOXOOXOOXX..",
+        "...XOOOOOOOOXOX.",
+        "....XOOOOOOOOOX.",
+        "...XXOOOOOOOOOX.",
+        "..XOOOOOOOOOOOX.",
+        "..XOOOOOOOOOOX..",
+        "...XOOOOOOOOOX..",
+        "....XOOOOOOOX...",
+        ".....XOOOOOOX...",
+        ".....XOOOOOOX...",
+        ".....XXXXXXXX...",
+        "................",
+        "................",
+    };
+    static HCURSOR cursor = nullptr;
+    static int cursor_scale = 0;
+
+    const int scale = std::max(1, (int)(GetDpiForWindow(p_hwnd) + 48) / 96);
+    if (cursor && cursor_scale == scale) return cursor;
+
+    const int size = ART * 2 * scale;
+    const int offset = ART * scale / 2;
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    info.bmiHeader.biWidth = size;
+    info.bmiHeader.biHeight = -size;
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    void* bits = nullptr;
+    HBITMAP color = CreateDIBSection(nullptr, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+    const std::vector<uint8_t> opaque((size_t)((size + 15) / 16 * 2) * size, 0);
+    HBITMAP mask = CreateBitmap(size, size, 1, 1, opaque.data());
+    HCURSOR created = nullptr;
+    if (color && bits && mask) {
+        uint32_t* pixels = static_cast<uint32_t*>(bits);
+        std::fill(pixels, pixels + size * size, 0u);
+        for (int y = 0; y < ART * scale; y++) {
+            for (int x = 0; x < ART * scale; x++) {
+                const char c = ROWS[y / scale][x / scale];
+                if (c != '.') pixels[(y + offset) * size + x + offset] = c == 'X' ? 0xFF000000u : 0xFFFFFFFFu;
+            }
+        }
+        ICONINFO icon{};
+        icon.fIcon = FALSE;
+        icon.xHotspot = (DWORD)(size / 2);
+        icon.yHotspot = (DWORD)(size / 2);
+        icon.hbmMask = mask;
+        icon.hbmColor = color;
+        created = (HCURSOR)CreateIconIndirect(&icon);
+    }
+    if (color) DeleteObject(color);
+    if (mask) DeleteObject(mask);
+    if (!created) return LoadCursorW(nullptr, IDC_SIZEALL);
+    if (cursor) DestroyCursor(cursor);
+    cursor = created;
+    cursor_scale = scale;
+    return cursor;
+}
+
+void WindowDriverWin32::window_set_grab_cursor(Window& r_window, bool p_enabled)
+{
+    const bool was = r_window.grab_cursor;
+    r_window.grab_cursor = p_enabled;
+    if (!r_window.hwnd) return;
+    if (p_enabled) SetCursor(_grab_cursor(r_window.hwnd));
+    else if (was) SetCursor(LoadCursorW(nullptr, IDC_ARROW));
+}
+
 LRESULT CALLBACK WindowDriverWin32::_wnd_proc(HWND p_hwnd, UINT p_msg, WPARAM p_wparam, LPARAM p_lparam)
 {
     if (p_msg == WM_NCCREATE) {
@@ -501,6 +576,10 @@ LRESULT CALLBACK WindowDriverWin32::_wnd_proc(HWND p_hwnd, UINT p_msg, WPARAM p_
     if (!window) return DefWindowProcW(p_hwnd, p_msg, p_wparam, p_lparam);
 
     if (p_msg == WM_INPUT) CursorLockWin32::on_raw_input((int64_t)p_lparam);
+    if (p_msg == WM_SETCURSOR && window->grab_cursor && LOWORD(p_lparam) == HTCLIENT) {
+        SetCursor(_grab_cursor(p_hwnd));
+        return TRUE;
+    }
     if (window->imgui && ImGui_ImplWin32_WndProcHandler(p_hwnd, p_msg, p_wparam, p_lparam))
         return true;
 

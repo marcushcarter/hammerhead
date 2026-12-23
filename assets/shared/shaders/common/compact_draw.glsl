@@ -8,6 +8,7 @@
 const uint RASTER_BIN_OPAQUE = 0u;
 const uint RASTER_BIN_TWO_SIDED = 1u;
 const uint RASTER_BIN_MASKED = 2u;
+const uint RASTER_BIN_TRANSLUCENT = 4u;
 const uint RASTER_BIN_COUNT = 4u;
 const uint COMPACT_CMD_COUNT = 2u * RASTER_BIN_COUNT;
 

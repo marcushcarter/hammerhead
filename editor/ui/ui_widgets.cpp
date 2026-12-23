@@ -8,6 +8,7 @@
 #include <cfloat>
 #include <cstdio>
 #include <cstdint>
+#include <utility>
 #include <windows.h>
 #include <shellapi.h>
 
@@ -178,6 +179,18 @@ void ui_text_centered(ImDrawList* p_dl, ImVec2 p_min, ImVec2 p_max, ImU32 p_colo
 {
     const ImVec2 ts = ImGui::CalcTextSize(p_text, p_end);
     p_dl->AddText(ImVec2(ImFloor(p_min.x + (p_max.x - p_min.x - ts.x) * 0.5f), ImFloor(p_min.y + (p_max.y - p_min.y - ts.y) * 0.5f)), p_color, p_text, p_end);
+}
+
+static bool g_grab_cursor = false;
+
+void ui_grab_cursor()
+{
+    g_grab_cursor = true;
+}
+
+bool ui_grab_cursor_take()
+{
+    return std::exchange(g_grab_cursor, false);
 }
 
 void ui_open_url(const char* p_url)

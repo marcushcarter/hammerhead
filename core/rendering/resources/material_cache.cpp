@@ -109,7 +109,7 @@ GPUMaterial MaterialCache::_build(const Material& p_material, const TextureCache
     GPUMaterial g = default_material();
     g.mask_tex = m.mask_texture.valid() ? p_textures.bindless_of(m.mask_texture) : TEXTURE_NONE;
     g.alpha_cutoff = m.alpha_cutoff;
-    g.color = instance_tint(vec4(m.color, 1.0f));
+    g.color = instance_tint(vec4(m.color, m.opacity));
     g.flags = ((uint32_t)m.alpha_mode << MATERIAL_ALPHA_SHIFT)
             | (m.two_sided ? MATERIAL_FLAG_TWO_SIDED : 0u)
             | ((uint32_t)m.mask_channel << MATERIAL_MASK_CHANNEL_SHIFT)
@@ -119,8 +119,9 @@ GPUMaterial MaterialCache::_build(const Material& p_material, const TextureCache
 
 uint8_t MaterialCache::_bin(const Material& p_material)
 {
-    const bool masked = p_material.alpha_mode == AlphaMode::MASKED && p_material.mask_texture.valid();
-    return (uint8_t)((masked ? RASTER_BIN_MASKED : 0u) | (p_material.two_sided ? RASTER_BIN_TWO_SIDED : 0u));
+    const bool blended = p_material.alpha_mode == AlphaMode::BLEND;
+    const bool masked = (blended || p_material.alpha_mode == AlphaMode::MASKED) && p_material.mask_texture.valid();
+    return (uint8_t)((blended ? RASTER_BIN_TRANSLUCENT : 0u) | (masked ? RASTER_BIN_MASKED : 0u) | (p_material.two_sided ? RASTER_BIN_TWO_SIDED : 0u));
 }
 
 void MaterialCache::_set_bin(uint32_t p_index, uint8_t p_bin)

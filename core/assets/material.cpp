@@ -71,6 +71,7 @@ void _fields(P& m, V&& v)
     v("mask_channel", m.mask_channel);
     v("alpha_cutoff", m.alpha_cutoff);
     v("color", m.color);
+    v("opacity", m.opacity);
 }
 
 }

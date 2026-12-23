@@ -1,4 +1,5 @@
 #pragma once
+#include <core/rendering/scene_gpu.h>
 #include <drivers/vulkan/device_driver_vulkan.h>
 #include <core/assets/guid.h>
 #include <core/base/error.h>
@@ -37,6 +38,9 @@ struct MeshSlotCache
     std::vector<drivers::DeviceDriverVulkan::Buffer> slot_buffers;
     std::vector<uint64_t> _uploaded_version;
     std::vector<uint32_t> slot_table;
+    std::vector<uint8_t> slot_bins;
+    std::vector<uint8_t> translucent_bins;
+    bool any_translucent = false;
     std::unordered_map<Guid, Entry> by_guid;
 
     Error initialize(drivers::DeviceDriverVulkan& r_dd, uint32_t p_frame_count);
@@ -59,6 +63,9 @@ struct MeshSlotCache
         auto it = by_guid.find(p_guid);
         return it == by_guid.end() ? nullptr : &it->second;
     }
+
+    uint32_t bins(uint32_t p_slot_base) const { return p_slot_base < slot_bins.size() ? slot_bins[p_slot_base] : 1u << RASTER_BIN_OPAQUE; }
+    uint32_t bins_translucent(uint32_t p_slot_base) const { return p_slot_base < translucent_bins.size() ? translucent_bins[p_slot_base] : 0u; }
 
     uint32_t mesh_index(Guid p_guid) const {
         const Entry* e = get(p_guid);

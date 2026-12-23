@@ -250,7 +250,13 @@ void Viewport::_draw_image(EditorContext& ctx, ImVec2 p_pos, ImVec2 p_size)
     float picked_depth = 0.0f;
     const bool pick_ready = ctx.render_path && ctx.scene && ctx.selection && ctx.render_path->pick.take_result(picked, picked_depth);
     if (drop.active && (pick_ready || ++drop.frames > DROP_TIMEOUT_FRAMES)) _finish_drop(ctx, picked_depth, pick_ready);
-    else if (pick_ready) {
+    else if (ghost.pending && (pick_ready || ++ghost.frames > DROP_TIMEOUT_FRAMES)) {
+        ghost.pending = false;
+        if (pick_ready) {
+            ghost.position = _drop_position(ctx, ghost.origin, ghost.direction, picked_depth);
+            ghost.placed = true;
+        }
+    } else if (pick_ready) {
         Scene& world = *ctx.scene;
         Entity e = picked != PickFeature::NONE ? (live ? play->to_authored(picked) : world.entity_at(picked)) : ENTITY_NULL;
         const Entity root = template_root_of(world, e);
@@ -332,6 +338,7 @@ void Viewport::_draw_image(EditorContext& ctx, ImVec2 p_pos, ImVec2 p_size)
     const bool pick_click = selecting && !gizmo_hot && image_clicked;
     const ImVec2 mouse = ImGui::GetMousePos();
     if (!playing) _asset_drop(ctx, p_pos, p_size);
+    if (!ImGui::GetDragDropPayload()) ghost.placed = false;
     if (view.stats) draw_stats(ctx, p_pos);
     if (ctx.editor_camera && ctx.editor_camera->fly && ImGui::GetTime() - ctx.editor_camera->speed_changed < SPEED_TOAST_S) {
         const float style_pad = ImGui::GetStyle().FramePadding.x;
@@ -343,7 +350,10 @@ void Viewport::_draw_image(EditorContext& ctx, ImVec2 p_pos, ImVec2 p_size)
         dl->AddText(at, ui.color.text_hi, text);
     }
 
-    if (pick_click && ctx.render_path && !popup_open_last_frame) ctx.render_path->pick.request((mouse.x - p_pos.x) / p_size.x, 1.0f - (mouse.y - p_pos.y) / p_size.y);
+    if (pick_click && ctx.render_path && !popup_open_last_frame) {
+        ghost.pending = false;
+        ctx.render_path->pick.request((mouse.x - p_pos.x) / p_size.x, 1.0f - (mouse.y - p_pos.y) / p_size.y);
+    }
     if (playing && !game_captured) {
         game_captured = true;
         cursor_lock.begin_at(p_pos.x + p_size.x * 0.5f, p_pos.y + p_size.y * 0.5f);
@@ -553,36 +563,72 @@ void Viewport::_asset_drop(EditorContext& ctx, ImVec2 p_pos, ImVec2 p_size)
     if (const ImGuiPayload* peek = ImGui::AcceptDragDropPayload(AssetDragPayload::TYPE, ImGuiDragDropFlags_AcceptPeekOnly)) {
         const AssetDragPayload& asset = *(const AssetDragPayload*)peek->Data;
         const bool template_ok = asset.type == AssetType::TEMPLATE && !ctx.template_doc;
-        if ((asset.type == AssetType::MESH || template_ok) && asset.guid.valid() && ImGui::AcceptDragDropPayload(AssetDragPayload::TYPE)) {
-            const Camera& cam = ctx.renderer->main_view.camera;
+        const bool mesh = asset.type == AssetType::MESH;
+        if ((mesh || template_ok) && asset.guid.valid()) {
             const ImVec2 mouse = ImGui::GetMousePos();
             const float u = std::clamp((mouse.x - p_pos.x) / p_size.x, 0.0f, 1.0f);
             const float v = std::clamp((mouse.y - p_pos.y) / p_size.y, 0.0f, 1.0f);
-            const float tan_half = std::tan(cam.fov_y * 0.5f);
-            const float aspect = p_size.x / std::max(p_size.y, 1.0f);
-            drop.active = true;
-            drop.is_template = asset.type == AssetType::TEMPLATE;
-            drop.guid = asset.guid;
-            drop.origin = cam.position;
-            drop.direction = normalize(cam.forward() + cam.right() * ((u * 2.0f - 1.0f) * tan_half * aspect) + cam.up() * ((1.0f - v * 2.0f) * tan_half));
-            drop.frames = 0;
-            if (ctx.render_path) ctx.render_path->pick.request(u, 1.0f - v);
+            const bool ghosted = mesh && _drag_ghost(ctx, asset.guid, _mouse_ray(ctx, p_pos, p_size), u, 1.0f - v);
+            if (ImGui::AcceptDragDropPayload(AssetDragPayload::TYPE, ghosted ? ImGuiDragDropFlags_AcceptNoDrawDefaultRect : ImGuiDragDropFlags_None)) {
+                ghost.pending = false;
+                if (mesh && ghost.placed) {
+                    editor_spawn(ctx, SpawnType::MESH, ENTITY_NULL, asset.guid, &ghost.position);
+                } else {
+                    drop.active = true;
+                    drop.is_template = !mesh;
+                    drop.guid = asset.guid;
+                    drop.origin = ctx.renderer->main_view.camera.position;
+                    drop.direction = _mouse_ray(ctx, p_pos, p_size);
+                    drop.frames = 0;
+                    if (ctx.render_path) ctx.render_path->pick.request(u, 1.0f - v);
+                }
+                ghost.placed = false;
+            }
         }
     }
     ImGui::EndDragDropTarget();
+}
+
+bool Viewport::_drag_ghost(EditorContext& ctx, Guid p_mesh, const vec3& p_direction, float p_u, float p_v)
+{
+    if (!ctx.render_path) return false;
+    if (ghost.guid != p_mesh) {
+        ghost.guid = p_mesh;
+        ghost.placed = false;
+    }
+    if (!ghost.pending && !drop.active) {
+        ghost.pending = true;
+        ghost.frames = 0;
+        ghost.origin = ctx.renderer->main_view.camera.position;
+        ghost.direction = p_direction;
+        ctx.render_path->pick.request(p_u, p_v);
+    }
+    TranslucencyFeature& translucency = ctx.render_path->translucency;
+    if (ghost.placed) {
+        translucency.preview.active = true;
+        translucency.preview.mesh = p_mesh;
+        translucency.preview.model = glm::translate(mat4(1.0f), ghost.position);
+        translucency.preview.opacity = GHOST_OPACITY;
+    }
+    return translucency.preview_drawn;
+}
+
+vec3 Viewport::_drop_position(const EditorContext& ctx, const vec3& p_origin, const vec3& p_direction, float p_depth) const
+{
+    const Camera& cam = ctx.renderer->main_view.camera;
+    float distance = SPAWN_DISTANCE;
+    if (p_depth > 0.0f) {
+        const float view_z = (cam.near_z * cam.far_z) / (p_depth * (cam.far_z - cam.near_z) + cam.near_z);
+        distance = view_z / std::max(dot(p_direction, cam.forward()), 1e-4f);
+    }
+    return p_origin + p_direction * distance;
 }
 
 void Viewport::_finish_drop(EditorContext& ctx, float p_depth, bool p_hit)
 {
     drop.active = false;
     if (!ctx.scene || !ctx.selection) return;
-    const Camera& cam = ctx.renderer->main_view.camera;
-    float distance = SPAWN_DISTANCE;
-    if (p_hit && p_depth > 0.0f) {
-        const float view_z = (cam.near_z * cam.far_z) / (p_depth * (cam.far_z - cam.near_z) + cam.near_z);
-        distance = view_z / std::max(dot(drop.direction, cam.forward()), 1e-4f);
-    }
-    const vec3 position = drop.origin + drop.direction * distance;
+    const vec3 position = _drop_position(ctx, drop.origin, drop.direction, p_hit ? p_depth : 0.0f);
     if (drop.is_template) editor_spawn_template(ctx, drop.guid, ENTITY_NULL, &position);
     else editor_spawn(ctx, SpawnType::MESH, ENTITY_NULL, drop.guid, &position);
 }

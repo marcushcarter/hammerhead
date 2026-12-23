@@ -44,7 +44,8 @@ void main() {
     barrier();
     for (uint t = lid; t < n; t += GROUP_SIZE) {
         const uint lt = pc.geometry.local_triangles.data[first + t];
-        atomicAdd(s_count[sun_cascade_kind(geometry_slot_entry(pc.geometry, slot_base, geometry_tri_slot(pc.geometry, first + t, lt)), mixed)], 1u);
+        const uint kind = sun_cascade_kind(geometry_slot_entry(pc.geometry, slot_base, geometry_tri_slot(pc.geometry, first + t, lt)), mixed);
+        if (kind < SUN_CASCADE_KINDS) atomicAdd(s_count[kind], 1u);
     }
     barrier();
     if (lid < SUN_CASCADE_KINDS) {
@@ -73,7 +74,7 @@ void main() {
         const uint lt = pc.geometry.local_triangles.data[first + t];
         const uint entry = geometry_slot_entry(pc.geometry, slot_base, geometry_tri_slot(pc.geometry, first + t, lt));
         const uint kind = sun_cascade_kind(entry, mixed);
-        if (!s_ok[kind]) continue;
+        if (kind >= SUN_CASCADE_KINDS || !s_ok[kind]) continue;
         const uint k = s_base[kind] + atomicAdd(s_cursor[kind], 1u);
         const uint out_tri = pc.base[kind] + k;
         pc.indices.data[out_tri * 3u + 0u] = key | (lt & 0xFFu);

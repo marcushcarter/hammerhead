@@ -116,6 +116,10 @@ void main() {
             if (meshlet_slot != MESHLET_SLOT_MIXED) {
                 const uint entry = geometry_slot_entry(pc.geometry, slot_base, meshlet_slot);
                 bin = slot_bin(entry);
+                if (bin >= RASTER_BIN_COUNT) {
+                    n = 0u;
+                    bin = RASTER_BIN_OPAQUE;
+                }
                 s_entry[lid] = entry;
                 s_bin_count[lid * RASTER_BIN_COUNT + bin] = n;
             } else {
@@ -133,7 +137,7 @@ void main() {
             const uint slot_base = s_slot_base[j];
             for (uint t = lid; t < s_count[j]; t += GROUP_SIZE) {
                 const uint e = tri_entry(slot_base, first + t, pc.geometry.local_triangles.data[first + t]);
-                atomicAdd(s_bin_count[j * RASTER_BIN_COUNT + slot_bin(e)], 1u);
+                if (slot_bin(e) < RASTER_BIN_COUNT) atomicAdd(s_bin_count[j * RASTER_BIN_COUNT + slot_bin(e)], 1u);
             }
         }
         barrier();
@@ -189,7 +193,7 @@ void main() {
                     const uint lt = pc.geometry.local_triangles.data[first + t];
                     const uint entry = tri_entry(slot_base, first + t, lt);
                     const uint b = slot_bin(entry);
-                    if (((spill_j >> b) & 1u) != 0u) continue;
+                    if (b >= RASTER_BIN_COUNT || ((spill_j >> b) & 1u) != 0u) continue;
                     const uint r = atomicAdd(s_cursor[j * RASTER_BIN_COUNT + b], 1u);
                     write_tri(pc.region_base[b] + s_phase_base[b] + s_base[b] + s_bin_offset[j * RASTER_BIN_COUNT + b] + r, vbase, lt, vis_encode_meshlet(s_ref[j], t), b, entry);
                 }

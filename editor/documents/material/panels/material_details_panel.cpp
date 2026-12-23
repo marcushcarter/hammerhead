@@ -47,6 +47,11 @@ void MaterialDetailsPanel::draw_contents(EditorContext& ctx)
         changed |= ImGui::SliderFloat("Alpha Cutoff", &m.alpha_cutoff, 0.0f, 1.0f);
     }
 
+    if (m.alpha_mode == AlphaMode::BLEND && ui_category("Translucency")) {
+        changed |= ImGui::SliderFloat("Opacity", &m.opacity, 0.0f, 1.0f);
+        changed |= asset_field(ctx, "Opacity Texture", "###mat_opacity_tex", m.mask_texture, AssetType::TEXTURE, nullptr, &m.mask_channel);
+    }
+
     ui_category_flush();
     _draw_warnings(ctx);
     ui_field_pop_style();

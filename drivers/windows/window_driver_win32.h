@@ -70,6 +70,7 @@ struct WindowDriverWin32
         bool focus_gained = false;
         bool resized = false;
         bool notify_icon_added = false;
+        bool grab_cursor = false;
 
         HICON owned_icon_big = nullptr;
         HICON owned_icon_small = nullptr;
@@ -85,6 +86,7 @@ struct WindowDriverWin32
     static void _window_release(Window& r_window);
     static void _window_free_owned_icons(Window& r_window);
     static void _window_layout_controls(Window& r_window);
+    static HCURSOR _grab_cursor(HWND p_hwnd);
 
     Error window_create(Window& r_window, const WindowCreateInfo& p_ci);
     void window_free(Window& r_window);
@@ -101,6 +103,7 @@ struct WindowDriverWin32
     void window_set_size(Window& r_window, int w, int h);
     void window_set_minimum_size(Window& r_window, int w, int h);
     void window_minimize(Window& r_window);
+    void window_set_grab_cursor(Window& r_window, bool p_enabled);
     void window_toggle_maximize(Window& r_window);
     void window_set_fullscreen(Window& r_window, Fullscreen p_mode, HMONITOR p_monitor = nullptr);
     void window_move_to_monitor(Window& r_window, HMONITOR p_monitor);

@@ -488,6 +488,13 @@ void ContentBrowserPanel::_list_end(EditorContext& ctx)
     ui_context_menu_pop_style();
 }
 
+static void _row_stripe(int p_index, float p_row_h)
+{
+    if ((p_index & 1) != 0) return;
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    ImGui::GetWindowDrawList()->AddRectFilled(p, ImVec2(p.x + ImGui::GetContentRegionAvail().x, p.y + p_row_h), ui_style().color.row_alternate);
+}
+
 void ContentBrowserPanel::_draw_list(EditorContext& ctx, const char* p_id, ImVec2 p_size, bool p_results)
 {
     const UiStyle& ui = ui_style();
@@ -503,11 +510,13 @@ void ContentBrowserPanel::_draw_list(EditorContext& ctx, const char* p_id, ImVec
             clipper.Begin((int)results.size(), row_h);
             while (clipper.Step()) {
                 for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++) {
+                    _row_stripe(i, row_h);
                     if (_draw_row(ctx, results[i], 0, row_h, true)) activate = results[i].path;
                 }
             }
         } else {
             rows.clear();
+            _row_stripe(0, row_h);
             _draw_root(row_h);
             if (root_open) _rows_emit(ctx, root, 1, 0);
             ImGuiListClipper clipper;
@@ -520,6 +529,7 @@ void ContentBrowserPanel::_draw_list(EditorContext& ctx, const char* p_id, ImVec
             while (clipper.Step()) {
                 for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; i++) {
                     const Row& r = rows[i];
+                    _row_stripe(i + 1, row_h);
                     if (_draw_row(ctx, *r.entry, r.depth, row_h, false, r.lines, r.last)) activate = r.entry->path;
                 }
             }

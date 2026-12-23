@@ -59,14 +59,15 @@ Error EditorApplication::on_init()
 
     ImGuiIO& io = ImGui::GetIO();
     {
+        static const ImWchar fa_ranges[] = { ICON_MIN_FA, ICON_MAX_FA, 0 };
         EmbeddedResource::Blob inter = EmbeddedResource::load(L"FONTS_INTER_REGULAR_TTF");
         ImFontConfig inter_cfg;
         inter_cfg.FontDataOwnedByAtlas = false;
         inter_cfg.OversampleH = 2;
+        inter_cfg.GlyphExcludeRanges = fa_ranges;
         io.Fonts->AddFontFromMemoryTTF((void*)inter.data, (int)inter.size, ui_style().font.size, &inter_cfg);
 
         EmbeddedResource::Blob fa = EmbeddedResource::load(L"FONTS_FA_SOLID_900_OTF");
-        static const ImWchar fa_ranges[] = { ICON_MIN_FA, ICON_MAX_FA, 0 };
         ImFontConfig fa_cfg;
         fa_cfg.MergeMode = true;
         fa_cfg.PixelSnapH = true;
@@ -291,6 +292,7 @@ void EditorApplication::on_update(float)
         _save_project_state();
         settings.dirty = false;
     }
+    win32.window_set_grab_cursor(main_window, ui_grab_cursor_take());
 }
 
 void EditorApplication::on_background_tick()

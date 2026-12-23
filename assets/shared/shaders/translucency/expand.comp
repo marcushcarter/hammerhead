@@ -1,0 +1,75 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_scalar_block_layout : require
+
+#include "translucency/common.glsl"
+#include "translucency/bins.glsl"
+
+const uint GROUP_SIZE = 64u;
+
+layout(local_size_x = GROUP_SIZE) in;
+
+layout(push_constant, scalar) uniform Push {
+    GeometryBuffer geometry;
+    TranslucencyItemBuffer items;
+    TranslucencyListBuffer list;
+    TranslucencyIndexBuffer indices;
+    TranslucencyMaterialBuffer materials;
+} pc;
+
+shared uint s_count[TRANSLUCENCY_BINS];
+shared uint s_first[TRANSLUCENCY_BINS];
+shared uint s_cursor[TRANSLUCENCY_BINS];
+
+const uint UNWRITABLE = 0xFFFFFFFFu;
+
+void main() {
+    const uint lid = gl_LocalInvocationID.x;
+    const uint slot = gl_WorkGroupID.x;
+    const uvec2 visible = pc.list.meshlets[slot];
+    const TranslucencyItem item = pc.items.data[visible.y];
+    const uint tri_base = pc.geometry.meshlets.data[visible.x].index_base / 3u;
+    const uint tri_count = pc.geometry.meshlets.data[visible.x].index_count / 3u;
+    const uint meshlet_slot = pc.geometry.meshlet_slots.data[visible.x];
+    const bool all_slots = (item.flags & TRANSLUCENCY_ALL_SLOTS) != 0u;
+    const uint bins = translucency_item_bins(item);
+
+    if (lid < TRANSLUCENCY_BINS) {
+        s_count[lid] = 0u;
+        s_cursor[lid] = 0u;
+    }
+    barrier();
+    if (meshlet_slot != MESHLET_SLOT_MIXED) {
+        if (lid == 0u) s_count[slot_bin(geometry_slot_entry(pc.geometry, item.slot_base, meshlet_slot)) & TRANSLUCENCY_BIN_MASK] = tri_count;
+    } else {
+        for (uint t = lid; t < tri_count; t += GROUP_SIZE) {
+            const uint entry = geometry_slot_entry(pc.geometry, item.slot_base, geometry_tri_slot(pc.geometry, tri_base + t, pc.geometry.local_triangles.data[tri_base + t]));
+            if (bin_drawn(entry, bins, all_slots)) atomicAdd(s_count[slot_bin(entry) & TRANSLUCENCY_BIN_MASK], 1u);
+        }
+    }
+    barrier();
+    if (lid < TRANSLUCENCY_BINS && s_count[lid] != 0u) {
+        const uint draw = translucency_draw(lid, visible.y);
+        const uint indices = s_count[lid] * 3u;
+        const uint offset = atomicAdd(pc.list.draws[draw].index_count, indices);
+        const bool fits = offset + indices <= pc.list.regions[visible.y].index_capacity;
+        if (!fits) atomicAdd(pc.list.draws[draw].index_count, uint(-int(indices)));
+        s_first[lid] = fits ? pc.list.draws[draw].first_index + offset : UNWRITABLE;
+    }
+    barrier();
+
+    const uint key = slot << TRANSLUCENCY_SLOT_SHIFT;
+    for (uint t = lid; t < tri_count; t += GROUP_SIZE) {
+        const uint lt = pc.geometry.local_triangles.data[tri_base + t];
+        const bool mixed = meshlet_slot == MESHLET_SLOT_MIXED;
+        const uint entry = geometry_slot_entry(pc.geometry, item.slot_base, mixed ? geometry_tri_slot(pc.geometry, tri_base + t, lt) : meshlet_slot);
+        if (mixed && !bin_drawn(entry, bins, all_slots)) continue;
+        const uint b = slot_bin(entry) & TRANSLUCENCY_BIN_MASK;
+        if (s_first[b] == UNWRITABLE) continue;
+        const uint o = s_first[b] + 3u * (mixed ? atomicAdd(s_cursor[b], 1u) : t);
+        pc.materials.data[o / 3u] = slot_material(entry);
+        pc.indices.data[o] = key | (lt & 0xFFu);
+        pc.indices.data[o + 1u] = key | ((lt >> 8u) & 0xFFu);
+        pc.indices.data[o + 2u] = key | ((lt >> 16u) & 0xFFu);
+    }
+}

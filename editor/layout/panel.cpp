@@ -17,11 +17,13 @@ PanelHeaderResult panel_header(EditorContext& ctx, Panel& r_panel, ImVec2 p_min,
     ImGui::SetNextItemAllowOverlap();
     ImGui::InvisibleButton("##grab", ImVec2(ImMax(1.0f, p_max.x - p_min.x), ImMax(1.0f, p_max.y - p_min.y)));
     result.context = ImGui::IsItemHovered() && ImGui::IsMouseReleased(ImGuiMouseButton_Right);
+    const bool bare = ImGui::IsItemHovered();
     const ImGuiID id = ImGui::GetItemID();
     const bool inside = ImGui::IsMouseHoveringRect(p_min, p_max) && ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
     const ImGuiID active = ImGui::GetActiveID();
     if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && inside && (active == 0 || active == id)) g_header_press = id;
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) && g_header_press == id) g_header_press = 0;
+    if (p_draggable && (bare || g_header_press == id)) ui_grab_cursor();
     if (p_draggable && g_header_press == id && ImGui::IsMouseDragging(ImGuiMouseButton_Left, ui.dock.drag_threshold)) {
         result.dragged = true;
         g_header_press = 0;

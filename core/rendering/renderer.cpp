@@ -1331,6 +1331,7 @@ RenderContext Renderer::make_context(RenderView& r_view)
     ctx.terrain = &terrain;
     ctx.frame = &r_view.frame;
     ctx.materials = &materials;
+    ctx.mesh_slots = &mesh_slots;
     ctx.profiling = profiling;
     return ctx;
 }

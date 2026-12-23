@@ -193,6 +193,13 @@ static glm::vec3 _base_color(const aiMaterial* p_mat)
     return glm::vec3(_linear_to_srgb(c.r), _linear_to_srgb(c.g), _linear_to_srgb(c.b));
 }
 
+static float _base_opacity(const aiMaterial* p_mat)
+{
+    aiColor4D c(1.0f, 1.0f, 1.0f, 1.0f);
+    if (p_mat->Get(AI_MATKEY_BASE_COLOR, c) != AI_SUCCESS) return 1.0f;
+    return std::clamp(c.a, 0.0f, 1.0f);
+}
+
 static Material _build_material(const std::vector<TextureCooker::Job>& p_textures, const aiMaterial* p_mat, const SlotMaps& p_maps)
 {
     Material m;
@@ -201,7 +208,8 @@ static Material _build_material(const std::vector<TextureCooker::Job>& p_texture
     m.alpha_mode = _alpha_mode(p_mat);
     m.alpha_cutoff = _alpha_cutoff(p_mat);
     m.color = _base_color(p_mat);
-    if (m.alpha_mode == AlphaMode::MASKED) m.mask_texture = _texture_guid(p_textures, p_maps.base);
+    if (m.alpha_mode == AlphaMode::BLEND) m.opacity = _base_opacity(p_mat);
+    if (m.alpha_mode != AlphaMode::NONE) m.mask_texture = _texture_guid(p_textures, p_maps.base);
     return m;
 }
 

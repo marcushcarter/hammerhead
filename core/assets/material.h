@@ -27,6 +27,7 @@ struct MaterialParams
     Guid mask_texture;
     float alpha_cutoff = 0.5f;
     glm::vec3 color = glm::vec3(1.0f);
+    float opacity = 1.0f;
 
     bool operator==(const MaterialParams&) const = default;
 };

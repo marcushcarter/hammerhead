@@ -1,0 +1,57 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_scalar_block_layout : require
+
+#include "translucency/common.glsl"
+#include "common/lod.glsl"
+
+layout(local_size_x = 1) in;
+
+layout(push_constant, scalar) uniform Push {
+    GeometryBuffer geometry;
+    TranslucencyItemBuffer items;
+    TranslucencyListBuffer list;
+    uint meshlet_capacity;
+    uint index_capacity;
+} pc;
+
+void main() {
+    const uint count = min(pc.items.count, TRANSLUCENCY_MAX_ITEMS);
+    uint next_index = 0u;
+    uint meshlets = 0u;
+    uint pages = 0u;
+    for (uint k = 0u; k < count; k++) {
+        const uint i = pc.items.data[k].nearest;
+        const TranslucencyItem item = pc.items.data[i];
+        const Mesh mesh = pc.geometry.meshes.data[item.mesh];
+        const uint bins = translucency_item_bins(item);
+        const uint bin_count = uint(bitCount(bins));
+        uint capacity = 0u;
+        uint pick = 0u;
+        if (mesh.lod_count != 0u && bin_count != 0u) {
+            const uint first = lod_drawable(pc.geometry, mesh, lod_pick_density(pc.geometry, mesh, item.lod_density, LOD_THRESHOLD_PX));
+            for (uint l = first; l < mesh.lod_count; l++) {
+                const MeshLod lod = pc.geometry.lods.data[mesh.lod_base + l];
+                if (lod.tri_count > (pc.index_capacity - next_index) / (3u * bin_count)) continue;
+                if (lod.meshlet_count > pc.meshlet_capacity - meshlets || lod.page_count > TRANSLUCENCY_MAX_PAGES - pages) continue;
+                pick = l;
+                capacity = lod.tri_count * 3u;
+                meshlets += lod.meshlet_count;
+                for (uint p = 0u; p < lod.page_count; p++) pc.list.pages[pages + p] = uvec2(i, mesh.page_base + lod.page_first + p);
+                pages += lod.page_count;
+                break;
+            }
+        }
+        pc.list.regions[i] = TranslucencyRegion(pick, capacity);
+        for (uint b = 0u; b < TRANSLUCENCY_BINS; b++) {
+            pc.list.draws[translucency_draw(b, i)] = TranslucencyDraw(0u, 1u, next_index, 0, 0u);
+            if (((bins >> b) & 1u) != 0u) next_index += capacity;
+        }
+    }
+    pc.list.cull_groups[0] = pages;
+    pc.list.cull_groups[1] = 1u;
+    pc.list.cull_groups[2] = 1u;
+    pc.list.expand_groups[0] = 0u;
+    pc.list.expand_groups[1] = 1u;
+    pc.list.expand_groups[2] = 1u;
+}

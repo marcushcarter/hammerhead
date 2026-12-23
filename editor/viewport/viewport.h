@@ -93,6 +93,21 @@ struct Viewport
         uint32_t frames = 0;
     } drop;
 
+    static constexpr float GHOST_OPACITY = 0.5f;
+
+    struct DragGhost
+    {
+        bool pending = false;
+        bool placed = false;
+        Guid guid;
+        vec3 origin = vec3(0.0f);
+        vec3 direction = vec3(0.0f, 0.0f, -1.0f);
+        vec3 position = vec3(0.0f);
+        uint32_t frames = 0;
+    } ghost;
+
+    bool _drag_ghost(EditorContext& ctx, Guid p_mesh, const vec3& p_direction, float p_u, float p_v);
+    vec3 _drop_position(const EditorContext& ctx, const vec3& p_origin, const vec3& p_direction, float p_depth) const;
     void _finish_drop(EditorContext& ctx, float p_depth, bool p_hit);
 
     void _submit_debug_draw(EditorContext& ctx, bool p_live);

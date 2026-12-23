@@ -213,6 +213,7 @@ static constexpr uint32_t MATERIAL_FLAG_EMISSIVE = 1u << 16;
 static constexpr uint32_t RASTER_BIN_OPAQUE = 0u;
 static constexpr uint32_t RASTER_BIN_TWO_SIDED = 1u;
 static constexpr uint32_t RASTER_BIN_MASKED = 2u;
+static constexpr uint32_t RASTER_BIN_TRANSLUCENT = 4u;
 static constexpr uint32_t RASTER_BIN_COUNT = 4u;
 static constexpr uint32_t SLOT_BIN_SHIFT = 29u;
 static constexpr uint32_t SLOT_MATERIAL_MASK = (1u << SLOT_BIN_SHIFT) - 1u;

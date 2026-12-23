@@ -73,16 +73,27 @@ void MeshSlotCache::clear()
 
 void MeshSlotCache::_write_slots(const Entry& p_entry, const MaterialCache& p_materials)
 {
+    if (p_entry.slot_count == 0) return;
+    uint32_t all = 0;
+    uint32_t blended = 0;
     for (uint32_t s = 0; s < p_entry.slot_count; ++s) {
         const uint32_t index = s < p_entry.materials.size() ? p_materials.index_of(p_entry.materials[s]) : DEFAULT_MATERIAL;
-        slot_table[p_entry.slot_base + s] = (index & SLOT_MATERIAL_MASK) | (p_materials.bin_of(index) << SLOT_BIN_SHIFT);
+        const uint32_t bin = p_materials.bin_of(index);
+        slot_table[p_entry.slot_base + s] = (index & SLOT_MATERIAL_MASK) | (bin << SLOT_BIN_SHIFT);
+        const uint32_t bit = 1u << (bin & (RASTER_BIN_COUNT - 1u));
+        all |= bit;
+        if (bin & RASTER_BIN_TRANSLUCENT) blended |= bit;
     }
+    slot_bins[p_entry.slot_base] = (uint8_t)all;
+    translucent_bins[p_entry.slot_base] = (uint8_t)blended;
+    any_translucent |= blended != 0u;
 }
 
 void MeshSlotCache::resolve(const GeometryPool& p_geometry, const MaterialCache& p_materials)
 {
     if (_geometry_version == p_geometry.version && _material_layout == p_materials.layout_version) {
         if (!_slots_dirty && _material_bins == p_materials.bin_version) return;
+        any_translucent = false;
         for (const auto& [guid, entry] : by_guid) _write_slots(entry, p_materials);
         _slots_dirty = false;
         _material_bins = p_materials.bin_version;
@@ -91,6 +102,9 @@ void MeshSlotCache::resolve(const GeometryPool& p_geometry, const MaterialCache&
     }
 
     slot_table.assign(1, DEFAULT_MATERIAL);
+    slot_bins.assign(1, (uint8_t)(1u << RASTER_BIN_OPAQUE));
+    translucent_bins.assign(1, 0);
+    any_translucent = false;
     bool overflow = false;
     for (auto& [guid, entry] : by_guid) {
         entry.mesh_index = p_geometry.find(entry.mesh);
@@ -105,6 +119,8 @@ void MeshSlotCache::resolve(const GeometryPool& p_geometry, const MaterialCache&
         entry.slot_base = (uint32_t)slot_table.size();
         entry.slot_count = mesh->slot_count;
         slot_table.resize(slot_table.size() + mesh->slot_count, DEFAULT_MATERIAL);
+        slot_bins.resize(slot_table.size(), 0);
+        translucent_bins.resize(slot_table.size(), 0);
         _write_slots(entry, p_materials);
     }
     if (overflow) log_write("MeshSlotCache: slot table full (%u), some meshes use the default material.", MAX_SLOTS);
