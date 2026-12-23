@@ -33,7 +33,8 @@ const char* shading_model_name(ShadingModel p_model)
         case ShadingModel::UNLIT: return "Unlit";
         case ShadingModel::EYE: return "Eye";
         case ShadingModel::HAIR: return "Hair";
-        case ShadingModel::SUBSURFACE: return "Subsurface";
+        case ShadingModel::SKIN: return "Skin";
+        case ShadingModel::FOLIAGE: return "Foliage";
         case ShadingModel::COUNT: break;
     }
     return "Default Lit";
@@ -41,6 +42,7 @@ const char* shading_model_name(ShadingModel p_model)
 
 ShadingModel shading_model_from_name(const std::string& p_name, ShadingModel p_fallback)
 {
+    if (p_name == "Subsurface") return ShadingModel::SKIN;
     for (uint8_t i = 0; i < (uint8_t)ShadingModel::COUNT; ++i) {
         if (p_name == shading_model_name((ShadingModel)i)) return (ShadingModel)i;
     }
@@ -59,7 +61,7 @@ struct LegacyParams
     glm::vec3 color;
     float opacity;
 };
-static constexpr uint8_t COOKED_REVISION = 1;
+static constexpr uint8_t COOKED_REVISION = 2;
 static constexpr size_t COOKED_SIZE = sizeof(MaterialParams) + 1;
 static_assert(sizeof(LegacyParams) == 40 && sizeof(LegacyParams) != COOKED_SIZE);
 
@@ -131,6 +133,10 @@ void _fields(P& m, V&& v)
     v("hair_backlight", m.hair_backlight);
     v("scatter_radius", m.scatter_radius);
     v("translucency", m.translucency);
+    v("backlight_color", m.backlight_color);
+    v("backlight", m.backlight);
+    v("backlight_texture", m.backlight_texture);
+    v("backlight_channel", m.backlight_channel);
     v("normal_texture", m.normal_texture);
     v("normal_scale", m.normal_scale);
     v("roughness", m.roughness);
@@ -215,7 +221,7 @@ Error Material::load_cooked(const std::filesystem::path& p_path)
         return FAILED;
     }
     if (p.alpha_mode > AlphaMode::BLEND || p.shading_model >= ShadingModel::COUNT || p.mask_channel > TextureChannel::A) return FAILED;
-    if (p.roughness_channel > TextureChannel::A || p.metallic_channel > TextureChannel::A || p.ao_channel > TextureChannel::A) return FAILED;
+    if (p.roughness_channel > TextureChannel::A || p.metallic_channel > TextureChannel::A || p.ao_channel > TextureChannel::A || p.backlight_channel > TextureChannel::A) return FAILED;
 
     *this = Material{};
     static_cast<MaterialParams&>(*this) = p;

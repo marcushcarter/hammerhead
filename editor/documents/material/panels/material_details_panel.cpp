@@ -82,6 +82,15 @@ static bool _hair(EditorContext& ctx, Material& r_m)
     return changed;
 }
 
+static bool _foliage(EditorContext& ctx, Material& r_m)
+{
+    bool changed = ImGui::SliderFloat("Backlight", &r_m.backlight, 0.0f, 1.0f);
+    if (r_m.backlight <= 0.0f) return changed;
+    changed |= _color("Backlight Color", r_m.backlight_color);
+    changed |= asset_field(ctx, "Backlight Map", "###mat_backlight_tex", r_m.backlight_texture, AssetType::TEXTURE, nullptr, r_m.backlight_texture.valid() ? &r_m.backlight_channel : nullptr);
+    return changed;
+}
+
 static bool _model_section(EditorContext& ctx, Material& r_m, bool p_open)
 {
     const ShadingModel model = r_m.active_model();
@@ -94,7 +103,8 @@ static bool _model_section(EditorContext& ctx, Material& r_m, bool p_open)
     if (!ui_category(label)) return false;
     bool changed = model == ShadingModel::HAIR ? _hair(ctx, r_m) : _base_color(ctx, r_m);
     if (model == ShadingModel::EYE) changed |= _eye(r_m);
-    if (model == ShadingModel::SUBSURFACE) {
+    if (model == ShadingModel::FOLIAGE) changed |= _foliage(ctx, r_m);
+    if (model == ShadingModel::SKIN) {
         changed |= ImGui::SliderFloat("Scatter Radius", &r_m.scatter_radius, 0.0f, 20.0f, "%.1f mm");
         changed |= ImGui::SliderFloat("Translucency", &r_m.translucency, 0.0f, 1.0f);
     }
@@ -110,6 +120,10 @@ void MaterialDetailsPanel::_draw_warnings(EditorContext& ctx)
         ui_warning("Masked with no mask texture: renders as opaque");
     }
     if (m.active_model() == ShadingModel::HAIR && _is_color(ctx, m.flow_texture)) ui_warning("Flow Map is imported as Color: set its usage to Linear");
+    if (m.active_model() == ShadingModel::FOLIAGE) {
+        if (!m.two_sided) ui_warning("Foliage without Two Sided: single-plane leaves vanish from behind");
+        if (_is_color(ctx, m.backlight_texture)) ui_warning("Backlight Map is imported as Color: set its usage to Mask");
+    }
     if (m.has_surface()) {
         if (_is_color(ctx, m.normal_texture)) ui_warning("Normal Map is imported as Color: set its usage to Normal");
         if (m.has_roughness() && _is_color(ctx, m.roughness_texture)) ui_warning("Roughness Map is imported as Color: set its usage to Mask");
@@ -133,6 +147,7 @@ void MaterialDetailsPanel::draw_contents(EditorContext& ctx)
             for (uint8_t i = 0; i < (uint8_t)ShadingModel::COUNT; ++i) {
                 if (ImGui::Selectable(shading_model_name((ShadingModel)i), i == (uint8_t)m.shading_model)) {
                     m.shading_model = (ShadingModel)i;
+                    if (m.shading_model == ShadingModel::FOLIAGE) m.two_sided = true;
                     changed = true;
                 }
             }

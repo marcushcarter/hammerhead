@@ -15,7 +15,8 @@ const uint MODEL_DEFAULT_LIT = 0u;
 const uint MODEL_UNLIT = 1u;
 const uint MODEL_EYE = 2u;
 const uint MODEL_HAIR = 3u;
-const uint MODEL_SUBSURFACE = 4u;
+const uint MODEL_SKIN = 4u;
+const uint MODEL_FOLIAGE = 5u;
 
 struct Material {
     uint flags;

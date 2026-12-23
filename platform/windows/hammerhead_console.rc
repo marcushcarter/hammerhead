@@ -4,7 +4,7 @@
 #define RT_MANIFEST 24
 #endif
 
-APP_ICON ICON "hammerhead.ico"
+APP_ICON ICON "hammerhead_console.ico"
 1 RT_MANIFEST "platform/windows/hammerhead.manifest"
 
 1 VERSIONINFO

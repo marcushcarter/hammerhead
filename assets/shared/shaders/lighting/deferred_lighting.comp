@@ -169,6 +169,8 @@ const float SKIN_TRANSMIT_SCALE = 0.8;
 const float SKIN_TRANSMIT_THICKNESS = 0.0012;
 const float SKIN_THICKNESS_OFFSET = 0.002;
 const float SKIN_THICKNESS_SPREAD = 0.002;
+const float FOLIAGE_WRAP = 0.5;
+const float FOLIAGE_FORWARD = 2.0;
 const float BLOCKED_GLOW_START = 0.6;
 const float BLOCKED_GLOW_END = 0.95;
 const float BLOCKED_ALBEDO = 0.3;
@@ -279,6 +281,13 @@ float hair_lobe(float p_t_dot_lv, float p_shift, float p_width) {
     return exp(-0.5 * x * x);
 }
 
+float foliage_transmit(float p_n_dot_l, float p_v_dot_l) {
+    const float wrap = clamp((FOLIAGE_WRAP - p_n_dot_l) / ((1.0 + FOLIAGE_WRAP) * (1.0 + FOLIAGE_WRAP)), 0.0, 1.0);
+    const float forward = clamp(-p_v_dot_l, 0.0, 1.0);
+    const float forward2 = forward * forward;
+    return wrap * (1.0 + FOLIAGE_FORWARD * forward2 * forward2) / PI;
+}
+
 vec3 dev_world(ivec2 p_pixel, float p_depth) {
     const vec2 ndc = (vec2(p_pixel) + 0.5) * (2.0 / vec2(pc.width, pc.height)) - 1.0;
     return pc.camera.position.xyz + camera_ray(pc.camera, ndc) * camera_linear_depth(pc.camera, p_depth);
@@ -350,8 +359,9 @@ void main() {
     const uint model = gbuffer_model(bits);
     const bool custom = gbuffer_has_custom(model) && pc.emissive_index != SS_NONE;
     const bool eye = custom && model == GB_MODEL_EYE;
-    const bool skin = custom && model == GB_MODEL_SUBSURFACE;
+    const bool skin = custom && model == GB_MODEL_SKIN;
     const bool hair = custom && model == GB_MODEL_HAIR;
+    const bool foliage = model == GB_MODEL_FOLIAGE && pc.emissive_index != SS_NONE;
     const bool lit = !custom;
 
     const float linear = camera_linear_depth(pc.camera, depth);
@@ -364,8 +374,9 @@ void main() {
 
     vec3 emissive = vec3(0.0);
     uint packed = 0u;
-    if (custom || ((bits & GB_FLAG_EMISSIVE) != 0u && pc.emissive_index != SS_NONE)) packed = texelFetch(u_utextures[pc.emissive_index], p, 0).x;
-    if (!custom && packed != 0u) emissive = gbuffer_unpack_rgb9e5(packed) * pc.direct_light.light_scale;
+    if (custom || foliage || ((bits & GB_FLAG_EMISSIVE) != 0u && pc.emissive_index != SS_NONE)) packed = texelFetch(u_utextures[pc.emissive_index], p, 0).x;
+    const vec3 through = foliage ? gbuffer_unpack_rgb9e5(packed) * albedo : vec3(0.0);
+    if (!custom && !foliage && packed != 0u) emissive = gbuffer_unpack_rgb9e5(packed) * pc.direct_light.light_scale;
 
     if (model == GB_MODEL_UNLIT) {
         store_irradiance(p, vec3(0.0));
@@ -389,15 +400,15 @@ void main() {
     const bool reflects = custom && pc.reflections != 0u;
     const vec3 mirror = reflect(-v, hair ? normalize(n + axis * shift) : n);
 
-    const bool faces = eye ? eye_wrap > 0.0 : (skin ? max(body_l, raw_l) > 0.0 : (hair ? raw_l > -2.0 / 3.0 : raw_l > 0.0));
+    const bool faces = eye ? eye_wrap > 0.0 : (skin ? max(body_l, raw_l) > 0.0 : (hair ? raw_l > -2.0 / 3.0 : raw_l > 0.0 || foliage));
     const float glow = STUDIO || !reflects ? 0.0 : smoothstep(BLOCKED_GLOW_START, BLOCKED_GLOW_END, dot(mirror, l));
-    const float visibility = faces || glow > 0.0 ? sun_shadow_maps(world, skin ? body_n : n) : 0.0;
+    const float visibility = faces || glow > 0.0 ? sun_shadow_maps(world, skin ? body_n : (foliage && raw_l < 0.0 ? -n : n)) : 0.0;
     float shadow = faces ? visibility : 0.0;
-    if (TRACED && lit && shadow > 0.0) shadow = min(shadow, contact_shadow(p, world, n, l));
+    if (TRACED && lit && raw_l > 0.0 && shadow > 0.0) shadow = min(shadow, contact_shadow(p, world, n, l));
 
     const float rim_dot = dot(body_n, rim_l);
     vec3 rim = vec3(0.0);
-    if (STUDIO && !eye && rim_dot > (hair ? -1.0 : 0.0)) rim = rim_light(world, body_n);
+    if (STUDIO && !eye && rim_dot > (hair || foliage ? -1.0 : 0.0)) rim = rim_light(world, foliage && rim_dot < 0.0 ? -n : body_n);
 
     const ScreenLight screen = screen_light(p, linear, n);
     const float open = ao * screen.open;
@@ -446,6 +457,7 @@ void main() {
         vec3 sharp = vec3(0.0);
         if (n_dot_l > 0.0 && shadow > 0.0) sharp = brdf_specular(n, v, l, f0, alpha);
         vec3 edge = vec3(0.0);
+        const vec3 rim_through = foliage ? rim * (foliage_transmit(rim_dot, dot(v, rim_l)) * open) : vec3(0.0);
         rim *= clamp(rim_dot, 0.0, 1.0) * open;
         if (rim.r > 0.0) edge = brdf_specular(body_n, v, rim_l, f0, brdf_alpha(roughness, 0.0));
 
@@ -487,6 +499,7 @@ void main() {
             }
             irradiance = bounce * ao + sun * (n_dot_l / PI) + rim / PI;
             radiance = (diffuse / PI + sharp) * sun * n_dot_l + (diffuse / PI + edge) * rim + diffuse * bounce * ao + emissive;
+            if (foliage) radiance += through * (sun * foliage_transmit(raw_l, dot(v, l)) + rim_through + far_light(-n) * open);
             if (pc.reflections != 0u) radiance += env * rough_light * clear;
         }
     }

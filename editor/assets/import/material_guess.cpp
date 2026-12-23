@@ -69,7 +69,8 @@ static constexpr std::string_view AO_MAP[] = { "ao", "occlusion", "ambientocclus
 static constexpr std::string_view PACKED_MAP[] = { "orm", "arm", "occlusionroughnessmetallic" };
 static constexpr std::string_view OPACITY_MAP[] = { "opacity", "alpha" };
 static constexpr std::string_view FLOW_MAP[] = { "flow", "flowmap", "direction" };
-static constexpr Words MAP_WORDS[] = { BASE_MAP, NORMAL_MAP, NORMAL_DX_MAP, ROUGHNESS_MAP, METALLIC_MAP, AO_MAP, PACKED_MAP, OPACITY_MAP, FLOW_MAP };
+static constexpr std::string_view BACKLIGHT_MAP[] = { "translucency", "translucent", "transmission", "transmittance", "subsurface", "sss", "backlight" };
+static constexpr Words MAP_WORDS[] = { BASE_MAP, NORMAL_MAP, NORMAL_DX_MAP, ROUGHNESS_MAP, METALLIC_MAP, AO_MAP, PACKED_MAP, OPACITY_MAP, FLOW_MAP, BACKLIGHT_MAP };
 
 static constexpr std::string_view NAME_PREFIXES[] = { "m", "mi", "mat", "t", "tex" };
 static constexpr std::string_view NAME_SUFFIXES[] = { "mat", "material" };
@@ -141,7 +142,7 @@ bool material_kind_is_hair(MaterialKind p_kind)
 void material_kind_apply(MaterialKind p_kind, MaterialParams& r_params)
 {
     const auto scatter = [&](float p_radius, float p_translucency) {
-        r_params.shading_model = ShadingModel::SUBSURFACE;
+        r_params.shading_model = ShadingModel::SKIN;
         r_params.scatter_radius = p_radius;
         r_params.translucency = p_translucency;
     };
@@ -171,7 +172,10 @@ void material_kind_apply(MaterialKind p_kind, MaterialParams& r_params)
         case MaterialKind::GROUND: r_params.roughness = 0.95f; break;
         case MaterialKind::PLASTIC: r_params.roughness = 0.4f; break;
         case MaterialKind::RUBBER: r_params.roughness = 0.85f; break;
-        case MaterialKind::FOLIAGE: r_params.roughness = 0.6f; break;
+        case MaterialKind::FOLIAGE:
+            r_params.shading_model = ShadingModel::FOLIAGE;
+            r_params.roughness = 0.6f;
+            break;
     }
 }
 

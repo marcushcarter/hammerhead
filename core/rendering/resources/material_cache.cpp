@@ -122,7 +122,13 @@ GPUMaterial MaterialCache::_build(const Material& p_material, const TextureCache
         g.model_data = tex(m.flow_texture);
         g.model_params = packUnorm4x8(vec4(m.strand_variation, m.root_darkening, m.hair_specular / HAIR_SPECULAR_MAX, m.hair_backlight));
     }
-    if (m.active_model() == ShadingModel::SUBSURFACE) g.model_params = packUnorm4x8(vec4(m.scatter_radius / SCATTER_RADIUS_MAX_MM, m.translucency, 0.0f, 0.0f));
+    if (m.active_model() == ShadingModel::SKIN) g.model_params = packUnorm4x8(vec4(m.scatter_radius / SCATTER_RADIUS_MAX_MM, m.translucency, 0.0f, 0.0f));
+    const bool foliage = m.active_model() == ShadingModel::FOLIAGE;
+    if (foliage) {
+        g.model_color = instance_tint(vec4(m.backlight_color, m.backlight));
+        g.model_data = m.backlight > 0.0f ? tex(m.backlight_texture) : TEXTURE_NONE;
+        g.model_params = (uint32_t)m.backlight_channel;
+    }
     if (m.has_surface()) {
         const bool metallic = m.has_metallic();
         g.normal_tex = m.normal_scale > 0.0f ? tex(m.normal_texture) : TEXTURE_NONE;
@@ -132,7 +138,7 @@ GPUMaterial MaterialCache::_build(const Material& p_material, const TextureCache
         g.ao_tex = m.ao_scale > 0.0f ? tex(m.ao_texture) : TEXTURE_NONE;
         g.surface = material_surface(eye ? m.sclera_roughness : m.roughness, metallic ? m.metallic : 0.0f, m.ao_scale, m.normal_scale);
     }
-    const bool surface_maps = g.normal_tex != TEXTURE_NONE || g.roughness_tex != TEXTURE_NONE || g.metallic_tex != TEXTURE_NONE || g.ao_tex != TEXTURE_NONE;
+    const bool surface_maps = (foliage && g.model_data != TEXTURE_NONE) || g.normal_tex != TEXTURE_NONE || g.roughness_tex != TEXTURE_NONE || g.metallic_tex != TEXTURE_NONE || g.ao_tex != TEXTURE_NONE;
     g.alpha_cutoff = m.alpha_cutoff;
     g.color = instance_tint(vec4(m.color, m.opacity));
     g.flags = ((uint32_t)m.shading_model & MATERIAL_MODEL_MASK)

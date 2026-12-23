@@ -407,7 +407,7 @@ bool resolve_surface(uint p_vis, vec2 p_ndc, vec3 p_dir, vec3 p_ddx, vec3 p_ddy,
     const vec3 side_n = flip ? -n : n;
     r_s.normal = side_n;
     const bool plain = (pc.flags & RESOLVE_PLAIN) != 0u;
-    const uint model = plain && gbuffer_has_custom(material_model(m)) ? MODEL_DEFAULT_LIT : material_model(m);
+    const uint model = plain && gbuffer_has_payload(material_model(m)) ? MODEL_DEFAULT_LIT : material_model(m);
     if (plain) {
         r_s.albedo = vec3(1.0);
     } else {
@@ -415,11 +415,16 @@ bool resolve_surface(uint p_vis, vec2 p_ndc, vec3 p_dir, vec3 p_ddx, vec3 p_ddy,
         if (model != MODEL_EYE) r_s.albedo *= srgb_to_linear(unpackUnorm4x8(m.color).rgb);
         r_s.roughness = material_roughness(m);
         r_s.metallic = material_metallic(m);
-        if (model == MODEL_SUBSURFACE) {
+        if (model == MODEL_SKIN) {
             const vec4 params = unpackUnorm4x8(m.model_params);
             r_s.metallic = params.y;
             r_s.model_value = params.x;
             r_s.custom = gbuffer_pack_custom(side_n, 1.0);
+        }
+        vec3 backlight = vec3(0.0);
+        if (model == MODEL_FOLIAGE) {
+            const vec4 tint = unpackUnorm4x8(m.model_color);
+            backlight = srgb_to_linear(tint.rgb) * tint.a;
         }
         if (material_has(m, MATERIAL_FLAG_UV)) {
             float eye_ao = 1.0;
@@ -457,6 +462,7 @@ bool resolve_surface(uint p_vis, vec2 p_ndc, vec3 p_dir, vec3 p_ddx, vec3 p_ddy,
             if (m.metallic_tex != TEXTURE_NONE) r_s.metallic *= sample_channel(m.metallic_tex, material_metallic_channel(m), uv, uv_dx, uv_dy, cached_tex, cached);
             if (m.ao_tex != TEXTURE_NONE) r_s.ao = mix(1.0, sample_channel(m.ao_tex, material_ao_channel(m), uv, uv_dx, uv_dy, cached_tex, cached), material_ao_scale(m));
             r_s.ao *= eye_ao;
+            if (model == MODEL_FOLIAGE && m.model_data != TEXTURE_NONE) backlight *= sample_channel(m.model_data, m.model_params, uv, uv_dx, uv_dy, cached_tex, cached);
             vec3 t, bt;
             const bool tangents = (m.normal_tex != TEXTURE_NONE || model == MODEL_HAIR) && material_tangents(e1, e2, d1, d2, n, t, bt);
             if (model == MODEL_HAIR) {
@@ -467,7 +473,7 @@ bool resolve_surface(uint p_vis, vec2 p_ndc, vec3 p_dir, vec3 p_ddx, vec3 p_ddy,
                 r_s.custom = gbuffer_pack_custom(strand, hair_flow.z);
             }
             float normal_fade = 0.0;
-            if (m.normal_tex != TEXTURE_NONE && model != MODEL_EYE && model != MODEL_SUBSURFACE) {
+            if (m.normal_tex != TEXTURE_NONE && model != MODEL_EYE && model != MODEL_SKIN) {
                 const float footprint = material_footprint(uv_dx, uv_dy) * pc.mip_scale;
                 const float scale = material_normal_scale(m);
                 const float a = r_s.roughness * r_s.roughness;
@@ -477,7 +483,7 @@ bool resolve_surface(uint p_vis, vec2 p_ndc, vec3 p_dir, vec3 p_ddx, vec3 p_ddy,
             if (tangents && m.normal_tex != TEXTURE_NONE && normal_fade < 1.0) {
                 const vec4 bump = sample_grad(m.normal_tex, uv, uv_dx, uv_dy);
                 float scale = material_normal_scale(m) * (1.0 - normal_fade);
-                if (model == MODEL_SUBSURFACE) {
+                if (model == MODEL_SKIN) {
                     const float pixel = length(p0 * b.x + p1 * b.y + p2 * b.z) * length(p_ddx) / length(p_dir);
                     const float fade = smoothstep(SKIN_PORE_NEAR, SKIN_PORE_FAR, pixel);
                     scale *= 1.0 - SKIN_PORE_FADE * fade;
@@ -490,9 +496,10 @@ bool resolve_surface(uint p_vis, vec2 p_ndc, vec3 p_dir, vec3 p_ddx, vec3 p_ddy,
                 r_s.normal = flip ? -mapped : mapped;
             }
         }
+        if (model == MODEL_FOLIAGE) r_s.custom = gbuffer_pack_rgb9e5(backlight);
     }
     r_s.bits = model & GB_MODEL_MASK;
-    if (!gbuffer_has_custom(model) && max(r_s.emissive.r, max(r_s.emissive.g, r_s.emissive.b)) > 0.0) r_s.bits |= GB_FLAG_EMISSIVE;
+    if (!gbuffer_has_payload(model) && max(r_s.emissive.r, max(r_s.emissive.g, r_s.emissive.b)) > 0.0) r_s.bits |= GB_FLAG_EMISSIVE;
     if (o.skin_id != SKIN_NONE) r_s.bits |= GB_FLAG_SKINNED;
     return true;
 }
@@ -538,7 +545,7 @@ void write_surface(ivec2 coord, Surface s) {
     imageStore(u_storage_rg16[pc.normal_slot], coord, vec4(gbuffer_encode_normal(s.normal), 0.0, 0.0));
     imageStore(u_storage_rgba8[pc.albedo_slot], coord, vec4(linear_to_srgb(s.albedo), s.ao));
     imageStore(u_storage_rgba8[pc.surface_slot], coord, vec4(s.roughness, s.metallic, s.model_value, gbuffer_pack_bits(s.bits)));
-    if (gbuffer_has_custom(gbuffer_model(s.bits))) imageStore(u_storage_r32ui[pc.emissive_slot], coord, uvec4(s.custom));
+    if (gbuffer_has_payload(gbuffer_model(s.bits))) imageStore(u_storage_r32ui[pc.emissive_slot], coord, uvec4(s.custom));
     else if ((s.bits & GB_FLAG_EMISSIVE) != 0u) imageStore(u_storage_r32ui[pc.emissive_slot], coord, uvec4(gbuffer_pack_rgb9e5(s.emissive)));
     if ((pc.flags & RESOLVE_WRITE_MOTION) != 0u) imageStore(u_storage_rg16f[pc.motion_slot], coord, vec4(s.motion, 0.0, 0.0));
 }

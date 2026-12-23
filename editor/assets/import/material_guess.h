@@ -9,7 +9,7 @@ namespace hh {
 
 enum class MaterialKind : uint8_t { GENERIC, SKIN, EYE, WET, HAIR, BROW, LASH, TEETH, MOUTH, NAIL, LEATHER, METAL, GLASS, CLOTH, WOOD, STONE, GROUND, PLASTIC, RUBBER, FOLIAGE };
 
-enum class MapKind : uint8_t { BASE, NORMAL, NORMAL_DX, ROUGHNESS, METALLIC, AO, PACKED, OPACITY, FLOW };
+enum class MapKind : uint8_t { BASE, NORMAL, NORMAL_DX, ROUGHNESS, METALLIC, AO, PACKED, OPACITY, FLOW, BACKLIGHT };
 
 MaterialKind material_kind_guess(const std::string& p_name, bool p_character);
 bool material_kind_is_hair(MaterialKind p_kind);

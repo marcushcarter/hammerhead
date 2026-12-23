@@ -12,7 +12,7 @@ namespace hh {
 
 enum class AlphaMode : uint8_t { NONE, MASKED, BLEND };
 
-enum class ShadingModel : uint8_t { DEFAULT_LIT, UNLIT, EYE, HAIR, SUBSURFACE, COUNT };
+enum class ShadingModel : uint8_t { DEFAULT_LIT, UNLIT, EYE, HAIR, SKIN, FOLIAGE, COUNT };
 
 const char* alpha_mode_name(AlphaMode p_mode);
 AlphaMode alpha_mode_from_name(const std::string& p_name, AlphaMode p_fallback);
@@ -20,6 +20,7 @@ const char* shading_model_name(ShadingModel p_model);
 ShadingModel shading_model_from_name(const std::string& p_name, ShadingModel p_fallback);
 
 static constexpr glm::vec3 DEFAULT_HAIR_COLOR = glm::vec3(0.45f, 0.196f, 0.1f);
+static constexpr glm::vec3 DEFAULT_BACKLIGHT_COLOR = glm::vec3(1.0f, 1.0f, 0.55f);
 
 struct MaterialParams
 {
@@ -54,6 +55,11 @@ struct MaterialParams
 
     float scatter_radius = 8.5f;
     float translucency = 1.0f;
+
+    glm::vec3 backlight_color = DEFAULT_BACKLIGHT_COLOR;
+    float backlight = 1.0f;
+    Guid backlight_texture;
+    TextureChannel backlight_channel = TextureChannel::R;
 
     Guid normal_texture;
     Guid roughness_texture;
@@ -93,7 +99,7 @@ struct Material : MaterialParams
     template <typename F>
     void for_each_texture(F&& p_fn) const
     {
-        for (const Guid g : { mask_texture, base_color_texture, flow_texture, normal_texture, roughness_texture, metallic_texture, ao_texture }) {
+        for (const Guid g : { mask_texture, base_color_texture, flow_texture, normal_texture, roughness_texture, metallic_texture, ao_texture, backlight_texture }) {
             if (g.valid()) p_fn(g);
         }
     }

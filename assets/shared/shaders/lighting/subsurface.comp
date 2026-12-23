@@ -57,7 +57,7 @@ vec3 profile(float p_x) {
 }
 
 float scatter_radius(ivec2 p_pixel, vec4 p_surface, uint p_model) {
-    if (p_model == GB_MODEL_SUBSURFACE) return p_surface.z * SCATTER_RADIUS_MAX;
+    if (p_model == GB_MODEL_SKIN) return p_surface.z * SCATTER_RADIUS_MAX;
     float r;
     gbuffer_unpack_custom(texelFetch(u_utextures[pc.custom_index], p_pixel, 0).x, r);
     return (1.0 - gbuffer_eye_iris(r * GB_EYE_RADIUS_MAX)) * EYE_SCATTER * SCATTER_RADIUS_REFERENCE;

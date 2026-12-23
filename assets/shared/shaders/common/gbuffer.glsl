@@ -23,13 +23,15 @@ const uint GB_MODEL_MASK = 0xFu;
 const uint GB_MODEL_UNLIT = 1u;
 const uint GB_MODEL_EYE = 2u;
 const uint GB_MODEL_HAIR = 3u;
-const uint GB_MODEL_SUBSURFACE = 4u;
+const uint GB_MODEL_SKIN = 4u;
+const uint GB_MODEL_FOLIAGE = 5u;
 const uint GB_FLAG_EMISSIVE = 1u << 4u;
 const uint GB_FLAG_SKINNED = 1u << 5u;
 
 uint gbuffer_model(uint p_bits) { return p_bits & GB_MODEL_MASK; }
-bool gbuffer_has_custom(uint p_model) { return p_model >= GB_MODEL_EYE && p_model <= GB_MODEL_SUBSURFACE; }
-bool gbuffer_scatters(uint p_model) { return p_model == GB_MODEL_EYE || p_model == GB_MODEL_SUBSURFACE; }
+bool gbuffer_has_custom(uint p_model) { return p_model >= GB_MODEL_EYE && p_model <= GB_MODEL_SKIN; }
+bool gbuffer_has_payload(uint p_model) { return p_model >= GB_MODEL_EYE && p_model <= GB_MODEL_FOLIAGE; }
+bool gbuffer_scatters(uint p_model) { return p_model == GB_MODEL_EYE || p_model == GB_MODEL_SKIN; }
 
 const float GB_EYE_RADIUS_MAX = 2.0;
 const float GB_EYE_LIMBUS_IN = 0.92;

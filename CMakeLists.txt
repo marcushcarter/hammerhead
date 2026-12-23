@@ -38,15 +38,21 @@ add_subdirectory(editor)
 set(APP_GENERATED_DIR ${CMAKE_BINARY_DIR}/generated)
 file(MAKE_DIRECTORY ${APP_GENERATED_DIR})
 
+function(app_generate_icon png ico)
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${png})
+    if(NOT EXISTS ${ico} OR ${png} IS_NEWER_THAN ${ico})
+        execute_process(
+            COMMAND powershell -NoProfile -ExecutionPolicy Bypass -File ${CMAKE_SOURCE_DIR}/cmake/PngToIco.ps1 ${png} ${ico}
+            COMMAND_ERROR_IS_FATAL ANY
+        )
+    endif()
+endfunction()
+
 set(APP_ICON_PNG ${CMAKE_SOURCE_DIR}/assets/editor/branding/icon.png)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${APP_ICON_PNG})
 set(APP_ICON_ICO ${APP_GENERATED_DIR}/hammerhead.ico)
-if(NOT EXISTS ${APP_ICON_ICO} OR ${APP_ICON_PNG} IS_NEWER_THAN ${APP_ICON_ICO})
-    execute_process(
-        COMMAND powershell -NoProfile -ExecutionPolicy Bypass -File ${CMAKE_SOURCE_DIR}/cmake/PngToIco.ps1 ${APP_ICON_PNG} ${APP_ICON_ICO}
-        COMMAND_ERROR_IS_FATAL ANY
-    )
-endif()
+set(APP_CONSOLE_ICON_ICO ${APP_GENERATED_DIR}/hammerhead_console.ico)
+app_generate_icon(${APP_ICON_PNG} ${APP_ICON_ICO})
+app_generate_icon(${CMAKE_SOURCE_DIR}/assets/editor/branding/icon_console.png ${APP_CONSOLE_ICON_ICO})
 
 app_generate_asset_rc(
     ${APP_GENERATED_DIR}/embedded_assets_shared.rc

@@ -26,7 +26,8 @@ set(APP_RUNTIME_DIR ${CMAKE_BINARY_DIR}/runtime)
 set(APP_RUNTIME_EXE ${APP_RUNTIME_DIR}/hammerhead_runtime.exe)
 set(APP_RUNTIME_RC ${CMAKE_BINARY_DIR}/generated/embedded_runtime.rc)
 
-set_source_files_properties(hammerhead.rc hammerhead_console.rc hammerhead_runtime.rc PROPERTIES OBJECT_DEPENDS ${APP_ICON_ICO})
+set_source_files_properties(hammerhead.rc hammerhead_runtime.rc PROPERTIES OBJECT_DEPENDS ${APP_ICON_ICO})
+set_source_files_properties(hammerhead_console.rc PROPERTIES OBJECT_DEPENDS ${APP_CONSOLE_ICON_ICO})
 
 # RUNTIME
 add_executable(hammerhead_runtime WIN32

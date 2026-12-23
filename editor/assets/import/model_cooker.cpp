@@ -39,6 +39,7 @@ struct SlotMaps
     MapRef metallic;
     MapRef ao;
     MapRef flow;
+    MapRef backlight;
     bool gltf = false;
     bool packed = false;
     bool found_roughness = false;
@@ -310,6 +311,7 @@ static void _find_near_maps(const aiMaterial* p_mat, const MapSource& p_source, 
     fill(r_maps.ao, MapKind::AO, TextureUsage::MASK);
     fill(r_maps.opacity, MapKind::OPACITY, TextureUsage::MASK);
     if (r_maps.kind == MaterialKind::HAIR) fill(r_maps.flow, MapKind::FLOW, TextureUsage::LINEAR);
+    if (r_maps.kind == MaterialKind::FOLIAGE) fill(r_maps.backlight, MapKind::BACKLIGHT, TextureUsage::MASK);
 }
 
 static SlotMaps _resolve_maps(const aiMaterial* p_mat, const MapSource& p_source)
@@ -362,6 +364,7 @@ static std::vector<TextureCooker::Job> _texture_jobs(const ModelCooker::Job& p_j
         refs.push_back(m.metallic);
         refs.push_back(m.ao);
         refs.push_back(m.flow);
+        refs.push_back(m.backlight);
     }
     for (const MapRef& r : refs) {
         if (r.source.empty()) continue;
@@ -548,6 +551,7 @@ static void _update_model(const Material& p_fresh, Material& r_m)
     fill(&MaterialParams::cast_shadows);
     fill(&MaterialParams::scatter_radius);
     fill(&MaterialParams::translucency);
+    fill(&MaterialParams::backlight_texture);
 }
 
 static FreshMaterial _build_material(const std::vector<TextureCooker::Job>& p_textures, const aiMaterial* p_mat, const SlotMaps& p_maps)
@@ -567,6 +571,8 @@ static FreshMaterial _build_material(const std::vector<TextureCooker::Job>& p_te
     if (m.alpha_mode != AlphaMode::NONE) m.mask_texture = _texture_guid(p_textures, p_maps.opacity.source.empty() ? p_maps.base : p_maps.opacity);
     m.base_color_texture = _texture_guid(p_textures, p_maps.base);
     m.flow_texture = _texture_guid(p_textures, p_maps.flow);
+    m.backlight_texture = _texture_guid(p_textures, p_maps.backlight);
+    m.two_sided |= m.shading_model == ShadingModel::FOLIAGE;
     _build_surface(p_textures, p_mat, p_maps, fresh);
 
     const bool white = std::min({ m.color.x, m.color.y, m.color.z }) >= COLOR_WHITE_MIN;
