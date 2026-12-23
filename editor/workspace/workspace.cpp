@@ -4,6 +4,7 @@
 #include <core/project/project.h>
 #include <editor/documents/document_manager.h>
 #include <editor/documents/asset_document.h>
+#include <editor/documents/material/material_document.h>
 #include <editor/assets/asset_registry.h>
 #include <editor/layout/document_layout.h>
 #include <editor/modes/object_mode.h>
@@ -38,12 +39,17 @@ void Workspace::initialize()
 
 bool Workspace::view_asset(EditorContext& ctx, AssetType p_type, Guid p_guid, const std::filesystem::path& p_path)
 {
+    if (p_type == AssetType::MATERIAL) {
+        material_editor.open(p_guid, p_path);
+        active_document = nullptr;
+        scene.properties.tab = PropertiesTab::MATERIAL;
+        return true;
+    }
     bool ok = false;
     switch (p_type) {
         case AssetType::TEXTURE: ok = resource_viewer.open_texture(ctx, p_guid, p_path); break;
         case AssetType::ANIMATION: ok = resource_viewer.open_document(ctx, ViewerKind::ANIMATION, p_guid, p_path); break;
         case AssetType::MESH: ok = resource_viewer.open_document(ctx, ViewerKind::MESH, p_guid, p_path); break;
-        case AssetType::MATERIAL: ok = resource_viewer.open_document(ctx, ViewerKind::MATERIAL, p_guid, p_path); break;
         default: break;
     }
     if (!ok) return false;
@@ -56,9 +62,12 @@ bool Workspace::view_asset(EditorContext& ctx, AssetType p_type, Guid p_guid, co
 
 bool Workspace::confirm_discard_viewer(EditorContext& ctx)
 {
-    if (!resource_viewer.any_dirty()) return true;
-    if (!resource_viewer.confirm_discard_all(ctx)) return false;
-    resource_viewer.release(ctx);
+    const bool viewer_dirty = resource_viewer.any_dirty();
+    const bool material_dirty = material_editor.any_dirty();
+    if (viewer_dirty && !resource_viewer.confirm_discard_all(ctx)) return false;
+    if (material_dirty && !material_editor.confirm_discard_all(ctx)) return false;
+    if (viewer_dirty) resource_viewer.release(ctx);
+    if (material_dirty) material_editor.release(ctx);
     return true;
 }
 
@@ -71,6 +80,7 @@ void Workspace::reset_layout()
 void Workspace::_release_tools(EditorContext& ctx)
 {
     resource_viewer.release(ctx);
+    material_editor.release(ctx);
     version_control->release(ctx);
     editor_settings->release(ctx);
     project_settings->release(ctx);
@@ -94,6 +104,7 @@ void Workspace::reset(EditorContext& ctx)
 
 std::string Workspace::document_name() const
 {
+    if (!active_document && material_editor.takes_save()) return material_editor.document->path.filename().string();
     if (!active_document && resource_viewer.inspecting && resource_viewer.document) return resource_viewer.path.filename().string();
     if (active_document) {
         if (const std::filesystem::path* p = active_document->asset_path()) return p->filename().string();
@@ -104,12 +115,14 @@ std::string Workspace::document_name() const
 
 bool Workspace::dirty() const
 {
+    if (!active_document && material_editor.takes_save()) return true;
     if (!active_document && resource_viewer.inspecting && resource_viewer.dirty()) return true;
     return active_document ? active_document->dirty() : scene.dirty();
 }
 
 Error Workspace::save(EditorContext& ctx)
 {
+    if (!active_document && material_editor.takes_save()) return material_editor.save(ctx);
     if (active_document) return active_document->locked(ctx) ? Error::OK : active_document->save(ctx);
     if (resource_viewer.inspecting && resource_viewer.dirty()) return resource_viewer.save(ctx);
     return scene.save(ctx);
@@ -120,6 +133,8 @@ void Workspace::tick(EditorContext& ctx)
     _sync_documents(ctx);
     _restore_viewer_asset(ctx);
     resource_viewer.sync_inspect(ctx);
+    material_editor.viewing_mesh = viewing_asset && !active_document;
+    material_editor.tick(ctx);
     scene.tick(ctx);
 }
 

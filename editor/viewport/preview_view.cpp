@@ -21,6 +21,7 @@ Error PreviewView::_ensure(EditorContext& ctx, uint32_t p_width, uint32_t p_heig
     ERR_FAIL_COND_V(err != OK, err);
 
     path = new PreviewRenderPath();
+    _outlined = { Entity::INVALID_INDEX, 0 };
     path->ctx = r.make_context(view);
     err = path->create_resources();
     if (err != OK) {
@@ -78,6 +79,12 @@ void PreviewView::draw(EditorContext& ctx, const Scene& p_scene, const Camera& p
     path->geometry.wireframe = wireframe;
     path->geometry.freeze = freeze;
     path->geometry.collect_stats = collect_stats;
+    path->outline.enabled = highlight_slot != NO_SLOT && highlight_entity.index != Entity::INVALID_INDEX;
+    path->outline.slot_filter = highlight_slot;
+    if (path->outline.enabled && _outlined != highlight_entity) {
+        path->outline.set_selection(&highlight_entity, 1);
+        _outlined = highlight_entity;
+    }
     static const UserSettings settings;
     settings_apply_view(settings, view);
     settings_apply_dev(DEBUG_VIEWS[path->debug.view].dev, view);

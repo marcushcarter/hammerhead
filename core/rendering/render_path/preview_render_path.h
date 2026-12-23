@@ -3,6 +3,7 @@
 #include <core/rendering/features/editor/debug_view_feature.h>
 #include <core/rendering/features/editor/debug_view.h>
 #include <core/rendering/features/editor/grid_feature.h>
+#include <core/rendering/features/editor/outline_feature.h>
 #include <core/rendering/features/editor/preview_output_feature.h>
 
 namespace hh {
@@ -11,6 +12,7 @@ struct PreviewRenderPath : SceneRenderPath
 {
     DebugViewFeature debug;
     GridFeature grid;
+    OutlineFeature outline;
     PreviewOutputFeature output;
 
     bool lit() const override { return !debug.enabled || debug_view_lit(debug.view); }
@@ -24,6 +26,7 @@ struct PreviewRenderPath : SceneRenderPath
         features.push_back(&debug);
         features.push_back(&grid);
         features.push_back(&lines);
+        features.push_back(&outline);
         features.push_back(&output);
     }
 };

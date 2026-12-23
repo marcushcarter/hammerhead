@@ -11,30 +11,61 @@ layout(local_size_x = 8, local_size_y = 8) in;
 layout(set = 0, binding = 0) uniform texture2D u_textures[];
 
 layout(buffer_reference, scalar) writeonly buffer PixelBuffer { uint data[]; };
+layout(buffer_reference, scalar) readonly buffer CoverageBuffer { uint data[]; };
 
 layout(push_constant) uniform Push {
     PixelBuffer out_pixels;
+    CoverageBuffer coverage;
     uint src_index;
     uint src_width;
     uint src_height;
     uint out_size;
+    uint coverage_width;
+    uint coverage_height;
+    uint coverage_stride;
+    uint frames;
+    uint sky_hidden;
 } pc;
 
+const int RING = 2;
+const float RING_WEIGHT = 0.01;
+
+float coverage_at(ivec2 p) {
+    const uvec2 c = uvec2(p) * uvec2(pc.coverage_width, pc.coverage_height) / uvec2(pc.src_width, pc.src_height);
+    return clamp(float(pc.coverage.data[c.y * pc.coverage_stride + c.x]) / float(max(pc.frames, 1u)), 0.0, 1.0);
+}
+
 void main() {
-    uvec2 p = gl_GlobalInvocationID.xy;
+    const uvec2 p = gl_GlobalInvocationID.xy;
     if (p.x >= pc.out_size || p.y >= pc.out_size) return;
 
-    vec2 scale = vec2(pc.src_width, pc.src_height) / float(pc.out_size);
-    ivec2 lo = ivec2(vec2(p) * scale);
-    ivec2 hi = max(ivec2(vec2(p + 1u) * scale), lo + 1);
-    hi = min(hi, ivec2(pc.src_width, pc.src_height));
+    const ivec2 size = ivec2(pc.src_width, pc.src_height);
+    const vec2 scale = vec2(size) / float(pc.out_size);
+    const ivec2 lo = ivec2(vec2(p) * scale);
+    const ivec2 hi = min(max(ivec2(vec2(p + 1u) * scale), lo + 1), size);
+    const ivec2 from = max(lo - RING, ivec2(0));
+    const ivec2 to = min(hi + RING, size);
 
-    vec3 sum = vec3(0.0);
-    for (int y = lo.y; y < hi.y; ++y) {
-        for (int x = lo.x; x < hi.x; ++x) sum += texelFetch(u_textures[pc.src_index], ivec2(x, y), 0).rgb;
+    vec3 color = vec3(0.0);
+    float weight = 0.0;
+    float alpha = 0.0;
+    for (int y = from.y; y < to.y; ++y) {
+        for (int x = from.x; x < to.x; ++x) {
+            const ivec2 q = ivec2(x, y);
+            const float c = coverage_at(q);
+            const bool inside = all(greaterThanEqual(q, lo)) && all(lessThan(q, hi));
+            if (inside) alpha += c;
+            if (c <= 0.0) continue;
+            const float w = c * c * c * c * (inside ? 1.0 : RING_WEIGHT);
+            vec3 s = texelFetch(u_textures[pc.src_index], q, 0).rgb;
+            if (pc.sky_hidden != 0u) s = min(s / c, vec3(1.0));
+            color += s * w;
+            weight += w;
+        }
     }
-    vec3 c = linear_to_srgb(clamp(sum / float(max((hi.x - lo.x) * (hi.y - lo.y), 1)), 0.0, 1.0));
+    alpha /= float(max((hi.x - lo.x) * (hi.y - lo.y), 1));
+    const vec3 rgb = weight > 0.0 ? linear_to_srgb(clamp(color / weight, 0.0, 1.0)) : vec3(0.0);
 
-    uint row = pc.out_size - 1u - p.y;
-    pc.out_pixels.data[row * pc.out_size + p.x] = packUnorm4x8(vec4(c, 1.0));
+    const uint row = pc.out_size - 1u - p.y;
+    pc.out_pixels.data[row * pc.out_size + p.x] = packUnorm4x8(vec4(rgb, alpha));
 }

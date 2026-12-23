@@ -20,6 +20,7 @@ struct OutlineFeature : Feature
     static constexpr uint32_t MASK_GROUP_SIZE = 64;
     static constexpr float MASK_SCALE = 0.5f;
     static constexpr float MASK_MIN_DISTANCE = 0.1f;
+    static constexpr uint32_t ALL_SLOTS = 0xFFFFFFFFu;
 
     struct MaskInstance {
         uint32_t instance;
@@ -40,6 +41,8 @@ struct OutlineFeature : Feature
 
     std::vector<uint32_t> words;
     uint32_t selected_count = 0;
+    uint32_t slot_filter = ALL_SLOTS;
+    uint32_t pass_slot_filter = ALL_SLOTS;
     uint64_t version = 0;
     uint64_t source_version = UINT64_MAX;
 

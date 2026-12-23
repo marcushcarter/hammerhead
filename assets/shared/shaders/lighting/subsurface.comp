@@ -7,6 +7,7 @@
 #include "common/camera.glsl"
 #include "common/gbuffer.glsl"
 #include "common/color.glsl"
+#include "common/shading_models.glsl"
 #include "common/shading_tiles.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -33,15 +34,12 @@ layout(push_constant, scalar) uniform Push {
 } pc;
 
 const float HDR_MAX = 60000.0;
-const float SCATTER_RADIUS_MAX = 0.020;
 const float SCATTER_RADIUS_REFERENCE = 0.0085;
 const float EYE_SCATTER = 0.35;
 const float DEPTH_FALLOFF = 0.00006;
 const float DEPTH_PRECISION = 0.002;
 const float MIN_RADIUS_PX = 0.5;
 const int TAPS = 6;
-const vec3 PROFILE_NARROW = vec3(0.24, 0.115, 0.07);
-const vec3 PROFILE_WIDE = vec3(0.42, 0.19, 0.10);
 
 float ign(vec2 p_pixel) {
     return fract(52.9829189 * fract(dot(p_pixel, vec2(0.06711056, 0.00583715))));
@@ -53,11 +51,11 @@ uint surface_model(vec4 p_surface) { return gbuffer_model(gbuffer_unpack_bits(p_
 
 vec3 profile(float p_x) {
     const float x2 = -0.5 * p_x * p_x;
-    return exp(x2 / (PROFILE_NARROW * PROFILE_NARROW)) * 0.75 + exp(x2 / (PROFILE_WIDE * PROFILE_WIDE)) * 0.25;
+    return exp(x2 / (SKIN_PROFILE_NARROW * SKIN_PROFILE_NARROW)) * SKIN_PROFILE_NARROW_SHARE + exp(x2 / (SKIN_PROFILE_WIDE * SKIN_PROFILE_WIDE)) * SKIN_PROFILE_WIDE_SHARE;
 }
 
 float scatter_radius(ivec2 p_pixel, vec4 p_surface, uint p_model) {
-    if (p_model == GB_MODEL_SKIN) return p_surface.z * SCATTER_RADIUS_MAX;
+    if (p_model == GB_MODEL_SKIN) return p_surface.z * SKIN_SCATTER_RADIUS_MAX;
     float r;
     gbuffer_unpack_custom(texelFetch(u_utextures[pc.custom_index], p_pixel, 0).x, r);
     return (1.0 - gbuffer_eye_iris(r * GB_EYE_RADIUS_MAX)) * EYE_SCATTER * SCATTER_RADIUS_REFERENCE;

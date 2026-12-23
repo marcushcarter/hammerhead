@@ -8,7 +8,6 @@
 #include <core/rendering/features/editor/debug_view.h>
 #include <editor/assets/asset_field.h>
 #include <editor/documents/document_manager.h>
-#include <editor/documents/material/material_document.h>
 #include <editor/documents/mesh/mesh_document.h>
 #include <editor/documents/scene/editor_selection.h>
 #include <editor/ui/ui_widgets.h>
@@ -207,7 +206,6 @@ bool ResourceViewerPanel::open_document(EditorContext& ctx, ViewerKind p_kind, G
     switch (p_kind) {
         case ViewerKind::ANIMATION: doc = _make_document<AnimationDocument>(); break;
         case ViewerKind::MESH: doc = _make_document<MeshDocument>(); break;
-        case ViewerKind::MATERIAL: doc = _make_document<MaterialDocument>(); break;
         default: return false;
     }
     doc->guid = p_guid;
@@ -497,7 +495,6 @@ void ResourceViewerPanel::_draw_document_canvas(EditorContext& ctx, ImVec2 p_min
     if (size.x < 2.0f || size.y < 2.0f || !document) return;
     AssetDocument& doc = *document;
 
-    if (kind == ViewerKind::MATERIAL) static_cast<MaterialDocument&>(doc).fit(ctx, size.x / size.y);
     preview.grid = doc.viewport.allow_grid;
     preview.studio = kind == ViewerKind::MESH && static_cast<const MeshDocument&>(doc)._character_shown;
     const ViewportView* settings = view();
@@ -505,6 +502,8 @@ void ResourceViewerPanel::_draw_document_canvas(EditorContext& ctx, ImVec2 p_min
     preview.wireframe = settings && settings->wireframe;
     preview.freeze = settings && settings->culling_paused;
     preview.collect_stats = settings && settings->stats;
+    preview.highlight_entity = doc._preview_entity;
+    preview.highlight_slot = mesh() ? mesh()->highlighted_slot() : PreviewView::NO_SLOT;
     if (const RigPreview* r = rig(); r && settings && settings->overlay == ViewOverlay::BONES) r->draw_bones(preview.lines);
     if (doc.viewport.debug_lines) doc.viewport.debug_lines(preview.lines);
     preview.draw(ctx, doc.preview, doc.orbit.camera, p_min, p_max);

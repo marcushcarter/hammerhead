@@ -8,6 +8,7 @@
 #include <editor/assets/asset_registry.h>
 #include <editor/assets/asset_field.h>
 #include <editor/assets/resource_viewer_panel.h>
+#include <editor/documents/material/material_editor.h>
 #include <editor/documents/scene/editor_selection.h>
 #include <editor/documents/scene/scene_document.h>
 #include <editor/documents/scene/template_document.h>
@@ -117,13 +118,13 @@ void PropertiesPanel::_draw_asset(EditorContext& ctx)
 void PropertiesPanel::_sync_tab(EditorContext& ctx)
 {
     const bool inspecting = ctx.resource_viewer && ctx.resource_viewer->inspecting;
-    if (inspecting && !_was_inspecting) tab = PropertiesTab::ASSET;
+    if (inspecting && !_was_inspecting && tab != PropertiesTab::MATERIAL) tab = PropertiesTab::ASSET;
     if (!inspecting && tab == PropertiesTab::ASSET) tab = PropertiesTab::ENTITY;
     _was_inspecting = inspecting;
     if (!ctx.selection || ctx.selection->version == _seen_selection) return;
     _seen_selection = ctx.selection->version;
     if (ctx.selection->scene) tab = PropertiesTab::SCENE;
-    else if (!ctx.selection->empty()) tab = PropertiesTab::ENTITY;
+    else if (!ctx.selection->empty() && tab != PropertiesTab::MATERIAL) tab = PropertiesTab::ENTITY;
 }
 
 void PropertiesPanel::_draw_tabs(EditorContext& ctx, ImVec2 p_min, ImVec2 p_max)
@@ -135,6 +136,7 @@ void PropertiesPanel::_draw_tabs(EditorContext& ctx, ImVec2 p_min, ImVec2 p_max)
         { PropertiesTab::ENTITY, ICON_FA_CUBE, "Entity" },
         { PropertiesTab::GAME, ICON_FA_GAMEPAD, "Game Settings" },
         { PropertiesTab::ASSET, ICON_FA_FILE_IMAGE, "Asset" },
+        { PropertiesTab::MATERIAL, ICON_FA_PALETTE, "Materials" },
     };
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->AddRectFilled(p_min, p_max, ui.color.header, ui.dock.rounding, ImDrawFlags_RoundCornersBottomLeft);
@@ -150,7 +152,7 @@ void PropertiesPanel::_draw_tabs(EditorContext& ctx, ImVec2 p_min, ImVec2 p_max)
         ImGui::PushID((int)t.tab);
         if (ImGui::InvisibleButton("##tab", ImVec2(size, size))) {
             tab = t.tab;
-            if (ctx.resource_viewer) {
+            if (ctx.resource_viewer && t.tab != PropertiesTab::MATERIAL) {
                 if (t.tab == PropertiesTab::ASSET) ctx.resource_viewer->inspect(ctx);
                 else ctx.resource_viewer->inspecting = false;
                 _was_inspecting = ctx.resource_viewer->inspecting;
@@ -237,6 +239,7 @@ void PropertiesPanel::draw_contents(EditorContext& ctx)
             case PropertiesTab::ENTITY: _draw_world(ctx, false); break;
             case PropertiesTab::GAME: _draw_game(ctx); break;
             case PropertiesTab::ASSET: _draw_asset(ctx); break;
+            case PropertiesTab::MATERIAL: if (ctx.material_editor) ctx.material_editor->draw(ctx); break;
         }
     }
     ImGui::EndChild();

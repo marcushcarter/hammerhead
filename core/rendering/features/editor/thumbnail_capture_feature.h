@@ -9,10 +9,16 @@ namespace hh {
 struct ThumbnailCaptureFeature : Feature
 {
     static constexpr uint32_t OUTPUT_SIZE = 128;
+    static constexpr uint32_t SOURCE_SIZE = 256;
 
     std::vector<drivers::DeviceDriverVulkan::Buffer> readback;
     std::vector<uint64_t> tickets;
     uint64_t request = 0;
+    bool restart = true;
+    uint32_t frames = 0;
+    drivers::DeviceDriverVulkan::Buffer coverage;
+    RenderGraph::Pass coverage_pass;
+    drivers::DeviceDriverVulkan::Pipeline coverage_pipe;
 
     RenderGraph::Pass capture_pass;
     drivers::DeviceDriverVulkan::Pipeline capture_pipe;

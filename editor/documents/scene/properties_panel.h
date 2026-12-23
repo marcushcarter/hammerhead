@@ -5,7 +5,7 @@
 
 namespace hh {
 
-enum class PropertiesTab : uint8_t { SCENE, ENTITY, GAME, ASSET };
+enum class PropertiesTab : uint8_t { SCENE, ENTITY, GAME, ASSET, MATERIAL };
 
 struct PropertiesPanel : Panel
 {

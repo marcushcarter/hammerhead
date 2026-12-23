@@ -7,6 +7,7 @@
 #include <core/scene/components.h>
 #include <core/scene/scene.h>
 #include <editor/documents/mesh/panels/mesh_details_panel.h>
+#include <editor/viewport/preview_view.h>
 #include <editor/viewport/viewport.h>
 #include <editor/assets/import/mesh_cooker.h>
 #include <glm/gtc/matrix_transform.hpp>
@@ -79,6 +80,17 @@ void MeshDocument::tick(EditorContext& ctx, float)
     if (_framed && keep_view && character && idle.ready) _character_shown = true;
     orbit.update();
     _update_character();
+}
+
+void MeshDocument::hover_slot(uint32_t p_slot)
+{
+    _hovered_slot = p_slot;
+    _hovered_slot_frame = ImGui::GetFrameCount();
+}
+
+uint32_t MeshDocument::highlighted_slot() const
+{
+    return ImGui::GetFrameCount() - _hovered_slot_frame <= 1 ? _hovered_slot : PreviewView::NO_SLOT;
 }
 
 void MeshDocument::_update_character()

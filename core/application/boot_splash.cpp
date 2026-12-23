@@ -1,4 +1,4 @@
-#include <game/application/boot_splash.h>
+#include <core/application/boot_splash.h>
 #include <windowsx.h>
 #include <algorithm>
 #include <thread>

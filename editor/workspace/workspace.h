@@ -3,6 +3,7 @@
 #include <editor/application/editor_context.h>
 #include <editor/assets/content_browser_panel.h>
 #include <editor/assets/resource_viewer_panel.h>
+#include <editor/documents/material/material_editor.h>
 #include <editor/documents/scene/scene_document.h>
 #include <editor/export/build_panel.h>
 #include <editor/layout/dock_layout.h>
@@ -31,6 +32,7 @@ struct Workspace
     uint32_t mode = 0;
     ContentBrowserPanel content;
     ResourceViewerPanel resource_viewer;
+    MaterialEditor material_editor;
     BuildPanel build;
     GraphViewPanel graph_view;
     GpuProfilerPanel gpu_profiler;

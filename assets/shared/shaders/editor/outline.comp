@@ -37,6 +37,7 @@ layout(push_constant, scalar) uniform Push {
     uint mask_index;
     uvec2 mask_size;
     float hidden_alpha;
+    uint mask_only;
 } pc;
 
 shared uint s_ids[MAX_SIDE * MAX_SIDE];
@@ -62,7 +63,7 @@ uint mask_state(ivec2 p_pixel) {
     const ivec2 mp = ivec2((vec2(p_pixel) + 0.5) * vec2(pc.mask_size) / vec2(pc.size));
     const float md = texelFetch(u_textures[nonuniformEXT(pc.mask_index)], mp, 0).r;
     const ivec2 sp = ivec2((vec2(p_pixel) + 0.5) * vec2(pc.vis_size) / vec2(pc.size));
-    if (md == 0.0) return selection_contains_id(entity_at(sp)) ? MASK_VISIBLE : 0u;
+    if (md == 0.0) return pc.mask_only == 0u && selection_contains_id(entity_at(sp)) ? MASK_VISIBLE : 0u;
     const float sd = texelFetch(u_textures[nonuniformEXT(pc.depth_index)], sp, 0).r;
     return sd > md * MASK_HIDDEN_RATIO ? MASK_HIDDEN : MASK_VISIBLE;
 }

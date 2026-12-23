@@ -33,6 +33,8 @@ struct MeshDocument : AssetDocument
     std::filesystem::file_time_type _stats_time{};
     double _stats_poll = -1.0e9;
     double _materials_poll = -1.0e9;
+    uint32_t _hovered_slot = 0;
+    int _hovered_slot_frame = -2;
     bool _framed = false;
     uint64_t _framed_version = 0;
     uint64_t _applied_version = 0;
@@ -43,6 +45,8 @@ struct MeshDocument : AssetDocument
     void _refresh_stats(EditorContext& ctx);
     void _refresh_materials(EditorContext& ctx);
 
+    void hover_slot(uint32_t p_slot);
+    uint32_t highlighted_slot() const;
     void _frame(EditorContext& ctx);
     void _update_character();
 

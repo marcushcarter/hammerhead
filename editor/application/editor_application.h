@@ -1,5 +1,6 @@
 #pragma once
 #include <core/application/application.h>
+#include <core/application/boot_splash.h>
 #include <core/rendering/render_path/editor_render_path.h>
 #include <core/rendering/render_path/project_manager_render_path.h>
 #include <drivers/git/git_driver.h>
@@ -53,6 +54,9 @@ struct EditorApplication : Application
     std::filesystem::path reopen_root;
     std::filesystem::path session_project;
     bool loading_marker = false;
+    BootSplash splash;
+    bool shaders_checked = false;
+    bool shaders_cold = false;
     size_t imports_notified = 0;
 
     struct SavedDocument {
@@ -72,6 +76,8 @@ struct EditorApplication : Application
 
     EditorContext& _context();
 
+    void on_boot_status(const char* p_status, float p_from, float p_to) override;
+    void on_boot_finished() override;
     Error on_init() override;
     void on_shutdown() override;
     void on_update(float p_dt) override;

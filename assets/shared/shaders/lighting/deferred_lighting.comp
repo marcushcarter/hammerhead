@@ -18,7 +18,7 @@ layout(constant_id = 3) const bool TRACED = false;
 #include "common/color.glsl"
 #include "common/shading_tiles.glsl"
 #include "common/sky.glsl"
-#include "common/brdf.glsl"
+#include "common/shading_models.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -147,30 +147,11 @@ vec3 far_light(vec3 p_n) { return sky_ambient(pc.direct_light, p_n); }
 
 const float PI = 3.14159265359;
 const float HDR_MAX = 60000.0;
-const float EYE_F0 = 0.03;
-const float EYE_AXIS_BLEND = 0.3;
-const float EYE_WRAP = 0.15;
-const float EYE_SUN_ROUGHNESS = 0.05;
 const float EYE_SUN_MAX = 6.0;
 const float EYE_REFLECTION = 1.4;
 const float EYE_SCATTER = 0.35;
-const float EYE_IRIS_SLOPE = 0.45;
-const float HAIR_SPECULAR_MAX = 2.0;
-const float HAIR_WIDTH_MIN = 0.35;
-const float HAIR_SHIFT = 0.22;
-const float HAIR_REFLECTION_ROUGHNESS = 0.84;
-const float SKIN_F0 = 0.028;
-const float SKIN_OIL_ROUGHNESS = 0.61;
-const float SKIN_OIL_MIX = 0.28;
-const float SKIN_FUZZ = 0.05;
-const vec3 SKIN_ABSORPTION = vec3(210.0, 820.0, 1500.0);
-const vec3 SKIN_TRANSMIT_COLOR = vec3(1.0, 0.45, 0.3);
-const float SKIN_TRANSMIT_SCALE = 0.8;
-const float SKIN_TRANSMIT_THICKNESS = 0.0012;
 const float SKIN_THICKNESS_OFFSET = 0.002;
 const float SKIN_THICKNESS_SPREAD = 0.002;
-const float FOLIAGE_WRAP = 0.5;
-const float FOLIAGE_FORWARD = 2.0;
 const float BLOCKED_GLOW_START = 0.6;
 const float BLOCKED_GLOW_END = 0.95;
 const float BLOCKED_ALBEDO = 0.3;
@@ -276,18 +257,6 @@ float skin_thickness(ivec2 p_pixel, vec3 p_world, vec3 p_n) {
     return thickness;
 }
 
-float hair_lobe(float p_t_dot_lv, float p_shift, float p_width) {
-    const float x = (p_t_dot_lv - p_shift) / p_width;
-    return exp(-0.5 * x * x);
-}
-
-float foliage_transmit(float p_n_dot_l, float p_v_dot_l) {
-    const float wrap = clamp((FOLIAGE_WRAP - p_n_dot_l) / ((1.0 + FOLIAGE_WRAP) * (1.0 + FOLIAGE_WRAP)), 0.0, 1.0);
-    const float forward = clamp(-p_v_dot_l, 0.0, 1.0);
-    const float forward2 = forward * forward;
-    return wrap * (1.0 + FOLIAGE_FORWARD * forward2 * forward2) / PI;
-}
-
 vec3 dev_world(ivec2 p_pixel, float p_depth) {
     const vec2 ndc = (vec2(p_pixel) + 0.5) * (2.0 / vec2(pc.width, pc.height)) - 1.0;
     return pc.camera.position.xyz + camera_ray(pc.camera, ndc) * camera_linear_depth(pc.camera, p_depth);
@@ -343,7 +312,7 @@ void main() {
     const vec2 uv = (vec2(p) + 0.5) / vec2(pc.width, pc.height);
     const vec3 ray = camera_ray(pc.camera, uv * 2.0 - 1.0);
     if (depth == 0.0) {
-        const vec3 sky = sky_radiance(pc.direct_light, normalize(ray)) * pc.camera.pre_exposure;
+        const vec3 sky = pc.direct_light.sky_hidden != 0.0 ? vec3(0.0) : sky_radiance(pc.direct_light, normalize(ray)) * pc.camera.pre_exposure;
         imageStore(u_storage_rgba16f[pc.out_slot], p, vec4(min(sky, vec3(HDR_MAX)), 1.0));
         return;
     }
@@ -395,7 +364,7 @@ void main() {
     const float body_l = dot(body_n, l);
     const float n_dot_l = clamp(raw_l, 0.0, 1.0);
     const float n_dot_v = max(dot(n, v), 1e-4);
-    const float eye_wrap = clamp(body_l * (1.0 - EYE_WRAP) + EYE_WRAP, 0.0, 1.0);
+    const float eye_wrap = eye_wrap_light(body_l);
     const float shift = (value - 0.5) * HAIR_SHIFT;
     const bool reflects = custom && pc.reflections != 0u;
     const vec3 mirror = reflect(-v, hair ? normalize(n + axis * shift) : n);
@@ -427,11 +396,9 @@ void main() {
     if (hair) {
         const vec3 tint = sqrt(max(albedo, vec3(0.0)));
         const float occlusion = open * open;
-        const float strength = metallic * HAIR_SPECULAR_MAX * (0.5 + 0.8 * value);
-        const float width = max(roughness * 2.0, HAIR_WIDTH_MIN);
-        const float behind = clamp(0.5 - 0.5 * dot(v, l), 0.0, 1.0);
-        const float behind2 = behind * behind;
-        const float back = behind2 * behind2 * behind2 * surface.z;
+        const float strength = hair_strength(metallic, value);
+        const float width = hair_width(roughness);
+        const float back = hair_back(dot(v, l), surface.z);
         const float along_v = dot(axis, v);
         rim *= open;
         irradiance = ambient * occlusion + screen.near * ao + rim * (clamp(rim_dot * 0.5 + 0.5, 0.0, 1.0) / PI);
@@ -442,13 +409,11 @@ void main() {
             radiance += rim * (lobes + tint * (0.1 * back)) * (strength * clamp(rim_dot + 0.4, 0.0, 1.0));
         }
         if (shadow > 0.0) {
-            const float along = dot(axis, l) + along_v;
-            const vec3 lobes = (0.05 * hair_lobe(along, shift - 0.08, 0.13 * width) + 0.17 * tint * hair_lobe(along, shift + 0.13, 0.24 * width)) / width;
-            const float diffuse = 1.05 / PI * clamp(raw_l * 0.6 + 0.4, 0.0, 1.0);
+            const float diffuse = hair_diffuse(raw_l);
             irradiance += sun * diffuse;
-            radiance += sun * (albedo * diffuse + lobes * (strength * clamp(raw_l + 0.25, 0.0, 1.0)) + tint * (0.1 * back * clamp(raw_l + 0.4, 0.0, 1.0)));
+            radiance += sun * (albedo * diffuse + hair_direct(tint, dot(axis, l) + along_v, raw_l, shift, width, strength, back));
         }
-        radiance += reflection * (0.035 + 0.12 * tint) * (occlusion * (0.4 + value) * strength);
+        radiance += reflection * hair_reflection(tint, value, strength) * occlusion;
     } else {
         const vec3 f0 = eye ? vec3(EYE_F0) : (skin ? vec3(SKIN_F0) : brdf_f0(albedo, metallic));
         const float alpha = brdf_alpha(eye ? min(roughness + EYE_SUN_ROUGHNESS, 1.0) : roughness, pc.direct_light.angular_radius);
@@ -464,24 +429,18 @@ void main() {
         if (eye) {
             const float r = value * GB_EYE_RADIUS_MAX;
             const float iris = gbuffer_eye_iris(r);
-            const vec3 radial = n - axis * dot(n, axis);
-            const vec3 light_side = l - axis * dot(l, axis);
-            const float across = clamp(-dot(radial * inversesqrt(max(dot(radial, radial), 1e-8)), light_side), 0.0, 1.0);
-            const float caustic = 1.1 * across * smoothstep(0.1, 0.45, r * EYE_IRIS_SLOPE) * clamp(dot(axis, l) + 0.3, 0.0, 1.0) * shadow;
+            const float caustic = eye_caustic(n, axis, l, r) * shadow;
             scatter = EYE_SCATTER * (1.0 - iris);
             irradiance = (sun * (eye_wrap / PI) + ambient * screen.open + screen.near) * (ao * mix(1.0, 0.75 + caustic, iris * surface.z));
             radiance = min(sharp * n_dot_l, vec3(EYE_SUN_MAX)) * sun + reflection * env * (open * EYE_REFLECTION);
         } else if (skin) {
             scatter = surface.z;
             irradiance = sun * (max(body_l, 0.0) / PI) + ambient * mix(vec3(open), vec3(sqrt(open), open, open), 0.6) + screen.near * ao + rim / PI;
-            const float back = clamp(0.1 - 0.8 * body_l, 0.0, 1.0) * metallic;
-            if (back > 0.0) {
+            if (metallic > 0.0 && body_l < 0.125) {
                 const float thickness = skin_thickness(p, world, body_n);
-                if (thickness >= 0.0) irradiance += pc.direct_light.illuminance * SKIN_TRANSMIT_COLOR * exp(-(thickness + SKIN_TRANSMIT_THICKNESS) * SKIN_ABSORPTION) * (back * SKIN_TRANSMIT_SCALE / PI);
+                if (thickness >= 0.0) irradiance += pc.direct_light.illuminance * skin_transmit(thickness, body_l, metallic);
             }
-            const float grazing = 1.0 - clamp(dot(body_n, v), 0.0, 1.0);
-            const float grazing2 = grazing * grazing;
-            radiance = (ambient + sun * (clamp(body_l + 0.3, 0.0, 1.0) / PI)) * (grazing2 * grazing2 * SKIN_FUZZ * open) + edge * rim;
+            radiance = (ambient + sun * (clamp(body_l + 0.3, 0.0, 1.0) / PI)) * (skin_fuzz(dot(body_n, v)) * open) + edge * rim;
             if (n_dot_l > 0.0 && shadow > 0.0) radiance += mix(sharp, brdf_specular(n, v, l, f0, brdf_alpha(roughness * SKIN_OIL_ROUGHNESS, pc.direct_light.angular_radius)), SKIN_OIL_MIX) * sun * (n_dot_l * value);
             radiance += env * reflection * (clear * value);
         } else {

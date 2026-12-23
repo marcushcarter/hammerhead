@@ -1,3 +1,4 @@
+#include <editor/documents/material/material_editor.h>
 #include <editor/viewport/viewport.h>
 #include <editor/viewport/viewport_windows.h>
 #include <drivers/imgui/imgui_driver.h>
@@ -285,6 +286,17 @@ void Viewport::_draw_image(EditorContext& ctx, ImVec2 p_pos, ImVec2 p_size)
     if (outline_on && ctx.render_path && ctx.scene && ctx.selection && !ctx.selection->entities.empty()) {
         if (live) _outline_rect(ctx, ctx.render_path->outline, play->runtime, _view_selection);
         else _outline_rect(ctx, ctx.render_path->outline, *ctx.scene, ctx.selection->entities);
+    }
+
+    if (ctx.render_path) ctx.render_path->outline.slot_filter = OutlineFeature::ALL_SLOTS;
+    const uint32_t slot = ctx.material_editor ? ctx.material_editor->highlighted_scene_slot() : MaterialEditor::NO_SLOT;
+    if (outline_on && ctx.render_path && ctx.selection && !ctx.selection->empty() && slot != MaterialEditor::NO_SLOT) {
+        const Entity primary = live ? play->to_runtime(ctx.selection->primary()) : ctx.selection->primary();
+        if (primary != ENTITY_NULL) {
+            ctx.render_path->outline.set_selection(&primary, 1);
+            ctx.render_path->outline.slot_filter = slot;
+            ctx.render_path->outline.source_version = UINT64_MAX;
+        }
     }
 
     const uint32_t w = (uint32_t)ImClamp(p_size.x, 1.0f, 8192.0f);

@@ -130,7 +130,6 @@ void LightingFeature::_create_lighting_pass()
         static const char* NAMES[SHADING_TILE_TYPES] = { "Deferred lighting (sky)", "Deferred lighting (lit)", "Deferred lighting (mixed)" };
         const bool traced = pc.contact || pc.diffuse_index != UINT32_MAX || pc.specular_index != UINT32_MAX;
         const uint32_t variant = (ctx->frame->studio ? VARIANT_STUDIO : 0u) | (traced ? VARIANT_TRACED : 0u);
-        if (!lighting_pipes[variant][0].pipeline) _create_variant(variant);
         for (uint32_t t = 0; t < SHADING_TILE_TYPES; t++) {
             cl.dd->command_bind_pipeline(cl.cmd, lighting_pipes[variant][t]);
             cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
@@ -200,7 +199,7 @@ void LightingFeature::_create_variant(uint32_t p_variant)
 
 Error LightingFeature::create_pipelines()
 {
-    _create_variant(0);
+    for (uint32_t v = 0; v < VARIANTS; v++) _create_variant(v);
     return Error::OK;
 }
 

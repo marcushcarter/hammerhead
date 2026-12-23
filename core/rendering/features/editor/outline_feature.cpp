@@ -96,6 +96,7 @@ void OutlineFeature::_create_mask_passes()
             VkDeviceAddress materials_addr;
             uint32_t meshlet_capacity;
             uint32_t index_capacity;
+            uint32_t slot_filter;
         } pc{};
         static_assert(sizeof(Push) <= drivers::DeviceDriverVulkan::BindlessHeap::PUSH_CONSTANT_SIZE);
         pc.geometry_addr = geometry->device_address;
@@ -105,6 +106,7 @@ void OutlineFeature::_create_mask_passes()
         pc.materials_addr = materials->device_address;
         pc.meshlet_capacity = MASK_MAX_MESHLETS;
         pc.index_capacity = MASK_MAX_INDICES;
+        pc.slot_filter = pass_slot_filter;
         cl.dd->command_bind_pipeline(cl.cmd, mask_select_pipe);
         cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
         cl.dispatch("Selection mask select", std::max(1u, (mask_max_nodes + MASK_GROUP_SIZE - 1) / MASK_GROUP_SIZE), mask_count);
@@ -221,6 +223,7 @@ void OutlineFeature::_dispatch(RenderGraph::CommandList& cl, bool p_hover)
         uint32_t mask_index;
         uint32_t mask_size[2];
         float hidden_alpha;
+        uint32_t mask_only;
     } pc{};
     static_assert(sizeof(Push) <= drivers::DeviceDriverVulkan::BindlessHeap::PUSH_CONSTANT_SIZE);
 
@@ -251,6 +254,7 @@ void OutlineFeature::_dispatch(RenderGraph::CommandList& cl, bool p_hover)
     pc.mask_size[0] = mask_image ? mask_image->extent.width : 0u;
     pc.mask_size[1] = mask_image ? mask_image->extent.height : 0u;
     pc.hidden_alpha = hidden_alpha;
+    pc.mask_only = pass_slot_filter != ALL_SLOTS ? 1u : 0u;
     pc.hover_pixel[0] = std::min((uint32_t)(std::clamp(pass_hover_uv.x, 0.0f, 1.0f) * (float)vis->extent.width), vis->extent.width - 1);
     pc.hover_pixel[1] = std::min((uint32_t)(std::clamp(pass_hover_uv.y, 0.0f, 1.0f) * (float)vis->extent.height), vis->extent.height - 1);
     pc.vis_index = vis->bindless_sampled;
@@ -370,6 +374,7 @@ void OutlineFeature::build(RenderGraph& g)
         slot_version[slot] = version;
     }
     pass_mask = false;
+    pass_slot_filter = slot_filter;
     if (outlining && !mask_slots.empty() && ctx->frame && ctx->geometry) {
         MaskSlot& ms = mask_slots[slot % mask_slots.size()];
         _gather_mask(ms);
@@ -389,7 +394,7 @@ void OutlineFeature::build(RenderGraph& g)
 
     g.import_buffer("SelectionWords", &buf, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
     if (hovering) g.add(&hover_pass);
-    if (outlining) g.add(&outline_pass);
+    if (outlining && (pass_mask || pass_slot_filter == ALL_SLOTS)) g.add(&outline_pass);
 }
 
 }

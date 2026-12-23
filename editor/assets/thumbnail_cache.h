@@ -23,9 +23,9 @@ struct EditorContext;
 
 struct ThumbnailCache
 {
-    static constexpr uint32_t VERSION = 4;
+    static constexpr uint32_t VERSION = 6;
     static constexpr uint32_t WARMUP_FRAMES = 32;
-    static constexpr uint32_t RENDER_SIZE = 256;
+    static constexpr uint32_t RENDER_SIZE = ThumbnailCaptureFeature::SOURCE_SIZE;
     static constexpr uint32_t OUTPUT_SIZE = ThumbnailCaptureFeature::OUTPUT_SIZE;
     static constexpr double CHECK_INTERVAL_S = 1.0;
     static constexpr uint64_t VISIBLE_FRAMES = 2;

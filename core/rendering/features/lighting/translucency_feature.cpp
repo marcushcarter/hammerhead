@@ -275,7 +275,7 @@ void TranslucencyFeature::_create_passes()
         drivers::DeviceDriverVulkan::ImageCreateInfo ci{};
         ci.name = DEPTH_NAME;
         ci.format = VK_FORMAT_D32_SFLOAT;
-        ci.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+        ci.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
         ci.aspect = VK_IMAGE_ASPECT_DEPTH_BIT;
         b.create_image(DEPTH_NAME, ci);
         b.color_attachment("SceneColor", VK_ATTACHMENT_LOAD_OP_LOAD);

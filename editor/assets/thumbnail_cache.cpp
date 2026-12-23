@@ -1,6 +1,7 @@
 #include <editor/assets/thumbnail_cache.h>
 #include <editor/assets/texture_viewer.h>
 #include <editor/assets/builtin_meshes.h>
+#include <editor/assets/preview_light.h>
 #include <editor/assets/asset_registry.h>
 #include <core/animation/clip_player.h>
 #include <toml++/toml.hpp>
@@ -51,6 +52,38 @@ static void _texture_refs(const Material& p_material, std::vector<Guid>& r_out)
     p_material.for_each_texture([&](Guid g) {
         if (std::find(r_out.begin(), r_out.end(), g) == r_out.end()) r_out.push_back(g);
     });
+}
+
+static drivers::DeviceDriverVulkan::Image _image_create(drivers::DeviceDriverVulkan& r_dd, const uint8_t* p_pixels)
+{
+    static constexpr uint32_t MIPS = 4;
+    std::vector<uint8_t> chain(p_pixels, p_pixels + (size_t)ThumbnailCache::OUTPUT_SIZE * ThumbnailCache::OUTPUT_SIZE * 4);
+    size_t source = 0;
+    for (uint32_t mip = 1, size = ThumbnailCache::OUTPUT_SIZE / 2; mip < MIPS; mip++, size /= 2) {
+        const size_t base = chain.size();
+        const size_t row = (size_t)size * 2;
+        chain.resize(base + (size_t)size * size * 4);
+        for (size_t y = 0; y < size; y++) {
+            for (size_t x = 0; x < size; x++) {
+                uint32_t color[3] = {};
+                uint32_t plain[3] = {};
+                uint32_t alpha = 0;
+                for (size_t k = 0; k < 4; k++) {
+                    const uint8_t* texel = &chain[source + ((y * 2 + (k >> 1)) * row + x * 2 + (k & 1)) * 4];
+                    for (size_t c = 0; c < 3; c++) {
+                        color[c] += (uint32_t)texel[c] * texel[3];
+                        plain[c] += texel[c];
+                    }
+                    alpha += texel[3];
+                }
+                uint8_t* out = &chain[base + (y * size + x) * 4];
+                for (size_t c = 0; c < 3; c++) out[c] = (uint8_t)(alpha ? color[c] / alpha : plain[c] / 4);
+                out[3] = (uint8_t)((alpha + 2) / 4);
+            }
+        }
+        source = base;
+    }
+    return r_dd.image_create_texture_mips(VK_FORMAT_R8G8B8A8_UNORM, ThumbnailCache::OUTPUT_SIZE, ThumbnailCache::OUTPUT_SIZE, MIPS, chain.data(), chain.size(), "thumbnail");
 }
 
 /***************/
@@ -148,6 +181,7 @@ Error ThumbnailCache::_ensure_view(EditorContext& ctx)
 
     world.initialize();
     world.load();
+    world.environment = preview_environment(glm::radians(CAMERA_YAW_DEG));
     entity = world.create();
     world.add<TransformComponent>(entity);
     world.add<MeshInstanceComponent>(entity, { preview_sphere });
@@ -189,7 +223,7 @@ bool ThumbnailCache::_load_disk(EditorContext& ctx, Guid p_guid, Entry& r_entry,
 {
     ImageData<uint8_t, 4> img = ImageIO::load_from_file<uint8_t, 4>(_disk_path(p_guid, p_key).wstring());
     const bool ok = img.valid() && img.width == (int)OUTPUT_SIZE && img.height == (int)OUTPUT_SIZE;
-    if (ok) _swap_image(ctx, r_entry, dd->image_create_texture(img.pixels, OUTPUT_SIZE, OUTPUT_SIZE, "thumbnail"), p_key);
+    if (ok) _swap_image(ctx, r_entry, _image_create(*dd, img.pixels), p_key);
     ImageIO::free_image(img);
     if (!ok) disk.erase(p_guid);
     return ok;
@@ -638,6 +672,7 @@ void ThumbnailCache::_start_next(EditorContext& ctx)
         const bool has_mesh = tmpl ? _template_bounds(ctx, next, center, bounds_radius) : rig.bounds(r.geometry, next.mesh, center, bounds_radius);
         if (!has_mesh) continue;
         const float fov = glm::radians(CAMERA_FOV_DEG);
+        if (next.type == AssetType::MATERIAL) bounds_radius = BuiltinMeshes::SPHERE_RADIUS;
         const float radius = std::max(bounds_radius, 0.001f);
         const float distance = radius / std::sin(fov * 0.5f) * FRAME_MARGIN;
         const float yaw = glm::radians(CAMERA_YAW_DEG);
@@ -705,7 +740,11 @@ void ThumbnailCache::_render(EditorContext& ctx)
 {
     Renderer& r = *ctx.renderer;
     render_view.camera = job.camera;
-    if (job.warm == 0) render_view.camera_cut_pending = true;
+    if (job.warm == 0) {
+        render_view.camera_cut_pending = true;
+        path->capture.restart = true;
+    }
+    render_view.hide_sky = std::none_of(job.materials.begin(), job.materials.end(), [&](Guid g) { return (r.materials.bin_of(r.materials.index_of(g)) & RASTER_BIN_TRANSLUCENT) != 0; });
     const bool last = job.warm >= WARMUP_FRAMES;
     job.ticket = last ? ++ticket_serial : 0;
     path->capture.request = job.ticket;
@@ -727,7 +766,7 @@ void ThumbnailCache::_finish(EditorContext& ctx)
     if (it == entries.end()) return;
     Entry& e = it->second;
 
-    _swap_image(ctx, e, dd->image_create_texture(pixels.data(), OUTPUT_SIZE, OUTPUT_SIZE, "thumbnail"), done.key);
+    _swap_image(ctx, e, _image_create(*dd, pixels.data()), done.key);
     if (dir.empty()) return;
 
     std::filesystem::path old;

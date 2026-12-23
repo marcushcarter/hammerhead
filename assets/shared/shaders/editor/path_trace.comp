@@ -1,0 +1,674 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_scalar_block_layout : require
+#extension GL_EXT_nonuniform_qualifier : require
+
+#include "common/material.glsl"
+#include "common/tonemap.glsl"
+#include "common/shading_models.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0) uniform texture2D u_textures[];
+layout(set = 0, binding = 1, rgba16f) uniform writeonly image2D u_storage_rgba16f[];
+layout(set = 0, binding = 2) uniform sampler u_samplers[];
+
+struct Node {
+    vec3 lo;
+    uint next;
+    vec3 hi;
+    uint count;
+};
+
+struct Triangle {
+    vec3 origin;
+    vec3 edge1;
+    vec3 edge2;
+};
+
+struct Attributes {
+    vec3 normals[3];
+    vec2 uvs[3];
+    uint slot;
+};
+
+layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer NodeBuffer { Node data[]; };
+layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer TriangleBuffer { Triangle data[]; };
+layout(buffer_reference, scalar, buffer_reference_align = 4) readonly buffer AttributeBuffer { Attributes data[]; };
+
+layout(push_constant, scalar) uniform Push {
+    NodeBuffer nodes;
+    TriangleBuffer triangles;
+    AttributeBuffer attributes;
+    Material material;
+    uint sampler_index;
+    uint out_slot;
+    uint width;
+    uint height;
+    uint sample_count;
+    float hdr_peak;
+} pc;
+
+vec4 sample_grad(uint p_tex, vec2 p_uv, vec2 p_dx, vec2 p_dy) {
+    return textureGrad(sampler2D(u_textures[nonuniformEXT(p_tex)], u_samplers[pc.sampler_index]), p_uv, p_dx, p_dy);
+}
+
+vec4 sample_uv(uint p_tex, vec2 p_uv) {
+    return textureLod(sampler2D(u_textures[nonuniformEXT(p_tex)], u_samplers[pc.sampler_index]), p_uv, 0.0);
+}
+
+#include "material/eye.glsl"
+#include "material/hair.glsl"
+
+const float PI = 3.14159265359;
+const uint NONE = 0xFFFFFFFFu;
+const float FAR = 1e9;
+const float RAY_OFFSET = 2e-4;
+const uint STACK_SIZE = 32u;
+const uint MAX_BOUNCES = 5u;
+const uint MAX_STEPS = 16u;
+const float INDIRECT_MAX = 8.0;
+const float EXPOSURE = 0.95;
+const float GLOSS_SOFTEN = 0.5;
+const float PASS_MAX = 0.75;
+
+const vec3 EYE_POSITION = vec3(0.0033, 2.5886, 3.2985);
+const vec3 VIEW_FORWARD = vec3(0.0, -0.54773, -0.83665);
+const vec3 VIEW_UP = vec3(0.0, 0.83665, -0.54773);
+const float VIEW_TAN = 0.16;
+
+const vec3 WORLD_LIGHT = vec3(0.0307);
+const float TILE_SIZE = 0.1 / 0.28;
+const vec3 TILE_LIGHT = vec3(0.13287);
+const vec3 TILE_DARK = vec3(0.0331);
+const vec3 BASE_COLOR = vec3(0.18);
+const float SHAPE_METERS = 0.25;
+
+const uint ALPHA_MASKED = 1u;
+const uint ALPHA_BLEND = 2u;
+
+struct Light {
+    vec3 position;
+    vec3 x;
+    vec3 y;
+    vec3 facing;
+    float half_size;
+    float area;
+    float radiance;
+    bool disk;
+};
+
+const uint LIGHT_COUNT = 2u;
+const float LIGHT_CHANCE[LIGHT_COUNT] = float[LIGHT_COUNT](0.7, 0.3);
+const Light LIGHTS[LIGHT_COUNT] = Light[LIGHT_COUNT](
+    Light(vec3(-4.1436, 3.5836, 3.3057), vec3(-0.22224, -0.82281, 0.52312), vec3(0.73063, 0.21476, 0.64814), vec3(0.64562, -0.52623, -0.55346), 0.58929, 1.09096, 204.6, true),
+    Light(vec3(-1.8186, 1.6643, -3.8732), vec3(0.13668, 0.97134, 0.19454), vec3(0.90163, -0.04062, -0.43061), vec3(0.41036, -0.23426, 0.88134), 0.71429, 2.04082, 15.915, false)
+);
+
+uint g_random = 0u;
+uint g_pixel = 0u;
+uint g_sample = 0u;
+uint g_dimension = 0u;
+Material g_material;
+
+uint hash(uint p_v) {
+    uint v = p_v * 747796405u + 2891336453u;
+    v = ((v >> ((v >> 28u) + 4u)) ^ v) * 277803737u;
+    return (v >> 22u) ^ v;
+}
+
+float random_loose() {
+    g_random = hash(g_random);
+    return float(g_random >> 8u) * (1.0 / 16777216.0);
+}
+
+uint scramble(uint p_v, uint p_seed) {
+    uint x = bitfieldReverse(p_v);
+    x ^= x * 0x3d20adeau;
+    x += p_seed;
+    x *= (p_seed >> 16u) | 1u;
+    x ^= x * 0x05526c56u;
+    x ^= x * 0x53a22864u;
+    return bitfieldReverse(x);
+}
+
+vec2 random2() {
+    const uint seed = hash(g_pixel + hash(g_dimension++));
+    const uint index = scramble(g_sample, seed);
+    uint y = 0u;
+    for (uint i = index, v = 1u << 31u; i != 0u; i >>= 1u, v ^= v >> 1u) if ((i & 1u) != 0u) y ^= v;
+    const uvec2 bits = uvec2(scramble(bitfieldReverse(index), hash(seed ^ 0x9e3779b9u)), scramble(y, hash(seed ^ 0x7f4a7c15u)));
+    return vec2(bits >> 8u) * (1.0 / 16777216.0);
+}
+
+float luma(vec3 p_c) { return dot(p_c, BRDF_LUMA); }
+
+void basis(vec3 p_n, out vec3 r_t, out vec3 r_b) {
+    r_t = normalize(cross(abs(p_n.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0), p_n));
+    r_b = cross(p_n, r_t);
+}
+
+vec3 sample_cosine(vec3 p_n, vec2 p_u) {
+    const float r = sqrt(p_u.x);
+    const float a = 2.0 * PI * p_u.y;
+    vec3 t, b;
+    basis(p_n, t, b);
+    return normalize(t * (r * cos(a)) + b * (r * sin(a)) + p_n * sqrt(max(1.0 - p_u.x, 1e-6)));
+}
+
+vec3 sample_hemisphere(vec3 p_n, vec2 p_u) {
+    const float r = sqrt(max(1.0 - p_u.x * p_u.x, 0.0));
+    const float a = 2.0 * PI * p_u.y;
+    vec3 t, b;
+    basis(p_n, t, b);
+    return normalize(t * (r * cos(a)) + b * (r * sin(a)) + p_n * max(p_u.x, 1e-4));
+}
+
+struct Hit {
+    float t;
+    uint tri;
+    vec2 bary;
+    bool back;
+};
+
+vec2 hit_uv(uint p_tri, vec2 p_bary) {
+    return pc.attributes.data[p_tri].uvs[0] * (1.0 - p_bary.x - p_bary.y) + pc.attributes.data[p_tri].uvs[1] * p_bary.x + pc.attributes.data[p_tri].uvs[2] * p_bary.y;
+}
+
+bool mask_open(uint p_tri, vec2 p_bary) {
+    if (material_alpha_mode(g_material) != ALPHA_MASKED || g_material.mask_tex == TEXTURE_NONE) return false;
+    const float alpha = sample_uv(g_material.mask_tex, hit_uv(p_tri, p_bary))[material_mask_channel(g_material)];
+    if (material_model(g_material) != MODEL_HAIR) return alpha < g_material.alpha_cutoff;
+    return clamp(alpha / max(2.0 * g_material.alpha_cutoff, 1e-3), 0.0, 1.0) < random_loose();
+}
+
+float blend_coverage(vec2 p_uv) {
+    return g_material.mask_tex == TEXTURE_NONE ? 1.0 : sample_uv(g_material.mask_tex, p_uv)[material_mask_channel(g_material)];
+}
+
+float blend_opacity() { return unpackUnorm4x8(g_material.color).a; }
+
+float box_entry(Node p_node, vec3 p_origin, vec3 p_inverse, float p_far) {
+    const vec3 a = (p_node.lo - p_origin) * p_inverse;
+    const vec3 b = (p_node.hi - p_origin) * p_inverse;
+    const vec3 lo = min(a, b);
+    const vec3 hi = max(a, b);
+    const float near = max(max(lo.x, lo.y), max(lo.z, 0.0));
+    const float far = min(min(hi.x, hi.y), min(hi.z, p_far));
+    return near <= far ? near : FAR;
+}
+
+const uint TRACE_CLOSEST = 0u;
+const uint TRACE_SOLID = 1u;
+const uint TRACE_SHADOW = 2u;
+
+float trace_shape(vec3 p_origin, vec3 p_direction, float p_far, uint p_mode, out Hit r_hit) {
+    r_hit = Hit(p_far, NONE, vec2(0.0), false);
+    const vec3 inverse = 1.0 / mix(p_direction, vec3(1e-9), lessThan(abs(p_direction), vec3(1e-9)));
+    const bool blended = material_alpha_mode(g_material) == ALPHA_BLEND;
+    const bool cull = !material_two_sided(g_material);
+    float light = 1.0;
+    uint stack[STACK_SIZE];
+    uint top = 0u;
+    uint index = 0u;
+    if (box_entry(pc.nodes.data[0], p_origin, inverse, p_far) == FAR) return light;
+    while (true) {
+        const Node node = pc.nodes.data[index];
+        if (node.count == 0u) {
+            uint near = index + 1u;
+            uint far = node.next;
+            float near_t = box_entry(pc.nodes.data[near], p_origin, inverse, r_hit.t);
+            float far_t = box_entry(pc.nodes.data[far], p_origin, inverse, r_hit.t);
+            if (far_t < near_t) {
+                const uint i = near;
+                near = far;
+                far = i;
+                const float t = near_t;
+                near_t = far_t;
+                far_t = t;
+            }
+            if (near_t < FAR) {
+                if (far_t < FAR && top < STACK_SIZE) stack[top++] = far;
+                index = near;
+                continue;
+            }
+        } else {
+            for (uint i = node.next; i < node.next + node.count; i++) {
+                const Triangle tri = pc.triangles.data[i];
+                const vec3 p = cross(p_direction, tri.edge2);
+                const float det = dot(tri.edge1, p);
+                if (abs(det) < 1e-14) continue;
+                const float inv = 1.0 / det;
+                const vec3 s = p_origin - tri.origin;
+                const float u = dot(s, p) * inv;
+                if (u < 0.0 || u > 1.0) continue;
+                const vec3 q = cross(s, tri.edge1);
+                const float v = dot(p_direction, q) * inv;
+                if (v < 0.0 || u + v > 1.0) continue;
+                const float t = dot(tri.edge2, q) * inv;
+                if (t <= 0.0 || t >= r_hit.t) continue;
+                const bool back = det < 0.0;
+                if (p_mode != TRACE_SOLID && pc.attributes.data[i].slot == 0u) {
+                    if (p_mode == TRACE_CLOSEST && back && cull) continue;
+                    if (mask_open(i, vec2(u, v))) continue;
+                    if (p_mode == TRACE_SHADOW) {
+                        if (material_has(g_material, MATERIAL_FLAG_NO_SHADOW)) continue;
+                        if (blended) {
+                            light *= 1.0 - blend_opacity() * blend_coverage(hit_uv(i, vec2(u, v)));
+                            continue;
+                        }
+                    }
+                }
+                if (p_mode == TRACE_SHADOW) return 0.0;
+                r_hit = Hit(t, i, vec2(u, v), back);
+            }
+        }
+        if (top == 0u || light <= 0.0) break;
+        index = stack[--top];
+    }
+    return light;
+}
+
+float visibility(vec3 p_origin, vec3 p_direction, float p_far) {
+    if (p_origin.y < 0.0 || (p_direction.y < 0.0 && -p_origin.y / p_direction.y < p_far)) return 0.0;
+    Hit hit;
+    return trace_shape(p_origin, p_direction, p_far, TRACE_SHADOW, hit);
+}
+
+struct Surface {
+    vec3 position;
+    vec3 facet;
+    vec3 normal;
+    vec3 body;
+    vec3 axis;
+    vec3 albedo;
+    vec3 through;
+    float roughness;
+    float metallic;
+    float ao;
+    float value;
+    float extra;
+    float opacity;
+    float diffuse_scale;
+    float specular_scale;
+    uint model;
+};
+
+Surface surface_plain(vec3 p_position, vec3 p_normal, vec3 p_albedo, float p_roughness) {
+    return Surface(p_position, p_normal, p_normal, p_normal, p_normal, p_albedo, vec3(0.0), p_roughness, 0.0, 1.0, 1.0, 0.0, 1.0, 1.0, 1.0, MODEL_DEFAULT_LIT);
+}
+
+Surface surface_floor(vec3 p_position) {
+    const ivec2 tile = ivec2(floor(p_position.xz / TILE_SIZE));
+    return surface_plain(p_position, vec3(0.0, 1.0, 0.0), ((tile.x + tile.y) & 1) == 0 ? TILE_LIGHT : TILE_DARK, 1.0);
+}
+
+Surface surface_shape(Hit p_hit, vec3 p_position, vec3 p_direction) {
+    const Triangle tri = pc.triangles.data[p_hit.tri];
+    const Attributes a = pc.attributes.data[p_hit.tri];
+    const vec3 facet = normalize(cross(tri.edge1, tri.edge2)) * (p_hit.back ? -1.0 : 1.0);
+    const vec3 smooth_n = normalize(a.normals[0] * (1.0 - p_hit.bary.x - p_hit.bary.y) + a.normals[1] * p_hit.bary.x + a.normals[2] * p_hit.bary.y);
+    const vec3 side = p_hit.back ? -smooth_n : smooth_n;
+    Surface s = surface_plain(p_position, side, BASE_COLOR, 0.5);
+    s.facet = facet;
+    if (a.slot != 0u) return s;
+
+    const Material m = g_material;
+    const vec2 d1 = a.uvs[1] - a.uvs[0];
+    const vec2 d2 = a.uvs[2] - a.uvs[0];
+    const vec2 uv = a.uvs[0] + d1 * p_hit.bary.x + d2 * p_hit.bary.y;
+    s.model = material_model(m);
+    s.albedo = s.model == MODEL_EYE ? vec3(1.0) : srgb_to_linear(unpackUnorm4x8(m.color).rgb);
+    s.roughness = material_roughness(m);
+    s.metallic = material_metallic(m);
+    if (material_alpha_mode(m) == ALPHA_BLEND) s.opacity = blend_opacity();
+
+    vec4 flow = vec4(0.5, 1.0, 0.5, 1.0);
+    if (s.model == MODEL_EYE) {
+        const float sign_uv = d1.x * d2.y - d2.x * d1.y < 0.0 ? -1.0 : 1.0;
+        const EyeSurface eye = eye_surface(m, uv, vec2(0.0), vec2(0.0), p_direction, side, (tri.edge1 * d2.y - tri.edge2 * d1.y) * sign_uv, (tri.edge2 * d1.x - tri.edge1 * d2.x) * sign_uv);
+        s.albedo = eye.albedo;
+        s.roughness = eye.roughness;
+        s.ao = eye.ao;
+        s.metallic = 0.0;
+        s.extra = unpackUnorm4x8(m.model_extra).x;
+        s.axis = gbuffer_unpack_custom(eye.custom, s.value);
+        s.value *= GB_EYE_RADIUS_MAX;
+        s.body = normalize(mix(side, s.axis, EYE_AXIS_BLEND));
+    } else if (s.model == MODEL_HAIR && m.model_data != TEXTURE_NONE) {
+        flow = sample_uv(m.model_data, uv);
+        s.albedo *= hair_shade(m, flow.ba);
+    } else if (m.base_tex != TEXTURE_NONE) {
+        s.albedo *= sample_uv(m.base_tex, uv).rgb;
+    }
+    if (m.roughness_tex != TEXTURE_NONE) s.roughness *= sample_uv(m.roughness_tex, uv)[material_roughness_channel(m)];
+    if (m.metallic_tex != TEXTURE_NONE) s.metallic *= sample_uv(m.metallic_tex, uv)[material_metallic_channel(m)];
+    if (m.ao_tex != TEXTURE_NONE) s.ao *= mix(1.0, sample_uv(m.ao_tex, uv)[material_ao_channel(m)], material_ao_scale(m));
+    if (s.model == MODEL_FOLIAGE) {
+        const vec4 tint = unpackUnorm4x8(m.model_color);
+        s.through = srgb_to_linear(tint.rgb) * tint.a * s.albedo;
+        if (m.model_data != TEXTURE_NONE) s.through *= sample_uv(m.model_data, uv)[m.model_params & 0x3u];
+    }
+
+    vec3 t, b;
+    const bool tangents = material_tangents(tri.edge1, tri.edge2, d1, d2, smooth_n, t, b);
+    if (s.model == MODEL_HAIR) {
+        const vec4 params = unpackUnorm4x8(m.model_params);
+        s.axis = tangents ? hair_tangent(flow.xy * 2.0 - 1.0, flow.z, side, t, b) : normalize(cross(side, abs(side.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+        s.value = flow.z;
+        s.metallic = params.z;
+        s.extra = params.w;
+    }
+    if (tangents && m.normal_tex != TEXTURE_NONE && s.model != MODEL_EYE) {
+        const vec4 bump = sample_uv(m.normal_tex, uv);
+        const float scale = material_normal_scale(m);
+        const vec3 mapped = material_normal(bump.rg, scale, t, b, smooth_n);
+        s.normal = p_hit.back ? -mapped : mapped;
+        if (s.model == MODEL_SKIN) {
+            const vec3 soft = material_normal(bump.rg, scale * SKIN_DIFFUSE_NORMAL, t, b, smooth_n);
+            s.body = p_hit.back ? -soft : soft;
+            s.value = bump.a;
+        }
+    }
+    if (s.model == MODEL_SKIN) {
+        const vec4 params = unpackUnorm4x8(m.model_params);
+        s.extra = params.x;
+        s.metallic = params.y;
+    }
+    const float facing = dot(s.normal, -p_direction);
+    if (facing < 0.02) s.normal = normalize(s.normal - p_direction * (0.02 - facing));
+    if (s.model != MODEL_SKIN && s.model != MODEL_EYE) s.body = s.normal;
+    return s;
+}
+
+vec3 surface_f0(Surface p_s) {
+    if (p_s.model == MODEL_EYE) return vec3(EYE_F0);
+    return p_s.model == MODEL_SKIN ? vec3(SKIN_F0) : brdf_f0(p_s.albedo, p_s.metallic);
+}
+
+float surface_alpha(Surface p_s) { return brdf_alpha(p_s.model == MODEL_EYE ? min(p_s.roughness + EYE_SUN_ROUGHNESS, 1.0) : p_s.roughness, 0.0); }
+
+vec3 evaluate(Surface p_s, vec3 p_v, vec3 p_l) {
+    const float n_dot_l = dot(p_s.normal, p_l);
+    if (p_s.model == MODEL_HAIR) {
+        const vec3 tint = sqrt(max(p_s.albedo, vec3(0.0)));
+        const float shift = (p_s.value - 0.5) * HAIR_SHIFT;
+        const vec3 lobes = hair_direct(tint, dot(p_s.axis, p_l) + dot(p_s.axis, p_v), n_dot_l, shift, hair_width(p_s.roughness), hair_strength(p_s.metallic, p_s.value), hair_back(dot(p_v, p_l), p_s.extra));
+        return p_s.albedo * hair_diffuse(n_dot_l) + lobes;
+    }
+    const bool above = n_dot_l > 0.0 && dot(p_s.facet, p_l) > 0.0;
+    vec3 diffuse = vec3(0.0);
+    vec3 specular = vec3(0.0);
+    if (above && p_s.specular_scale > 0.0) specular = brdf_specular(p_s.normal, p_v, p_l, surface_f0(p_s), surface_alpha(p_s)) * n_dot_l;
+    if (p_s.model == MODEL_SKIN) {
+        if (above) {
+            if (p_s.specular_scale > 0.0) specular = mix(specular, brdf_specular(p_s.normal, p_v, p_l, vec3(SKIN_F0), brdf_alpha(p_s.roughness * SKIN_OIL_ROUGHNESS, 0.0)) * n_dot_l, SKIN_OIL_MIX) * p_s.value;
+            specular += vec3(skin_fuzz(dot(p_s.body, p_v)) * clamp(dot(p_s.body, p_l) + 0.3, 0.0, 1.0) / PI);
+        }
+        if (dot(p_s.facet, p_l) > 0.0) diffuse = p_s.albedo * (max(dot(p_s.body, p_l), 0.0) / PI);
+    } else if (p_s.model == MODEL_EYE) {
+        const float caustic = eye_caustic(p_s.normal, p_s.axis, p_l, p_s.value);
+        diffuse = p_s.albedo * (eye_wrap_light(dot(p_s.body, p_l)) / PI * p_s.ao * mix(1.0, 0.75 + caustic, gbuffer_eye_iris(p_s.value) * p_s.extra));
+    } else {
+        if (above) diffuse = p_s.albedo * ((1.0 - p_s.metallic) * n_dot_l / PI);
+        if (p_s.model == MODEL_FOLIAGE) diffuse += p_s.through * foliage_transmit(n_dot_l, dot(p_v, p_l));
+    }
+    return diffuse * (p_s.opacity * p_s.diffuse_scale) + specular * p_s.specular_scale;
+}
+
+vec3 lobe_chances(Surface p_s, vec3 p_v) {
+    const float gloss = luma(brdf_env(surface_f0(p_s), p_s.roughness, max(dot(p_s.normal, p_v), 1e-4))) * p_s.specular_scale;
+    const float body = luma(p_s.albedo) * (p_s.model == MODEL_SKIN ? 1.0 : 1.0 - p_s.metallic) * p_s.opacity * p_s.diffuse_scale;
+    const float back = luma(p_s.through) * p_s.diffuse_scale;
+    vec3 chances = vec3(gloss, body, back);
+    const float total = gloss + body + back;
+    if (total <= 1e-6) return vec3(1.0, 0.0, 0.0);
+    chances = max(chances / total, mix(vec3(0.0), vec3(0.1), greaterThan(chances, vec3(1e-4))));
+    return chances / (chances.x + chances.y + chances.z);
+}
+
+float scatter_pdf(Surface p_s, vec3 p_v, vec3 p_l, vec3 p_chances) {
+    const float n_dot_l = dot(p_s.normal, p_l);
+    if (n_dot_l <= 0.0) return p_chances.z / (2.0 * PI);
+    return p_chances.x * brdf_vndf_pdf(p_s.normal, p_v, p_l, surface_alpha(p_s)) + p_chances.y * n_dot_l / PI;
+}
+
+float light_pdf(Light p_light, float p_distance, float p_facing) { return p_distance * p_distance / max(p_light.area * p_facing, 1e-6); }
+
+float power_weight(float p_a, float p_b) { return p_a * p_a / max(p_a * p_a + p_b * p_b, 1e-20); }
+
+vec3 light_direct(Surface p_s, vec3 p_v, uint p_light, vec3 p_chances) {
+    const Light light = LIGHTS[p_light];
+    const vec2 u = random2();
+    vec2 offset;
+    if (light.disk) {
+        const float a = 2.0 * PI * u.y;
+        offset = sqrt(u.x) * vec2(cos(a), sin(a));
+    } else offset = u * 2.0 - 1.0;
+    const vec3 target = light.position + (light.x * offset.x + light.y * offset.y) * light.half_size;
+    const vec3 delta = target - p_s.position;
+    const float distance_to = length(delta);
+    const vec3 l = delta / distance_to;
+    const float facing = -dot(light.facing, l);
+    if (facing <= 0.0) return vec3(0.0);
+    const float pdf = light_pdf(light, distance_to, facing);
+
+    vec3 result = vec3(0.0);
+    const vec3 f = evaluate(p_s, p_v, l);
+    if (max(f.r, max(f.g, f.b)) > 0.0) {
+        const vec3 origin = p_s.position + p_s.facet * (dot(p_s.facet, l) > 0.0 ? RAY_OFFSET : -RAY_OFFSET);
+        const float lit = visibility(origin, l, distance_to);
+        const float weight = p_s.model == MODEL_HAIR ? 1.0 : power_weight(pdf, scatter_pdf(p_s, p_v, l, p_chances));
+        result = f * (lit * weight);
+    }
+    if (p_s.model == MODEL_SKIN && p_s.metallic > 0.0 && p_s.diffuse_scale > 0.0 && dot(p_s.body, l) < 0.125) {
+        Hit exit;
+        trace_shape(p_s.position - p_s.facet * RAY_OFFSET, l, distance_to, TRACE_SOLID, exit);
+        if (exit.tri != NONE) {
+            const vec3 transmit = skin_transmit(exit.t * SHAPE_METERS, dot(p_s.body, l), p_s.metallic);
+            if (transmit.r > 1e-4) result += p_s.albedo * transmit * (p_s.diffuse_scale * visibility(p_s.position + l * (exit.t + RAY_OFFSET * 4.0), l, distance_to - exit.t));
+        }
+    }
+    return result * (light.radiance / pdf);
+}
+
+vec3 light_seen(vec3 p_origin, vec3 p_direction, float p_far, float p_pdf, vec3 p_scatter, out bool r_hit) {
+    r_hit = false;
+    vec3 result = vec3(0.0);
+    float nearest = p_far;
+    for (uint i = 0u; i < LIGHT_COUNT; i++) {
+        const Light light = LIGHTS[i];
+        const float facing = -dot(light.facing, p_direction);
+        if (facing <= 0.0) continue;
+        const float t = -dot(light.position - p_origin, light.facing) / facing;
+        if (t <= 0.0 || t >= nearest) continue;
+        const vec3 local = p_origin + p_direction * t - light.position;
+        const vec2 at = vec2(dot(local, light.x), dot(local, light.y)) / light.half_size;
+        if (light.disk ? dot(at, at) > 1.0 : max(abs(at.x), abs(at.y)) > 1.0) continue;
+        nearest = t;
+        r_hit = true;
+        const float distance_to = length(p_origin + p_direction * t - p_scatter);
+        result = vec3(light.radiance * power_weight(p_pdf, light_pdf(light, distance_to, facing)));
+    }
+    return result;
+}
+
+void subsurface_exit(inout Surface r_s, vec3 p_direction, uint p_channel) {
+    const float radius = r_s.extra * SKIN_SCATTER_RADIUS_MAX / SHAPE_METERS;
+    const vec2 pick = random2();
+    const vec2 u = random2();
+    if (radius < 1e-4) return;
+    const float narrow = SKIN_PROFILE_NARROW[p_channel] * radius;
+    const float wide = SKIN_PROFILE_WIDE[p_channel] * radius;
+    const float narrow_share = SKIN_PROFILE_NARROW_SHARE * narrow * narrow;
+    const float sigma = pick.y * (narrow_share + SKIN_PROFILE_WIDE_SHARE * wide * wide) < narrow_share ? narrow : wide;
+    const float r = sigma * sqrt(-2.0 * log(max(1.0 - u.x, 1e-6)));
+    const float a = 2.0 * PI * u.y;
+    vec3 t, b;
+    basis(r_s.facet, t, b);
+    const vec3 origin = r_s.position + (t * cos(a) + b * sin(a)) * r + r_s.facet * radius;
+    Hit hit;
+    trace_shape(origin, -r_s.facet, radius * 2.0, TRACE_SOLID, hit);
+    if (hit.tri == NONE || hit.back || pc.attributes.data[hit.tri].slot != 0u) return;
+    const vec3 albedo = r_s.albedo;
+    r_s = surface_shape(hit, origin - r_s.facet * hit.t, p_direction);
+    r_s.albedo = albedo;
+}
+
+vec3 skin_direct(inout Surface r_s, vec3 p_direction) {
+    const uint dimension = g_dimension;
+    const uint seed = g_random;
+    const Surface entry = r_s;
+    vec3 light = vec3(0.0);
+    for (uint channel = 0u; channel < 3u; channel++) {
+        g_dimension = dimension;
+        g_random = seed;
+        Surface s = entry;
+        subsurface_exit(s, p_direction, channel);
+        s.diffuse_scale = 2.0;
+        s.specular_scale = 0.0;
+        const vec3 chances = lobe_chances(s, s.body);
+        for (uint i = 0u; i < LIGHT_COUNT; i++) light[channel] += light_direct(s, s.body, i, chances)[channel];
+        if (channel == 1u) r_s = s;
+    }
+    return light;
+}
+
+bool scatter(Surface p_s, vec3 p_v, vec3 p_chances, out vec3 r_direction, out vec3 r_weight, out float r_pdf) {
+    const vec2 pick = random2();
+    const vec2 u = random2();
+    r_pdf = 0.0;
+    if (p_s.model == MODEL_HAIR) {
+        if (pick.x < 0.5) {
+            const vec3 shifted = normalize(p_s.normal + p_s.axis * ((p_s.value - 0.5) * HAIR_SHIFT));
+            const vec3 h = brdf_sample_half(shifted, brdf_alpha(min(p_s.roughness * HAIR_REFLECTION_ROUGHNESS, 1.0), 0.0), u.x, u.y);
+            r_direction = reflect(-p_v, h);
+            r_weight = hair_reflection(sqrt(max(p_s.albedo, vec3(0.0))), p_s.value, hair_strength(p_s.metallic, p_s.value)) * 2.0;
+        } else {
+            r_direction = sample_cosine(p_s.normal, u);
+            r_weight = p_s.albedo * 2.0;
+        }
+        return dot(p_s.facet, r_direction) > 0.0;
+    }
+    if (pick.x < p_chances.x) r_direction = reflect(-p_v, brdf_sample_vndf(p_s.normal, p_v, surface_alpha(p_s), u.x, u.y));
+    else if (pick.x < p_chances.x + p_chances.y) r_direction = sample_cosine(p_s.normal, u);
+    else r_direction = sample_hemisphere(-p_s.normal, u);
+    r_pdf = scatter_pdf(p_s, p_v, r_direction, p_chances);
+    if (r_pdf <= 1e-8) return false;
+    r_weight = evaluate(p_s, p_v, r_direction) / r_pdf;
+    return max(r_weight.r, max(r_weight.g, r_weight.b)) > 0.0;
+}
+
+vec3 clamp_indirect(vec3 p_c, uint p_bounce) {
+    if (p_bounce == 0u) return p_c;
+    return p_c * min(1.0, INDIRECT_MAX / max(luma(p_c), 1e-6));
+}
+
+vec3 trace_path(vec3 p_origin, vec3 p_direction) {
+    vec3 origin = p_origin;
+    vec3 direction = p_direction;
+    vec3 scatter_at = p_origin;
+    vec3 radiance = vec3(0.0);
+    vec3 throughput = vec3(1.0);
+    float pdf = 0.0;
+    float min_roughness = 0.0;
+    uint bounce = 0u;
+    for (uint steps = 0u; steps < MAX_STEPS; steps++) {
+        const float floor_t = direction.y < -1e-6 ? -origin.y / direction.y : FAR;
+        const bool floor_ahead = floor_t > 0.0 && floor_t < FAR;
+        Hit hit;
+        trace_shape(origin, direction, floor_ahead ? floor_t : FAR, TRACE_CLOSEST, hit);
+        if (pdf > 0.0) {
+            bool seen;
+            const vec3 light = light_seen(origin, direction, hit.t, pdf, scatter_at, seen);
+            if (seen) {
+                radiance += clamp_indirect(throughput * light, bounce);
+                break;
+            }
+        }
+        if (hit.tri == NONE && !floor_ahead) {
+            radiance += clamp_indirect(throughput * WORLD_LIGHT, bounce);
+            break;
+        }
+        const vec3 position = origin + direction * hit.t;
+        Surface s = hit.tri == NONE ? surface_floor(position) : surface_shape(hit, position, direction);
+        const bool shape = hit.tri != NONE && pc.attributes.data[hit.tri].slot == 0u;
+        const bool blended = shape && material_alpha_mode(g_material) == ALPHA_BLEND;
+        if (blended && random_loose() >= blend_coverage(hit_uv(hit.tri, hit.bary))) {
+            origin = position + direction * RAY_OFFSET;
+            continue;
+        }
+        if (s.model == MODEL_UNLIT) {
+            radiance += clamp_indirect(throughput * s.albedo * (s.opacity / EXPOSURE), bounce);
+            if (!blended) break;
+            throughput *= 1.0 - s.opacity;
+            origin = position + direction * RAY_OFFSET;
+            continue;
+        }
+
+        s.roughness = max(s.roughness, min_roughness);
+        vec3 v = -direction;
+        bool lit = false;
+        if (s.model == MODEL_SKIN && bounce == 0u) {
+            if (((g_sample + g_pixel) & 1u) == 0u) {
+                s.diffuse_scale = 0.0;
+                s.specular_scale = 2.0;
+            } else {
+                radiance += throughput * skin_direct(s, direction);
+                v = s.body;
+                lit = true;
+            }
+        }
+        const vec3 chances = s.model == MODEL_HAIR ? vec3(0.0) : lobe_chances(s, v);
+        if (bounce == 0u) {
+            if (!lit) for (uint i = 0u; i < LIGHT_COUNT; i++) radiance += throughput * light_direct(s, v, i, chances);
+        } else {
+            const uint i = random2().x < LIGHT_CHANCE[0] ? 0u : 1u;
+            radiance += clamp_indirect(throughput * light_direct(s, v, i, chances) / LIGHT_CHANCE[i], bounce);
+        }
+
+        const float pass = blended ? min(1.0 - s.opacity, PASS_MAX) : 0.0;
+        if (pass > 0.0) {
+            if (random_loose() < pass) {
+                throughput *= (1.0 - s.opacity) / pass;
+                origin = position + direction * RAY_OFFSET;
+                continue;
+            }
+            throughput /= 1.0 - pass;
+        }
+        if (++bounce > MAX_BOUNCES) break;
+
+        vec3 next;
+        vec3 weight;
+        if (!scatter(s, v, chances, next, weight, pdf)) break;
+        throughput *= weight * s.ao;
+        min_roughness = max(min_roughness, s.roughness * GLOSS_SOFTEN);
+        if (max(throughput.r, max(throughput.g, throughput.b)) < 1e-3) break;
+        direction = next;
+        scatter_at = s.position;
+        origin = s.position + s.facet * (dot(s.facet, next) > 0.0 ? RAY_OFFSET : -RAY_OFFSET);
+    }
+    return radiance;
+}
+
+void main() {
+    const ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (pixel.x >= int(pc.width) || pixel.y >= int(pc.height)) return;
+    const uint index = uint(pixel.y) * pc.width + uint(pixel.x);
+    g_material = pc.material;
+    g_pixel = hash(index);
+
+    vec3 sum = vec3(0.0);
+    for (uint i = 0u; i < pc.sample_count; i++) {
+        g_sample = i;
+        g_dimension = 0u;
+        g_random = hash(g_pixel ^ hash(g_sample + 1u));
+        const vec2 jitter = random2();
+        const vec2 at = (vec2(pixel) + jitter - 0.5 * vec2(pc.width, pc.height)) * (2.0 * VIEW_TAN / float(pc.height));
+        const vec3 color = trace_path(EYE_POSITION, normalize(VIEW_FORWARD + vec3(at.x, 0.0, 0.0) - VIEW_UP * at.y));
+        if (!any(isnan(color)) && !any(isinf(color))) sum += color;
+    }
+
+    const vec3 hdr = sum * (EXPOSURE / float(pc.sample_count));
+    imageStore(u_storage_rgba16f[pc.out_slot], pixel, pc.hdr_peak > 0.0 ? vec4(hdr_display(hdr, pc.hdr_peak), 1.0) : display_output(hdr, pixel));
+}

@@ -17,11 +17,13 @@ layout(push_constant, scalar) uniform Push {
     OutlineMaskMaterialBuffer materials;
     uint meshlet_capacity;
     uint index_capacity;
+    uint slot_filter;
 } pc;
 
-uint tri_entry(uint p_slot_base, uint p_meshlet_slot, uint p_tri, uint p_lt) {
-    const uint slot = p_meshlet_slot == MESHLET_SLOT_MIXED ? geometry_tri_slot(pc.geometry, p_tri, p_lt) : p_meshlet_slot;
-    return geometry_slot_entry(pc.geometry, p_slot_base, slot);
+const uint ALL_SLOTS = 0xFFFFFFFFu;
+
+uint tri_slot(uint p_meshlet_slot, uint p_tri, uint p_lt) {
+    return p_meshlet_slot == MESHLET_SLOT_MIXED ? geometry_tri_slot(pc.geometry, p_tri, p_lt) : p_meshlet_slot;
 }
 
 void main() {
@@ -41,6 +43,8 @@ void main() {
     for (uint k = 0u; k < page.y; k++) {
         const uint id = page.x + k;
         const Meshlet c = pc.geometry.meshlets.data[id];
+        const uint meshlet_slot = pc.geometry.meshlet_slots.data[id];
+        if (pc.slot_filter != ALL_SLOTS && meshlet_slot != MESHLET_SLOT_MIXED && meshlet_slot != pc.slot_filter) continue;
 
         const uint base = atomicAdd(pc.list.draw.index_count, c.index_count);
         if (base + c.index_count > pc.index_capacity) {
@@ -58,13 +62,19 @@ void main() {
 
         const uint key = slot << OUTLINE_MASK_SLOT_SHIFT;
         const uint tri_base = c.index_base / 3u;
-        const uint meshlet_slot = pc.geometry.meshlet_slots.data[id];
         const uint tri_count = c.index_count / 3u;
         for (uint t = 0u; t < tri_count; t++) {
             const uint lt = pc.geometry.local_triangles.data[tri_base + t];
-            const uint entry = tri_entry(oi.slot_base, meshlet_slot, tri_base + t, lt);
+            const uint tri = tri_slot(meshlet_slot, tri_base + t, lt);
+            const uint entry = geometry_slot_entry(pc.geometry, oi.slot_base, tri);
             pc.materials.data[base / 3u + t] = (slot_bin(entry) & RASTER_BIN_MASKED) != 0u ? slot_material(entry) : OUTLINE_MASK_OPAQUE;
             const uint o = base + t * 3u;
+            if (pc.slot_filter != ALL_SLOTS && tri != pc.slot_filter) {
+                pc.indices.data[o] = key;
+                pc.indices.data[o + 1u] = key;
+                pc.indices.data[o + 2u] = key;
+                continue;
+            }
             pc.indices.data[o] = key | (lt & 0xFFu);
             pc.indices.data[o + 1u] = key | ((lt >> 8u) & 0xFFu);
             pc.indices.data[o + 2u] = key | ((lt >> 16u) & 0xFFu);

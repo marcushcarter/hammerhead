@@ -3,6 +3,7 @@
 #include <editor/viewport/viewport_windows.h>
 #include <core/settings/settings_apply.h>
 #include <core/rendering/features/editor/debug_view.h>
+#include <core/rendering/shader_warmup.h>
 #include <core/io/embedded_resource.h>
 #include <core/io/file_io.h>
 #include <core/base/hash.h>
@@ -38,6 +39,29 @@ namespace hh {
 static constexpr float SCENE_CAMERA_MIN_DISTANCE = 0.05f;
 static constexpr float SCENE_CAMERA_MAX_DISTANCE = 20000.0f;
 static constexpr float SCENE_CAMERA_DISTANCE = 5.0f;
+static constexpr float SHADER_WARMUP_FROM = 0.75f;
+
+void EditorApplication::on_boot_status(const char* p_status, float p_from, float p_to)
+{
+    if (dd.device && !shaders_checked) {
+        shaders_checked = true;
+        shaders_cold = !ShaderWarmup::done(dd);
+        if (shaders_cold) splash.show(win32, "Hammerhead Editor", nullptr, 0, 0);
+    }
+    if (!splash.visible()) return;
+    if (splash.close_requested()) {
+        splash.close();
+        TerminateProcess(GetCurrentProcess(), 0);
+    }
+    splash.set_status(p_status);
+    splash.set_progress(p_from, p_to);
+}
+
+void EditorApplication::on_boot_finished()
+{
+    if (splash.close_requested()) TerminateProcess(GetCurrentProcess(), 0);
+    splash.close();
+}
 
 Error EditorApplication::on_init()
 {
@@ -125,10 +149,12 @@ Error EditorApplication::on_init()
     _ctx.reload_asset_documents = [this](const std::vector<std::filesystem::path>& p_paths) {
         ResourceViewerPanel& viewer = workspace.resource_viewer;
         if (viewer.document && std::find(p_paths.begin(), p_paths.end(), viewer.path) != p_paths.end()) viewer.reload(_context());
+        workspace.material_editor.refresh(_context());
     };
     _ctx.view_asset = [this](AssetType p_type, Guid p_guid, const std::filesystem::path& p_path) { return workspace.view_asset(_context(), p_type, p_guid, p_path); };
     _ctx.thumbnails = &thumbnails;
     _ctx.resource_viewer = &workspace.resource_viewer;
+    _ctx.material_editor = &workspace.material_editor;
     _ctx.open_project_callback = [this](const std::filesystem::path& p_root) { open_project(p_root); };
     _ctx.close_project_callback = [this] { close_project(); };
     _ctx.save_all_callback = [this] { save_all(); };
@@ -179,6 +205,11 @@ Error EditorApplication::on_init()
     _project_state_default = _project_state_write();
     _load_state();
     _apply_theme();
+
+    if (shaders_cold) {
+        on_boot_status("Compiling shaders", SHADER_WARMUP_FROM, 1.0f);
+        if (ShaderWarmup::run(renderer) != OK) log_write("Editor: shader warmup failed, remaining shaders compile on first use.");
+    }
     return OK;
 }
 
@@ -350,6 +381,7 @@ void EditorApplication::_tick_imports()
     }
     ResourceViewerPanel& viewer = workspace.resource_viewer;
     const bool viewer_hit = viewer.document && std::any_of(imports.completed.begin(), imports.completed.end(), [&](const AssetImportTracker::Completed& c) { return c.dst == viewer.path || c.guid == viewer.guid; });
+    if (!imports.completed.empty()) workspace.material_editor.refresh(_context());
     imports.completed.clear();
     imports_notified = 0;
     if (viewer_hit) viewer.reload(_context());
@@ -484,6 +516,7 @@ void EditorApplication::save_all()
         if (w->dirty() && !w->locked(ctx)) w->save(ctx);
     }
     workspace.resource_viewer.save_all(ctx);
+    workspace.material_editor.save_all(ctx);
 }
 
 void EditorApplication::reload_project(std::function<void()> p_while_closed)
@@ -840,7 +873,7 @@ void EditorApplication::_top_bar_menus()
 {
     if (_topbar_menu("File")) {
         if (ImGui::MenuItem("Save", "Ctrl+S")) _save_focused();
-        if (ImGui::MenuItem("Save All", nullptr, false, workspace.scene.any_dirty() || documents.any_dirty() || workspace.resource_viewer.any_dirty())) save_all();
+        if (ImGui::MenuItem("Save All", nullptr, false, workspace.scene.any_dirty() || documents.any_dirty() || workspace.resource_viewer.any_dirty() || workspace.material_editor.any_dirty())) save_all();
         ImGui::Separator();
         if (ImGui::MenuItem("Close Project")) close_project();
         if (ImGui::MenuItem("Quit", "Alt+F4")) win32.window_request_close(main_window);

@@ -2,6 +2,7 @@
 #include <editor/documents/mesh/mesh_document.h>
 #include <core/base/strings.h>
 #include <editor/assets/asset_field.h>
+#include <editor/assets/asset_registry.h>
 #include <editor/ui/ui_widgets.h>
 #include <editor/assets/import/import_dialog.h>
 #include <editor/assets/import/mesh_cooker.h>
@@ -72,6 +73,18 @@ void MeshDetailsPanel::draw_contents(EditorContext& ctx)
             char slot[32];
             std::snprintf(slot, sizeof(slot), i < tab->mesh_stats.slots ? "Slot %u" : "Slot %u (unused)", i);
             Guid m = i < mats.size() ? mats[i] : Guid{};
+            const ImVec2 row_min = ImGui::GetCursorScreenPos();
+            const ImVec2 row_max(row_min.x + ImGui::GetContentRegionAvail().x, row_min.y + ImGui::GetFrameHeightWithSpacing());
+            if (i < tab->mesh_stats.slots && ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(row_min, row_max)) tab->hover_slot(i);
+
+            const AssetRegistry::Entry* entry = ctx.assets && ctx.view_asset ? ctx.assets->find(m) : nullptr;
+            ImGui::PushID((int)i);
+            ImGui::BeginDisabled(!entry);
+            if (ImGui::Button(ICON_FA_PEN "##edit_material", ImVec2(ImGui::GetFrameHeight(), 0.0f))) ctx.view_asset(AssetType::MATERIAL, m, entry->path);
+            ImGui::EndDisabled();
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Edit this material");
+            ImGui::PopID();
+            ImGui::SameLine();
             if (asset_field(ctx, slot, id, m, AssetType::MATERIAL)) {
                 if (i >= mats.size()) mats.resize(i + 1);
                 mats[i] = m;

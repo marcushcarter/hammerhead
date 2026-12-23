@@ -88,7 +88,7 @@ struct DirectLight
     vec3 rim_direction = vec3(0.0f, -1.0f, 0.0f);
     float _pad_rim = 0.0f;
     vec3 rim_illuminance = vec3(0.0f);
-    float _pad_studio = 0.0f;
+    float sky_hidden = 0.0f;
     vec4 studio_harmonics[STUDIO_HARMONICS] = {};
 };
 

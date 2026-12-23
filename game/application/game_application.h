@@ -1,7 +1,7 @@
 #pragma once
 #include <core/application/application.h>
 #include <core/rendering/render_path/game_render_path.h>
-#include <game/application/boot_splash.h>
+#include <core/application/boot_splash.h>
 #include <game/application/dev_menu.h>
 #include <core/game/game_session.h>
 #include <core/game/physics_system.h>

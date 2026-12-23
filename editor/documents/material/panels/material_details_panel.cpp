@@ -140,8 +140,6 @@ void MaterialDetailsPanel::draw_contents(EditorContext& ctx)
     bool changed = false;
     ui_field_push_style();
 
-    if (ui_category("Info")) tab->draw_info();
-
     if (ui_category("Material")) {
         if (m.alpha_mode != AlphaMode::BLEND && ImGui::BeginCombo("Shading Model", shading_model_name(m.shading_model))) {
             for (uint8_t i = 0; i < (uint8_t)ShadingModel::COUNT; ++i) {

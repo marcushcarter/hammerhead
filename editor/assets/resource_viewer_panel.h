@@ -20,7 +20,7 @@ struct AnimationDocument;
 struct MeshDocument;
 struct RigPreview;
 
-enum class ViewerKind : uint8_t { NONE, TEXTURE, ANIMATION, MESH, MATERIAL };
+enum class ViewerKind : uint8_t { NONE, TEXTURE, ANIMATION, MESH };
 
 struct ResourceViewerPanel : Panel
 {

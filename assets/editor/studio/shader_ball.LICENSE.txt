@@ -1,0 +1,9 @@
+shader_ball.glb is derived from "USD Shader Ball for glTF", licensed under CC BY 4.0
+(https://creativecommons.org/licenses/by/4.0/).
+
+Geometry and textures: Chris Rydalch
+Original specification and validation: Andre Mazzone
+Original scene, inspiration and consultation: Thomas Anagnostou
+glTF conversion: Eric Chadwick
+
+Changes: textures, tangents and original materials removed, rescaled, reduced to two material slots.

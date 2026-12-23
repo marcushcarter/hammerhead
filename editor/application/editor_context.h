@@ -31,6 +31,7 @@ struct ThumbnailCache;
 struct OrbitCamera;
 struct FrameStats;
 struct ResourceViewerPanel;
+struct MaterialEditor;
 enum class AssetType : uint32_t;
 
 struct EditorContext
@@ -65,6 +66,7 @@ struct EditorContext
     ReferencesDialog* references_dialog = nullptr;
     ThumbnailCache* thumbnails = nullptr;
     ResourceViewerPanel* resource_viewer = nullptr;
+    MaterialEditor* material_editor = nullptr;
 
     std::function<void(const std::filesystem::path&)> open_project_callback;
     std::function<void()> close_project_callback;

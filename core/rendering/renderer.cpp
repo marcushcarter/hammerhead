@@ -1029,6 +1029,7 @@ void Renderer::_frame_build(RenderView& r_view, const Scene& p_world)
         light.illuminance = r_view.dev ? vec3(DEV_SUN_ILLUMINANCE) : toa * Atmosphere::sun_transmittance(light.camera_radius, -light.direction, light.haze);
         frame.camera.pre_exposure = r_view.dev ? FrameData::DEFAULT_EXPOSURE : frame.exposure / scale;
         light.studio = 0;
+        light.sky_hidden = r_view.hide_sky ? 1.0f : 0.0f;
         frame.studio = r_view.studio && !r_view.dev && studio.ready(*dd);
         if (frame.studio) {
             studio.apply(light);
