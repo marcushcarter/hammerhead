@@ -2,6 +2,7 @@
 #include <core/assets/asset_common.h>
 #include <core/io/file_io.h>
 #include <toml++/toml.hpp>
+#include <cstddef>
 #include <cstring>
 #include <sstream>
 #include <string>
@@ -33,6 +34,7 @@ const char* shading_model_name(ShadingModel p_model)
         case ShadingModel::UNLIT: return "Unlit";
         case ShadingModel::EYE: return "Eye";
         case ShadingModel::HAIR: return "Hair";
+        case ShadingModel::SUBSURFACE: return "Subsurface";
         case ShadingModel::COUNT: break;
     }
     return "Default Lit";
@@ -59,6 +61,9 @@ struct LegacyParams
     float opacity;
 };
 static_assert(sizeof(LegacyParams) == 40 && sizeof(LegacyParams) != sizeof(MaterialParams));
+
+constexpr size_t PARAMS_SIZE_NO_SURFACE = offsetof(MaterialParams, normal_texture);
+static_assert(PARAMS_SIZE_NO_SURFACE != sizeof(LegacyParams));
 
 struct Reader
 {
@@ -118,6 +123,17 @@ void _fields(P& m, V&& v)
     v("hair_color", m.hair_color);
     v("strand_variation", m.strand_variation);
     v("root_darkening", m.root_darkening);
+    v("normal_texture", m.normal_texture);
+    v("normal_scale", m.normal_scale);
+    v("roughness", m.roughness);
+    v("roughness_texture", m.roughness_texture);
+    v("roughness_channel", m.roughness_channel);
+    v("metallic", m.metallic);
+    v("metallic_texture", m.metallic_texture);
+    v("metallic_channel", m.metallic_channel);
+    v("ao_texture", m.ao_texture);
+    v("ao_scale", m.ao_scale);
+    v("ao_channel", m.ao_channel);
 }
 
 }
@@ -174,8 +190,8 @@ Error Material::load_cooked(const std::filesystem::path& p_path)
     if (!read_cooked_asset(p_path, AssetType::MATERIAL, header, payload)) return FAILED;
 
     MaterialParams p;
-    if (payload.size() == sizeof(MaterialParams)) {
-        std::memcpy(&p, payload.data(), sizeof(p));
+    if (payload.size() == sizeof(MaterialParams) || payload.size() == PARAMS_SIZE_NO_SURFACE) {
+        std::memcpy(&p, payload.data(), payload.size());
     } else if (payload.size() == sizeof(LegacyParams)) {
         LegacyParams old;
         std::memcpy(&old, payload.data(), sizeof(old));
@@ -190,6 +206,7 @@ Error Material::load_cooked(const std::filesystem::path& p_path)
         return FAILED;
     }
     if (p.alpha_mode > AlphaMode::BLEND || p.shading_model >= ShadingModel::COUNT || p.mask_channel > TextureChannel::A) return FAILED;
+    if (p.roughness_channel > TextureChannel::A || p.metallic_channel > TextureChannel::A || p.ao_channel > TextureChannel::A) return FAILED;
 
     *this = Material{};
     static_cast<MaterialParams&>(*this) = p;

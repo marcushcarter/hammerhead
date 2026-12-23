@@ -1087,6 +1087,7 @@ Error DeviceDriverVulkan::_image_create_view(Image& r_image)
     view_ci.subresourceRange.levelCount = r_image.mip_levels;
     view_ci.subresourceRange.baseArrayLayer = 0;
     view_ci.subresourceRange.layerCount = r_image.layers;
+    if (r_image.format == VK_FORMAT_BC4_UNORM_BLOCK) view_ci.components = { VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_R, VK_COMPONENT_SWIZZLE_ONE };
 
     VkResult err = vkCreateImageView(device, &view_ci, nullptr, &r_image.image_view);
     ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, FAILED, "Couldn't create Vulkan image view.");

@@ -122,13 +122,25 @@ GPUMaterial MaterialCache::_build(const Material& p_material, const TextureCache
         g.model_data = tex(m.flow_texture);
         g.model_params = packUnorm4x8(vec4(m.strand_variation, m.root_darkening, 0.0f, 0.0f));
     }
+    if (m.has_surface()) {
+        const bool metallic = m.has_metallic();
+        g.normal_tex = m.normal_scale > 0.0f ? tex(m.normal_texture) : TEXTURE_NONE;
+        g.roughness_tex = tex(m.roughness_texture);
+        g.metallic_tex = metallic && m.metallic > 0.0f ? tex(m.metallic_texture) : TEXTURE_NONE;
+        g.ao_tex = m.ao_scale > 0.0f ? tex(m.ao_texture) : TEXTURE_NONE;
+        g.surface = material_surface(m.roughness, metallic ? m.metallic : 0.0f, m.ao_scale, m.normal_scale);
+    }
+    const bool surface_maps = g.normal_tex != TEXTURE_NONE || g.roughness_tex != TEXTURE_NONE || g.metallic_tex != TEXTURE_NONE || g.ao_tex != TEXTURE_NONE;
     g.alpha_cutoff = m.alpha_cutoff;
     g.color = instance_tint(vec4(m.color, m.opacity));
     g.flags = ((uint32_t)m.shading_model & MATERIAL_MODEL_MASK)
             | ((uint32_t)m.alpha_mode << MATERIAL_ALPHA_SHIFT)
             | (m.two_sided ? MATERIAL_FLAG_TWO_SIDED : 0u)
             | ((uint32_t)m.mask_channel << MATERIAL_MASK_CHANNEL_SHIFT)
-            | (eye || (hair && g.model_data != TEXTURE_NONE) || g.mask_tex != TEXTURE_NONE || g.base_tex != TEXTURE_NONE ? MATERIAL_FLAG_UV : 0u);
+            | ((uint32_t)m.roughness_channel << MATERIAL_ROUGHNESS_CHANNEL_SHIFT)
+            | ((uint32_t)m.metallic_channel << MATERIAL_METALLIC_CHANNEL_SHIFT)
+            | ((uint32_t)m.ao_channel << MATERIAL_AO_CHANNEL_SHIFT)
+            | (eye || (hair && g.model_data != TEXTURE_NONE) || g.mask_tex != TEXTURE_NONE || g.base_tex != TEXTURE_NONE || surface_maps ? MATERIAL_FLAG_UV : 0u);
     return g;
 }
 
@@ -197,6 +209,11 @@ GPUMaterial MaterialCache::default_material()
     g.alpha_cutoff = 0.5f;
     g.color = 0xFFFFFFFFu;
     g.base_tex = TEXTURE_NONE;
+    g.normal_tex = TEXTURE_NONE;
+    g.roughness_tex = TEXTURE_NONE;
+    g.metallic_tex = TEXTURE_NONE;
+    g.ao_tex = TEXTURE_NONE;
+    g.surface = material_surface(0.5f, 0.0f, 1.0f, 1.0f);
     return g;
 }
 

@@ -45,6 +45,10 @@ vec3 brdf_env(vec3 p_f0, float p_roughness, float p_n_dot_v) {
     return p_f0 * ab.x + ab.y;
 }
 
+float brdf_specular_occlusion(float p_n_dot_v, float p_visibility, float p_roughness) {
+    return clamp(pow(p_n_dot_v + p_visibility, exp2(-16.0 * p_roughness - 1.0)) - 1.0 + p_visibility, 0.0, 1.0);
+}
+
 vec3 brdf_sample_half(vec3 p_n, float p_alpha, float p_u, float p_v) {
     const float a2 = p_alpha * p_alpha;
     const float phi = 2.0 * BRDF_PI * p_u;

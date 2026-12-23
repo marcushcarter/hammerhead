@@ -246,17 +246,22 @@ struct GPUMaterial
     uint32_t model_color;
     uint32_t model_data;
     uint32_t model_params;
+    uint32_t normal_tex;
+    uint32_t roughness_tex;
+    uint32_t metallic_tex;
+    uint32_t ao_tex;
+    uint32_t surface;
 };
-static_assert(sizeof(GPUMaterial) == 32, "GPUMaterial layout changed");
+static_assert(sizeof(GPUMaterial) == 52, "GPUMaterial layout changed");
 
 inline uint32_t material_unorm8(float p_v)
 {
     return (uint32_t)(glm::clamp(p_v, 0.0f, 1.0f) * 255.0f + 0.5f);
 }
 
-inline uint32_t material_surface(float p_roughness, float p_metallic, float p_ao_strength)
+inline uint32_t material_surface(float p_roughness, float p_metallic, float p_ao_scale, float p_normal_scale)
 {
-    return material_unorm8(p_roughness) | (material_unorm8(p_metallic) << 8) | (material_unorm8(p_ao_strength) << 16);
+    return material_unorm8(p_roughness) | (material_unorm8(p_metallic) << 8) | (material_unorm8(p_ao_scale) << 16) | (material_unorm8(p_normal_scale) << 24);
 }
 
 struct IndirectDispatch { uint32_t x, y, z; };

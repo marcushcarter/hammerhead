@@ -77,6 +77,7 @@ const vec3 OTHER_GEOMETRY = vec3(0.04);
 const vec3 STREAM_STATIC = vec3(0.22);
 const vec3 STREAM_OK = vec3(0.25, 0.8, 0.3);
 const vec3 STREAM_WAIT = vec3(1.0, 0.85, 0.15);
+const vec3 SHADING_MODEL_COLORS[5] = vec3[5](vec3(0.45, 0.47, 0.50), vec3(0.95, 0.85, 0.25), vec3(0.25, 0.60, 0.95), vec3(0.80, 0.40, 0.15), vec3(0.95, 0.45, 0.55));
 const vec3 STREAM_STARVED = vec3(0.95, 0.12, 0.1);
 const float STREAM_STARVED_OCTAVES = 4.0;
 
@@ -207,6 +208,12 @@ void main() {
             const vec4 surface = texelFetch(u_textures[nonuniformEXT(pc.src_index)], coord, 0);
             color = srgb_to_linear(vec3(pc.op == OP_ROUGHNESS ? surface.x : surface.y));
         }
+    } else if (pc.op == OP_AMBIENT_OCCLUSION) {
+        color = vec3(0);
+        if (texelFetch(u_textures[nonuniformEXT(pc.depth_index)], coord, 0).r != 0.0) color = srgb_to_linear(vec3(texelFetch(u_textures[nonuniformEXT(pc.src_index)], coord, 0).a));
+    } else if (pc.op == OP_SHADING_MODEL) {
+        color = vec3(0);
+        if (texelFetch(u_textures[nonuniformEXT(pc.depth_index)], coord, 0).r != 0.0) color = srgb_to_linear(SHADING_MODEL_COLORS[min(gbuffer_model(gbuffer_unpack_bits(texelFetch(u_textures[nonuniformEXT(pc.src_index)], coord, 0).a)), 4u)]);
     } else if (pc.op == OP_DEPTH) {
         color = vec3(0);
         if (texelFetch(u_textures[nonuniformEXT(pc.depth_index)], coord, 0).r != 0.0) color = vec3(exp(-distance(pixel_world(coord, size), pc.camera.position.xyz) / 70.0));

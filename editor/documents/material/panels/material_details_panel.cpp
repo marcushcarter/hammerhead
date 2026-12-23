@@ -7,6 +7,23 @@
 
 namespace hh {
 
+static bool _is_color(EditorContext& ctx, Guid p_texture)
+{
+    const Texture* texture = p_texture.valid() && ctx.renderer ? ctx.renderer->textures.get(p_texture) : nullptr;
+    return texture && texture->image.format == VK_FORMAT_BC7_SRGB_BLOCK;
+}
+
+static bool _scaled_map(EditorContext& ctx, const char* p_map_label, const char* p_scale_label, const char* p_value_label, const char* p_id, Guid& r_texture, TextureChannel& r_channel, float& r_value, float p_default)
+{
+    const bool had = r_texture.valid();
+    bool changed = asset_field(ctx, p_map_label, p_id, r_texture, AssetType::TEXTURE, nullptr, &r_channel);
+    if (had != r_texture.valid()) r_value = had ? p_default : 1.0f;
+    ImGui::PushID(p_id);
+    changed |= ImGui::SliderFloat(r_texture.valid() ? p_scale_label : p_value_label, &r_value, 0.0f, 1.0f);
+    ImGui::PopID();
+    return changed;
+}
+
 void MaterialDetailsPanel::_draw_warnings(EditorContext& ctx)
 {
     Material& m = tab->material;
@@ -17,9 +34,13 @@ void MaterialDetailsPanel::_draw_warnings(EditorContext& ctx)
     if (m.alpha_mode == AlphaMode::BLEND && m.shading_model != ShadingModel::DEFAULT_LIT) {
         ui_warning("Transparent materials always shade as Default Lit");
     }
-    if (m.shading_model == ShadingModel::HAIR && m.flow_texture.valid() && ctx.renderer) {
-        const Texture* flow = ctx.renderer->textures.get(m.flow_texture);
-        if (flow && flow->image.format == VK_FORMAT_BC7_SRGB_BLOCK) ui_warning("Flow Map is imported as Color: set its usage to Linear");
+    if (m.shading_model == ShadingModel::SUBSURFACE && m.alpha_mode != AlphaMode::BLEND) ui_warning("Subsurface has no lighting yet: shades as Default Lit");
+    if (m.shading_model == ShadingModel::HAIR && _is_color(ctx, m.flow_texture)) ui_warning("Flow Map is imported as Color: set its usage to Linear");
+    if (m.has_surface()) {
+        if (_is_color(ctx, m.normal_texture)) ui_warning("Normal Map is imported as Color: set its usage to Normal");
+        if (_is_color(ctx, m.roughness_texture)) ui_warning("Roughness Map is imported as Color: set its usage to Mask");
+        if (m.has_metallic() && _is_color(ctx, m.metallic_texture)) ui_warning("Metallic Map is imported as Color: set its usage to Mask");
+        if (_is_color(ctx, m.ao_texture)) ui_warning("AO Map is imported as Color: set its usage to Mask");
     }
 }
 
@@ -60,6 +81,19 @@ void MaterialDetailsPanel::draw_contents(EditorContext& ctx)
         ImGui::BeginDisabled(hair && m.flow_texture.valid());
         changed |= asset_field(ctx, "Base Color Texture", "###mat_base_tex", m.base_color_texture, AssetType::TEXTURE);
         ImGui::EndDisabled();
+        if (m.has_surface()) {
+            const MaterialParams defaults;
+            changed |= asset_field(ctx, "Normal Map", "###mat_normal_tex", m.normal_texture, AssetType::TEXTURE);
+            ImGui::BeginDisabled(!m.normal_texture.valid());
+            changed |= ImGui::SliderFloat("Normal Scale", &m.normal_scale, 0.0f, 1.0f);
+            ImGui::EndDisabled();
+            changed |= _scaled_map(ctx, "Roughness Map", "Roughness Scale", "Roughness", "###mat_rough_tex", m.roughness_texture, m.roughness_channel, m.roughness, defaults.roughness);
+            if (m.has_metallic()) changed |= _scaled_map(ctx, "Metallic Map", "Metallic Scale", "Metallic", "###mat_metal_tex", m.metallic_texture, m.metallic_channel, m.metallic, defaults.metallic);
+            changed |= asset_field(ctx, "AO Map", "###mat_ao_tex", m.ao_texture, AssetType::TEXTURE, nullptr, &m.ao_channel);
+            ImGui::BeginDisabled(!m.ao_texture.valid());
+            changed |= ImGui::SliderFloat("AO Scale", &m.ao_scale, 0.0f, 1.0f);
+            ImGui::EndDisabled();
+        }
     }
 
     if (m.shading_model == ShadingModel::EYE && ui_category("Eye")) {

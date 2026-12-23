@@ -97,12 +97,6 @@ float sample_channel(uint p_tex, uint p_channel, vec2 p_uv, vec2 p_dx, vec2 p_dy
     return r_cached[p_channel];
 }
 
-vec3 apply_normal_map(uint p_tex, float p_scale, vec2 p_uv, vec2 p_dx, vec2 p_dy, vec3 p_t, vec3 p_b, vec3 p_n) {
-    const vec2 e = sample_grad(p_tex, p_uv, p_dx, p_dy).rg * 2.0 - 1.0;
-    const vec3 tn = vec3(e * p_scale, sqrt(max(1.0 - dot(e, e), 0.0)));
-    return normalize(p_t * tn.x + p_b * tn.y + p_n * tn.z);
-}
-
 const float SPEC_AA_VARIANCE = 0.25;
 const float SPEC_AA_MAX = 0.18;
 
@@ -350,7 +344,9 @@ bool resolve_surface(uint p_vis, vec2 p_ndc, vec3 p_dir, vec3 p_dir_dx, vec3 p_d
     } else {
         const bool flow = model == MODEL_HAIR && m.model_data != TEXTURE_NONE;
         if (model != MODEL_EYE) r_s.albedo *= srgb_to_linear(unpackUnorm4x8(model == MODEL_HAIR ? m.model_color : m.color).rgb);
-        if (material_has(m, MATERIAL_FLAG_UV) && (m.base_tex != TEXTURE_NONE || model == MODEL_EYE || flow)) {
+        r_s.roughness = material_roughness(m);
+        r_s.metallic = material_metallic(m);
+        if (material_has(m, MATERIAL_FLAG_UV)) {
             const vec2 uv0 = stream_uv(pc.geometry, streams, lv.x, o.uv_min, o.uv_extent);
             const vec2 uv1 = stream_uv(pc.geometry, streams, lv.y, o.uv_min, o.uv_extent);
             const vec2 uv2 = stream_uv(pc.geometry, streams, lv.z, o.uv_min, o.uv_extent);
@@ -369,12 +365,23 @@ bool resolve_surface(uint p_vis, vec2 p_ndc, vec3 p_dir, vec3 p_dir_dx, vec3 p_d
                 r_s.albedo *= eye_albedo(m, uv, uv_dx, uv_dy, normalize(p_dir), side_n, (e1 * d2.y - e2 * d1.y) * side, (e2 * d1.x - e1 * d2.x) * side);
             } else if (flow) {
                 r_s.albedo *= hair_shade(m, uv, uv_dx, uv_dy);
-            } else {
+            } else if (m.base_tex != TEXTURE_NONE) {
                 r_s.albedo *= sample_grad(m.base_tex, uv, uv_dx, uv_dy).rgb;
+            }
+
+            uint cached_tex = TEXTURE_NONE;
+            vec4 cached = vec4(1.0);
+            if (m.roughness_tex != TEXTURE_NONE) r_s.roughness *= sample_channel(m.roughness_tex, material_roughness_channel(m), uv, uv_dx, uv_dy, cached_tex, cached);
+            if (m.metallic_tex != TEXTURE_NONE) r_s.metallic *= sample_channel(m.metallic_tex, material_metallic_channel(m), uv, uv_dx, uv_dy, cached_tex, cached);
+            if (m.ao_tex != TEXTURE_NONE) r_s.ao = mix(1.0, sample_channel(m.ao_tex, material_ao_channel(m), uv, uv_dx, uv_dy, cached_tex, cached), material_ao_scale(m));
+            vec3 t, bt;
+            if (m.normal_tex != TEXTURE_NONE && material_tangents(p1 - p0, p2 - p0, uv1 - uv0, uv2 - uv0, n, t, bt)) {
+                const vec3 mapped = material_normal(sample_grad(m.normal_tex, uv, uv_dx, uv_dy).rg, material_normal_scale(m), t, bt, n);
+                r_s.normal = flip ? -mapped : mapped;
             }
         }
     }
-    if (model == MODEL_UNLIT) r_s.bits |= GB_MODEL_UNLIT;
+    r_s.bits = model & GB_MODEL_MASK;
     if (max(r_s.emissive.r, max(r_s.emissive.g, r_s.emissive.b)) > 0.0) r_s.bits |= GB_FLAG_EMISSIVE;
     if (o.skin_id != SKIN_NONE) r_s.bits |= GB_FLAG_SKINNED;
     return true;
@@ -467,7 +474,7 @@ void main() {
     if (path == SHADING_PATH_LIT) {
         s.roughness = spec_aa_roughness(s.roughness, dot(nx, nx) > 0.0 ? nx - n : vec3(0.0), dot(ny, ny) > 0.0 ? ny - n : vec3(0.0));
         write_surface(ivec2(px), s);
-        if (s.roughness < GI_SPEC_ROUGH_MAX && (s.bits & GB_MODEL_UNLIT) == 0u) atomicOr(s_spec[gl_LocalInvocationIndex >> 4u], 1u << ((px.x & 3u) | ((px.y & 3u) << 2u)));
+        if (s.roughness < GI_SPEC_ROUGH_MAX && gbuffer_model(s.bits) != GB_MODEL_UNLIT) atomicOr(s_spec[gl_LocalInvocationIndex >> 4u], 1u << ((px.x & 3u) | ((px.y & 3u) << 2u)));
     }
     const uint wave_paths = subgroupOr(path);
     if (subgroupElect()) atomicOr(s_paths, wave_paths);

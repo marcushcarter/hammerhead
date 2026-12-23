@@ -33,6 +33,8 @@ enum class DebugViewOp : uint32_t {
     RADIANCE_CACHE_CELLS = 41,
     GI_SH = 42,
     GI_SH_HISTORY = 43,
+    AMBIENT_OCCLUSION = 44,
+    SHADING_MODEL = 45,
 };
 
 enum class DebugViewInputs : uint32_t {
@@ -85,8 +87,10 @@ static constexpr DebugView DEBUG_VIEWS[] = {
     { ICON_FA_CUBE, "Dev", nullptr, "DisplayColor", DebugViewOp::COPY, DebugViewInputs::SOURCE, false, true },
 
     { nullptr, "Base Color", &DV_CAT_BUFFERS, "G_Albedo", DebugViewOp::BASE_COLOR, DebugViewInputs::SOURCE | DebugViewInputs::DEPTH },
-    { nullptr, "Roughness", &DV_CAT_BUFFERS, "G_Surface", DebugViewOp::ROUGHNESS, DebugViewInputs::SOURCE | DebugViewInputs::DEPTH , true },
-    { nullptr, "Metallic", &DV_CAT_BUFFERS, "G_Surface", DebugViewOp::METALLIC, DebugViewInputs::SOURCE | DebugViewInputs::DEPTH , true },
+    { nullptr, "Roughness", &DV_CAT_BUFFERS, "G_Surface", DebugViewOp::ROUGHNESS, DebugViewInputs::SOURCE | DebugViewInputs::DEPTH },
+    { nullptr, "Metallic", &DV_CAT_BUFFERS, "G_Surface", DebugViewOp::METALLIC, DebugViewInputs::SOURCE | DebugViewInputs::DEPTH },
+    { nullptr, "Ambient Occlusion", &DV_CAT_BUFFERS, "G_Albedo", DebugViewOp::AMBIENT_OCCLUSION, DebugViewInputs::SOURCE | DebugViewInputs::DEPTH },
+    { nullptr, "Shading Model", &DV_CAT_BUFFERS, "G_Surface", DebugViewOp::SHADING_MODEL, DebugViewInputs::SOURCE | DebugViewInputs::DEPTH },
     { nullptr, "Scene Normal", &DV_CAT_BUFFERS, "G_Normal", DebugViewOp::WORLD_NORMAL, DebugViewInputs::SOURCE | DebugViewInputs::DEPTH },
     { nullptr, "Depth", &DV_CAT_BUFFERS, nullptr, DebugViewOp::DEPTH, DebugViewInputs::DEPTH },
     { nullptr, "Velocity", &DV_CAT_BUFFERS, "G_Motion", DebugViewOp::VELOCITY, DebugViewInputs::SOURCE },

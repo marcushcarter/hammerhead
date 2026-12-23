@@ -15,6 +15,7 @@
 #include <assimp/Importer.hpp>
 #include <assimp/scene.h>
 #include <assimp/material.h>
+#include <assimp/GltfMaterial.h>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -32,6 +33,10 @@ struct SlotMaps
     MapRef base;
     MapRef normal;
     MapRef opacity;
+    MapRef roughness;
+    MapRef metallic;
+    MapRef ao;
+    bool gltf = false;
     AlphaMode alpha_mode = AlphaMode::NONE;
     TextureChannel mask_channel = TextureChannel::A;
     float alpha_cutoff = 0.5f;
@@ -262,6 +267,11 @@ static SlotMaps _resolve_maps(const aiMaterial* p_mat, const MapSource& p_source
     maps.base = _find_map(p_mat, { aiTextureType_BASE_COLOR, aiTextureType_DIFFUSE }, TextureUsage::COLOR, p_source);
     maps.opacity = _find_map(p_mat, { aiTextureType_OPACITY }, TextureUsage::MASK, p_source);
     maps.normal = _find_map(p_mat, { aiTextureType_NORMALS, aiTextureType_NORMAL_CAMERA }, TextureUsage::NORMAL, p_source);
+    maps.roughness = _find_map(p_mat, { aiTextureType_DIFFUSE_ROUGHNESS }, TextureUsage::MASK, p_source);
+    maps.metallic = _find_map(p_mat, { aiTextureType_METALNESS }, TextureUsage::MASK, p_source);
+    maps.ao = _find_map(p_mat, { aiTextureType_AMBIENT_OCCLUSION, aiTextureType_LIGHTMAP }, TextureUsage::MASK, p_source);
+    aiString tag;
+    maps.gltf = p_mat->Get("$mat.gltf.alphaMode", 0, 0, tag) == AI_SUCCESS;
     _resolve_alpha(p_mat, maps);
     if (maps.alpha_mode == AlphaMode::BLEND && _is_hair(p_mat)) maps.alpha_mode = AlphaMode::NONE;
     if (maps.alpha_mode == AlphaMode::NONE) maps.opacity = {};
@@ -284,6 +294,9 @@ static std::vector<TextureCooker::Job> _texture_jobs(const ModelCooker::Job& p_j
         refs.push_back(m.base);
         refs.push_back(m.normal);
         refs.push_back(m.opacity);
+        refs.push_back(m.roughness);
+        refs.push_back(m.metallic);
+        refs.push_back(m.ao);
     }
     for (const MapRef& r : refs) {
         if (r.source.empty()) continue;
@@ -371,6 +384,56 @@ static glm::vec3 _base_color(const aiMaterial* p_mat)
     return glm::vec3(_linear_to_srgb(c.r), _linear_to_srgb(c.g), _linear_to_srgb(c.b));
 }
 
+static float _factor(const aiMaterial* p_mat, const char* p_key, unsigned int p_type, unsigned int p_index, float p_fallback)
+{
+    float f = p_fallback;
+    p_mat->Get(p_key, p_type, p_index, f);
+    return std::clamp(f, 0.0f, 1.0f);
+}
+
+static void _build_surface(const std::vector<TextureCooker::Job>& p_textures, const aiMaterial* p_mat, const SlotMaps& p_maps, Material& r_m)
+{
+    r_m.normal_texture = _texture_guid(p_textures, p_maps.normal);
+    r_m.roughness_texture = _texture_guid(p_textures, p_maps.roughness);
+    r_m.metallic_texture = _texture_guid(p_textures, p_maps.metallic);
+    r_m.ao_texture = _texture_guid(p_textures, p_maps.ao);
+
+    const bool packed = p_maps.gltf || (!p_maps.roughness.source.empty() && p_maps.roughness.source == p_maps.metallic.source);
+    r_m.roughness_channel = packed ? TextureChannel::G : TextureChannel::R;
+    r_m.metallic_channel = packed ? TextureChannel::B : TextureChannel::R;
+    if (!r_m.roughness_texture.valid()) r_m.roughness_channel = MaterialParams{}.roughness_channel;
+    if (!r_m.metallic_texture.valid()) r_m.metallic_channel = MaterialParams{}.metallic_channel;
+
+    const bool factors = p_maps.gltf;
+    r_m.roughness = r_m.roughness_texture.valid() && !factors ? 1.0f : _factor(p_mat, AI_MATKEY_ROUGHNESS_FACTOR, MaterialParams{}.roughness);
+    r_m.metallic = r_m.metallic_texture.valid() && !factors ? 1.0f : _factor(p_mat, AI_MATKEY_METALLIC_FACTOR, MaterialParams{}.metallic);
+    r_m.normal_scale = _factor(p_mat, AI_MATKEY_GLTF_TEXTURE_SCALE(aiTextureType_NORMALS, 0), 1.0f);
+    r_m.ao_scale = _factor(p_mat, AI_MATKEY_GLTF_TEXTURE_STRENGTH(aiTextureType_LIGHTMAP, 0), 1.0f);
+}
+
+static void _update_surface(const Material& p_fresh, Material& r_m)
+{
+    if (p_fresh.normal_texture.valid() || !r_m.normal_texture.valid()) {
+        r_m.normal_texture = p_fresh.normal_texture;
+        r_m.normal_scale = p_fresh.normal_scale;
+    }
+    if (p_fresh.roughness_texture.valid() || !r_m.roughness_texture.valid()) {
+        r_m.roughness_texture = p_fresh.roughness_texture;
+        r_m.roughness_channel = p_fresh.roughness_channel;
+        r_m.roughness = p_fresh.roughness;
+    }
+    if (p_fresh.metallic_texture.valid() || !r_m.metallic_texture.valid()) {
+        r_m.metallic_texture = p_fresh.metallic_texture;
+        r_m.metallic_channel = p_fresh.metallic_channel;
+        r_m.metallic = p_fresh.metallic;
+    }
+    if (p_fresh.ao_texture.valid() || !r_m.ao_texture.valid()) {
+        r_m.ao_texture = p_fresh.ao_texture;
+        r_m.ao_channel = p_fresh.ao_channel;
+        r_m.ao_scale = p_fresh.ao_scale;
+    }
+}
+
 static Material _build_material(const std::vector<TextureCooker::Job>& p_textures, const aiMaterial* p_mat, const SlotMaps& p_maps)
 {
     Material m;
@@ -383,6 +446,7 @@ static Material _build_material(const std::vector<TextureCooker::Job>& p_texture
     if (m.alpha_mode == AlphaMode::BLEND) m.opacity = _base_opacity(p_mat);
     if (m.alpha_mode != AlphaMode::NONE) m.mask_texture = _texture_guid(p_textures, p_maps.opacity.source.empty() ? p_maps.base : p_maps.opacity);
     m.base_color_texture = _texture_guid(p_textures, p_maps.base);
+    _build_surface(p_textures, p_mat, p_maps, m);
     aiString name;
     if (p_mat->Get(AI_MATKEY_NAME, name) == AI_SUCCESS && _is_eye_name(name.C_Str())) {
         m.shading_model = ShadingModel::EYE;
@@ -430,6 +494,7 @@ static std::vector<Guid> _import_materials(const ModelCooker::Job& p_job, const 
                 m.opacity = fresh.opacity;
                 m.two_sided = fresh.two_sided;
                 if (fresh.base_color_texture.valid()) m.base_color_texture = fresh.base_color_texture;
+                _update_surface(fresh, m);
                 const bool custom_mask = m.mask_texture.valid() && !fresh.mask_texture.valid()
                     && std::none_of(p_textures.begin(), p_textures.end(), [&](const TextureCooker::Job& p_tex) { return p_tex.guid == m.mask_texture; });
                 if (!custom_mask) {

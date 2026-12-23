@@ -12,7 +12,7 @@ namespace hh {
 
 enum class AlphaMode : uint8_t { NONE, MASKED, BLEND };
 
-enum class ShadingModel : uint8_t { DEFAULT_LIT, UNLIT, EYE, HAIR, COUNT };
+enum class ShadingModel : uint8_t { DEFAULT_LIT, UNLIT, EYE, HAIR, SUBSURFACE, COUNT };
 
 const char* alpha_mode_name(AlphaMode p_mode);
 AlphaMode alpha_mode_from_name(const std::string& p_name, AlphaMode p_fallback);
@@ -43,6 +43,21 @@ struct MaterialParams
     float strand_variation = 1.0f;
     float root_darkening = 1.0f;
 
+    Guid normal_texture;
+    Guid roughness_texture;
+    Guid metallic_texture;
+    Guid ao_texture;
+    float normal_scale = 1.0f;
+    float roughness = 0.5f;
+    float metallic = 0.0f;
+    float ao_scale = 1.0f;
+    TextureChannel roughness_channel = TextureChannel::G;
+    TextureChannel metallic_channel = TextureChannel::B;
+    TextureChannel ao_channel = TextureChannel::R;
+
+    bool has_metallic() const { return alpha_mode == AlphaMode::BLEND || shading_model == ShadingModel::DEFAULT_LIT; }
+    bool has_surface() const { return alpha_mode == AlphaMode::BLEND || shading_model != ShadingModel::UNLIT; }
+
     bool operator==(const MaterialParams&) const = default;
 };
 
@@ -63,9 +78,9 @@ struct Material : MaterialParams
     template <typename F>
     void for_each_texture(F&& p_fn) const
     {
-        if (mask_texture.valid()) p_fn(mask_texture);
-        if (base_color_texture.valid()) p_fn(base_color_texture);
-        if (flow_texture.valid()) p_fn(flow_texture);
+        for (const Guid g : { mask_texture, base_color_texture, flow_texture, normal_texture, roughness_texture, metallic_texture, ao_texture }) {
+            if (g.valid()) p_fn(g);
+        }
     }
 
     Error load(const std::filesystem::path& p_path);

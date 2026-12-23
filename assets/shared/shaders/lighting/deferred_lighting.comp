@@ -49,10 +49,6 @@ layout(push_constant, scalar) uniform Push {
 #include "lighting/gi_sh.glsl"
 #include "lighting/contact_shadow.glsl"
 
-float specular_occlusion(float p_n_dot_v, float p_visibility, float p_roughness) {
-    return clamp(pow(p_n_dot_v + p_visibility, exp2(-16.0 * p_roughness - 1.0)) - 1.0 + p_visibility, 0.0, 1.0);
-}
-
 const float GI_UPSAMPLE_DEPTH_SIGMA = 0.05;
 
 bool gi_diffuse_sh(ivec2 p_pixel, out GiSh r_sh) {
@@ -194,7 +190,7 @@ void main() {
     vec3 emissive = vec3(0.0);
     if ((bits & GB_FLAG_EMISSIVE) != 0u && pc.emissive_index != SS_NONE) emissive = gbuffer_unpack_rgb9e5(texelFetch(u_utextures[nonuniformEXT(pc.emissive_index)], p, 0).x) * pc.direct_light.light_scale;
 
-    if ((bits & GB_MODEL_UNLIT) != 0u) {
+    if (gbuffer_model(bits) == GB_MODEL_UNLIT) {
         {
             const vec2 uv_ap = (vec2(p) + 0.5) / vec2(pc.width, pc.height);
             const vec2 ndc_ap = uv_ap * 2.0 - 1.0;
@@ -241,7 +237,7 @@ void main() {
         vec3 reflected;
         if (gi_fetch(pc.specular_index, p, true, roughness, reflected)) specular_light = mix(reflected, rough_light, smoothstep(GI_SPEC_ROUGH_FADE, GI_SPEC_ROUGH_MAX, roughness));
     }
-    const vec3 ambient = diffuse * irradiance * occlusion + (pc.reflections != 0u ? brdf_env(f0, roughness, n_dot_v) * specular_light * specular_occlusion(n_dot_v, occlusion, roughness) : vec3(0.0));
+    const vec3 ambient = diffuse * irradiance * occlusion + (pc.reflections != 0u ? brdf_env(f0, roughness, n_dot_v) * specular_light * brdf_specular_occlusion(n_dot_v, occlusion, roughness) : vec3(0.0));
     const float view_distance = distance(world, pc.camera.position.xyz);
     vec3 color = sky_apply_aerial(pc.direct_light, (direct + ambient + emissive) * pc.camera.pre_exposure, (vec2(p) + 0.5) / vec2(pc.width, pc.height), view_distance, pc.camera.pre_exposure);
     imageStore(u_storage_rgba16f[pc.out_slot], p, vec4(min(color, vec3(HDR_MAX)), 1.0));

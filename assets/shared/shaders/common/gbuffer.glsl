@@ -19,9 +19,12 @@ vec3 gbuffer_decode_normal(vec2 e) {
     return normalize(n);
 }
 
+const uint GB_MODEL_MASK = 0xFu;
 const uint GB_MODEL_UNLIT = 1u;
-const uint GB_FLAG_EMISSIVE = 2u;
-const uint GB_FLAG_SKINNED = 4u;
+const uint GB_FLAG_EMISSIVE = 1u << 4u;
+const uint GB_FLAG_SKINNED = 1u << 5u;
+
+uint gbuffer_model(uint p_bits) { return p_bits & GB_MODEL_MASK; }
 
 float gbuffer_pack_bits(uint p_bits) { return float(p_bits) * (1.0 / 255.0); }
 uint gbuffer_unpack_bits(float p_v) { return uint(p_v * 255.0 + 0.5); }
