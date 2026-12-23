@@ -100,6 +100,8 @@ static constexpr DebugView DEBUG_VIEWS[] = {
     { nullptr, "Contact Shadow", &DV_CAT_SHADOWS, nullptr, DebugViewOp::CONTACT_SHADOW, DebugViewInputs::LIT | DebugViewInputs::DEPTH | DebugViewInputs::GBUFFER , true },
     { nullptr, "Shadow Cascades", &DV_CAT_SHADOWS, nullptr, DebugViewOp::SHADOW_CASCADES, DebugViewInputs::SHADOWS | DebugViewInputs::LIT | DebugViewInputs::DEPTH | DebugViewInputs::GBUFFER },
 
+    { nullptr, "Screen Ambient Occlusion", &DV_CAT_GI, "SSGI_Light", DebugViewOp::GI_VISIBILITY, DebugViewInputs::SOURCE | DebugViewInputs::LIT },
+    { nullptr, "Near GI", &DV_CAT_GI, "SSGI_Light", DebugViewOp::GI_RADIANCE, DebugViewInputs::SOURCE | DebugViewInputs::LIT },
     { nullptr, "Diffuse GI Samples", &DV_CAT_GI, "GI_DiffuseSample", DebugViewOp::GI_RADIANCE, DebugViewInputs::SOURCE | DebugViewInputs::LIT , true },
     { nullptr, "Diffuse GI ReSTIR", &DV_CAT_GI, "GI_DiffuseRestir", DebugViewOp::GI_RADIANCE, DebugViewInputs::SOURCE | DebugViewInputs::LIT , true },
     { nullptr, "Diffuse GI Resolve", &DV_CAT_GI, "GI_DiffuseCurrent", DebugViewOp::GI_SH, DebugViewInputs::SOURCE | DebugViewInputs::LIT | DebugViewInputs::DEPTH | DebugViewInputs::GBUFFER , true },

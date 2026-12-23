@@ -1,6 +1,7 @@
 #include <core/rendering/features/lighting/lighting_feature.h>
 #include <core/rendering/features/lighting/sun_shadow_feature.h>
 #include <core/rendering/features/lighting/subsurface_feature.h>
+#include <core/rendering/features/lighting/ssgi_feature.h>
 #include <core/rendering/features/lighting/diffuse_gi_feature.h>
 #include <core/rendering/features/lighting/specular_gi_feature.h>
 #include <core/rendering/frame_data.h>
@@ -29,6 +30,8 @@ struct LightingPush {
     uint32_t guide_index;
     uint32_t diffuse_guide_index;
     uint32_t subsurface_slot;
+    uint32_t ssgi_index;
+    uint32_t ssgi_guide_index;
 };
 static_assert(sizeof(LightingPush) <= drivers::DeviceDriverVulkan::BindlessHeap::PUSH_CONSTANT_SIZE);
 
@@ -61,6 +64,9 @@ void LightingFeature::_create_lighting_pass()
         b.read_buffer("Camera", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_UNIFORM_READ_BIT);
         b.read_buffer("DirectLight", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_UNIFORM_READ_BIT);
         SunShadowFeature::read(b);
+        for (const char* name : { SsgiFeature::LIGHT_NAMES[0], SsgiFeature::GUIDE_NAMES[0] }) {
+            if (b.graph->image_resource(name)) _read_compute(b, name);
+        }
         if (b.graph->image_resource(DiffuseGIFeature::OUTPUT_NAME) && b.graph->image_resource(DiffuseGIFeature::GUIDE_NAMES[0])) {
             _read_compute(b, DiffuseGIFeature::OUTPUT_NAME);
             _read_compute(b, DiffuseGIFeature::GUIDE_NAMES[0]);
@@ -104,6 +110,10 @@ void LightingFeature::_create_lighting_pass()
         pc.frame = frame;
         auto* subsurface = cl.graph->image(SubsurfaceFeature::LIGHT_NAME);
         pc.subsurface_slot = subsurface ? subsurface->bindless_storage : UINT32_MAX;
+        auto* ssgi_light = cl.graph->image_resource(SsgiFeature::LIGHT_NAMES[0]) ? cl.graph->image(SsgiFeature::LIGHT_NAMES[0]) : nullptr;
+        auto* ssgi_guide = cl.graph->image_resource(SsgiFeature::GUIDE_NAMES[0]) ? cl.graph->image(SsgiFeature::GUIDE_NAMES[0]) : nullptr;
+        pc.ssgi_index = ssgi_light && ssgi_guide ? ssgi_light->bindless_sampled : UINT32_MAX;
+        pc.ssgi_guide_index = ssgi_guide ? ssgi_guide->bindless_sampled : UINT32_MAX;
         pc.contact = ctx->frame->sun_contact ? 1u : 0u;
         pc.reflections = ctx->frame->reflections ? 1u : 0u;
         static const char* NAMES[SHADING_TILE_TYPES] = { "Deferred lighting (sky)", "Deferred lighting (lit)", "Deferred lighting (mixed)" };
