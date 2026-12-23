@@ -39,6 +39,12 @@ struct MaterialParams
     float iris_radius = 0.23f;
     float iris_depth = 0.45f;
     float pupil_size = 0.28f;
+    float cornea_roughness = 0.05f;
+    float sclera_roughness = 0.16f;
+    float iris_caustic = 1.0f;
+    float lid_shadow = 1.0f;
+    float vein_softness = 0.45f;
+    float corner_redness = 1.0f;
 
     Guid flow_texture;
     float strand_variation = 1.0f;
@@ -58,6 +64,7 @@ struct MaterialParams
 
     ShadingModel active_model() const { return alpha_mode == AlphaMode::BLEND ? ShadingModel::DEFAULT_LIT : shading_model; }
     bool has_metallic() const { return active_model() == ShadingModel::DEFAULT_LIT; }
+    bool has_roughness() const { return active_model() != ShadingModel::EYE; }
     bool has_surface() const { return active_model() != ShadingModel::UNLIT; }
 
     bool operator==(const MaterialParams&) const = default;

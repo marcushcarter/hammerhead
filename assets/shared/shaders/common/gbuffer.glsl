@@ -21,10 +21,23 @@ vec3 gbuffer_decode_normal(vec2 e) {
 
 const uint GB_MODEL_MASK = 0xFu;
 const uint GB_MODEL_UNLIT = 1u;
+const uint GB_MODEL_EYE = 2u;
 const uint GB_FLAG_EMISSIVE = 1u << 4u;
 const uint GB_FLAG_SKINNED = 1u << 5u;
 
 uint gbuffer_model(uint p_bits) { return p_bits & GB_MODEL_MASK; }
+
+const float GB_EYE_RADIUS_MAX = 2.0;
+
+uint gbuffer_pack_eye(vec3 p_axis, float p_radius) {
+    const uvec2 q = uvec2(clamp(gbuffer_encode_normal(p_axis), vec2(0.0), vec2(1.0)) * 4095.0 + 0.5);
+    return q.x | (q.y << 12u) | (uint(clamp(p_radius / GB_EYE_RADIUS_MAX, 0.0, 1.0) * 255.0 + 0.5) << 24u);
+}
+
+vec3 gbuffer_unpack_eye(uint p_v, out float r_radius) {
+    r_radius = float(p_v >> 24u) * (GB_EYE_RADIUS_MAX / 255.0);
+    return gbuffer_decode_normal(vec2(uvec2(p_v, p_v >> 12u) & 0xFFFu) * (1.0 / 4095.0));
+}
 
 float gbuffer_pack_bits(uint p_bits) { return float(p_bits) * (1.0 / 255.0); }
 uint gbuffer_unpack_bits(float p_v) { return uint(p_v * 255.0 + 0.5); }

@@ -101,6 +101,15 @@ bool gi_fetch(uint p_index, ivec2 p_pixel, bool p_specular, float p_roughness, o
 
 const float PI = 3.14159265359;
 const float HDR_MAX = 60000.0;
+const float EYE_F0 = 0.03;
+const float EYE_AXIS_BLEND = 0.3;
+const float EYE_WRAP = 0.15;
+const float EYE_SUN_ROUGHNESS = 0.05;
+const float EYE_SUN_MAX = 6.0;
+const float EYE_REFLECTION = 1.4;
+const float EYE_LIMBUS_IN = 0.92;
+const float EYE_LIMBUS_OUT = 1.04;
+const float EYE_IRIS_SLOPE = 0.45;
 const vec3 DEV_SKY = vec3(1.1, 1.15, 1.25);
 const vec3 DEV_GROUND = vec3(0.45);
 
@@ -116,6 +125,28 @@ float sun_shadow_maps(vec3 p_world, vec3 p_n) {
 float contact_shadow(ivec2 p_pixel, vec3 p_world, vec3 p_n, vec3 p_l) {
     if (pc.contact == 0u) return 1.0;
     return contact_shadow_trace(pc.camera, pc.depth_index, ivec2(pc.width, pc.height), pc.frame, p_pixel, p_world, p_n, p_l);
+}
+
+vec3 eye_shade(ivec2 p_pixel, vec3 p_world, vec3 p_n, vec3 p_v, vec3 p_l, vec3 p_albedo, float p_roughness, float p_occlusion, float p_caustic) {
+    float r;
+    const vec3 axis = gbuffer_unpack_eye(texelFetch(u_utextures[nonuniformEXT(pc.emissive_index)], p_pixel, 0).x, r);
+    const float iris = 1.0 - smoothstep(EYE_LIMBUS_IN, EYE_LIMBUS_OUT, r);
+    const vec3 body_n = normalize(mix(p_n, axis, EYE_AXIS_BLEND));
+    const float wrap = clamp(dot(body_n, p_l) * (1.0 - EYE_WRAP) + EYE_WRAP, 0.0, 1.0);
+    const float shadow = wrap > 0.0 ? sun_shadow_maps(p_world, p_n) : 0.0;
+    const float n_dot_l = clamp(dot(p_n, p_l), 0.0, 1.0);
+    const float n_dot_v = max(dot(p_n, p_v), 1e-4);
+
+    const vec3 radial = p_n - axis * dot(p_n, axis);
+    const vec3 light_side = p_l - axis * dot(p_l, axis);
+    const float across = clamp(-dot(radial * inversesqrt(max(dot(radial, radial), 1e-8)), light_side), 0.0, 1.0);
+    const float caustic = 1.1 * across * smoothstep(0.1, 0.45, r * EYE_IRIS_SLOPE) * clamp(dot(axis, p_l) + 0.3, 0.0, 1.0) * shadow;
+    const vec3 albedo = p_albedo * mix(1.0, 0.75 + caustic, iris * p_caustic);
+
+    vec3 color = albedo * (pc.direct_light.illuminance * (wrap * shadow / PI) + sky_ambient(pc.direct_light, body_n)) * p_occlusion;
+    if (n_dot_l > 0.0 && shadow > 0.0) color += min(brdf_specular(p_n, p_v, p_l, vec3(EYE_F0), brdf_alpha(min(p_roughness + EYE_SUN_ROUGHNESS, 1.0), pc.direct_light.angular_radius)) * n_dot_l, vec3(EYE_SUN_MAX)) * pc.direct_light.illuminance * shadow;
+    if (pc.reflections != 0u) color += sky_specular(pc.direct_light, reflect(-p_v, p_n), p_roughness) * (brdf_env(vec3(EYE_F0), p_roughness, n_dot_v) * p_occlusion * EYE_REFLECTION);
+    return color;
 }
 
 vec3 dev_world(ivec2 p_pixel, float p_depth) {
@@ -212,6 +243,13 @@ void main() {
     const vec3 v = normalize(pc.camera.position.xyz - world);
     const vec3 l = -pc.direct_light.direction;
     const float n_dot_v = max(dot(n, v), 1e-4);
+
+    if (gbuffer_model(bits) == GB_MODEL_EYE && pc.emissive_index != SS_NONE) {
+        const vec3 eye = eye_shade(p, world, n, v, l, albedo, roughness, ao, surface.z);
+        const vec3 lit = sky_apply_aerial(pc.direct_light, eye * pc.camera.pre_exposure, (vec2(p) + 0.5) / vec2(pc.width, pc.height), distance(world, pc.camera.position.xyz), pc.camera.pre_exposure);
+        imageStore(u_storage_rgba16f[pc.out_slot], p, vec4(min(lit, vec3(HDR_MAX)), 1.0));
+        return;
+    }
 
     const float n_dot_l = clamp(dot(n, l), 0.0, 1.0);
     float shadow = 1.0;

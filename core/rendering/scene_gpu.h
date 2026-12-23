@@ -251,8 +251,9 @@ struct GPUMaterial
     uint32_t metallic_tex;
     uint32_t ao_tex;
     uint32_t surface;
+    uint32_t model_extra;
 };
-static_assert(sizeof(GPUMaterial) == 52, "GPUMaterial layout changed");
+static_assert(sizeof(GPUMaterial) == 56, "GPUMaterial layout changed");
 
 inline uint32_t material_unorm8(float p_v)
 {

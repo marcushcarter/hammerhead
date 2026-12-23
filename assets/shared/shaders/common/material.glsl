@@ -30,6 +30,7 @@ struct Material {
     uint metallic_tex;
     uint ao_tex;
     uint surface;
+    uint model_extra;
 };
 
 layout(buffer_reference, scalar) readonly buffer MaterialBuffer { Material data[]; };

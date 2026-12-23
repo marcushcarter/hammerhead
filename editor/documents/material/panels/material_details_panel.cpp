@@ -41,7 +41,7 @@ static bool _surface(EditorContext& ctx, Material& r_m)
     const MaterialParams defaults;
     bool changed = asset_field(ctx, "Normal Map", "###mat_normal_tex", r_m.normal_texture, AssetType::TEXTURE);
     if (r_m.normal_texture.valid()) changed |= ImGui::SliderFloat("Normal Scale", &r_m.normal_scale, 0.0f, 1.0f);
-    changed |= _scaled_map(ctx, "Roughness Map", "Roughness Scale", "Roughness", "###mat_rough_tex", r_m.roughness_texture, r_m.roughness_channel, r_m.roughness, defaults.roughness);
+    if (r_m.has_roughness()) changed |= _scaled_map(ctx, "Roughness Map", "Roughness Scale", "Roughness", "###mat_rough_tex", r_m.roughness_texture, r_m.roughness_channel, r_m.roughness, defaults.roughness);
     if (r_m.has_metallic()) changed |= _scaled_map(ctx, "Metallic Map", "Metallic Scale", "Metallic", "###mat_metal_tex", r_m.metallic_texture, r_m.metallic_channel, r_m.metallic, defaults.metallic);
     changed |= asset_field(ctx, "AO Map", "###mat_ao_tex", r_m.ao_texture, AssetType::TEXTURE, nullptr, r_m.ao_texture.valid() ? &r_m.ao_channel : nullptr);
     if (r_m.ao_texture.valid()) changed |= ImGui::SliderFloat("AO Scale", &r_m.ao_scale, 0.0f, 1.0f);
@@ -56,6 +56,12 @@ static bool _eye(Material& r_m)
     changed |= ImGui::SliderFloat("Iris Radius", &r_m.iris_radius, 0.01f, 0.5f);
     changed |= ImGui::SliderFloat("Iris Depth", &r_m.iris_depth, 0.0f, 1.0f);
     changed |= ImGui::SliderFloat("Pupil Size", &r_m.pupil_size, 0.05f, 0.95f);
+    changed |= ImGui::SliderFloat("Iris Caustic", &r_m.iris_caustic, 0.0f, 1.0f);
+    changed |= ImGui::SliderFloat("Cornea Roughness", &r_m.cornea_roughness, 0.0f, 1.0f);
+    changed |= ImGui::SliderFloat("Sclera Roughness", &r_m.sclera_roughness, 0.0f, 1.0f);
+    changed |= ImGui::SliderFloat("Vein Softness", &r_m.vein_softness, 0.0f, 1.0f);
+    changed |= ImGui::SliderFloat("Corner Redness", &r_m.corner_redness, 0.0f, 1.0f);
+    changed |= ImGui::SliderFloat("Lid Shadow", &r_m.lid_shadow, 0.0f, 1.0f);
     return changed;
 }
 
@@ -101,7 +107,7 @@ void MaterialDetailsPanel::_draw_warnings(EditorContext& ctx)
     if (m.active_model() == ShadingModel::HAIR && _is_color(ctx, m.flow_texture)) ui_warning("Flow Map is imported as Color: set its usage to Linear");
     if (m.has_surface()) {
         if (_is_color(ctx, m.normal_texture)) ui_warning("Normal Map is imported as Color: set its usage to Normal");
-        if (_is_color(ctx, m.roughness_texture)) ui_warning("Roughness Map is imported as Color: set its usage to Mask");
+        if (m.has_roughness() && _is_color(ctx, m.roughness_texture)) ui_warning("Roughness Map is imported as Color: set its usage to Mask");
         if (m.has_metallic() && _is_color(ctx, m.metallic_texture)) ui_warning("Metallic Map is imported as Color: set its usage to Mask");
         if (_is_color(ctx, m.ao_texture)) ui_warning("AO Map is imported as Color: set its usage to Mask");
     }

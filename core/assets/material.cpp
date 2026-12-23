@@ -115,6 +115,12 @@ void _fields(P& m, V&& v)
     v("iris_radius", m.iris_radius);
     v("iris_depth", m.iris_depth);
     v("pupil_size", m.pupil_size);
+    v("cornea_roughness", m.cornea_roughness);
+    v("sclera_roughness", m.sclera_roughness);
+    v("iris_caustic", m.iris_caustic);
+    v("lid_shadow", m.lid_shadow);
+    v("vein_softness", m.vein_softness);
+    v("corner_redness", m.corner_redness);
     v("flow_texture", m.flow_texture);
     v("strand_variation", m.strand_variation);
     v("root_darkening", m.root_darkening);
