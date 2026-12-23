@@ -2,7 +2,6 @@
 #include <core/assets/asset_common.h>
 #include <core/io/file_io.h>
 #include <toml++/toml.hpp>
-#include <cstddef>
 #include <cstring>
 #include <sstream>
 #include <string>
@@ -62,9 +61,6 @@ struct LegacyParams
 };
 static_assert(sizeof(LegacyParams) == 40 && sizeof(LegacyParams) != sizeof(MaterialParams));
 
-constexpr size_t PARAMS_SIZE_NO_SURFACE = offsetof(MaterialParams, normal_texture);
-static_assert(PARAMS_SIZE_NO_SURFACE != sizeof(LegacyParams));
-
 struct Reader
 {
     toml::node_view<const toml::node> section;
@@ -120,7 +116,6 @@ void _fields(P& m, V&& v)
     v("iris_depth", m.iris_depth);
     v("pupil_size", m.pupil_size);
     v("flow_texture", m.flow_texture);
-    v("hair_color", m.hair_color);
     v("strand_variation", m.strand_variation);
     v("root_darkening", m.root_darkening);
     v("normal_texture", m.normal_texture);
@@ -152,6 +147,7 @@ Error Material::load(const std::filesystem::path& p_path)
     *this = Material{};
     guid = Guid::from_string(asset["guid"].value_or(std::string{}));
     _fields(static_cast<MaterialParams&>(*this), Reader{ t[asset_type_section(AssetType::MATERIAL)] });
+    if (active_model() == ShadingModel::HAIR) Reader{ t[asset_type_section(AssetType::MATERIAL)] }("hair_color", color);
 
     if (const toml::table* rec = t["import"].as_table()) {
         import.source = (*rec)["source"].value_or(std::string{});
@@ -190,8 +186,8 @@ Error Material::load_cooked(const std::filesystem::path& p_path)
     if (!read_cooked_asset(p_path, AssetType::MATERIAL, header, payload)) return FAILED;
 
     MaterialParams p;
-    if (payload.size() == sizeof(MaterialParams) || payload.size() == PARAMS_SIZE_NO_SURFACE) {
-        std::memcpy(&p, payload.data(), payload.size());
+    if (payload.size() == sizeof(MaterialParams)) {
+        std::memcpy(&p, payload.data(), sizeof(p));
     } else if (payload.size() == sizeof(LegacyParams)) {
         LegacyParams old;
         std::memcpy(&old, payload.data(), sizeof(old));

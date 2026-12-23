@@ -118,7 +118,6 @@ GPUMaterial MaterialCache::_build(const Material& p_material, const TextureCache
         g.model_params = packUnorm4x8(vec4(m.iris_radius, m.iris_depth, m.pupil_size, 0.0f));
     }
     if (hair) {
-        g.model_color = instance_tint(vec4(m.hair_color, 1.0f));
         g.model_data = tex(m.flow_texture);
         g.model_params = packUnorm4x8(vec4(m.strand_variation, m.root_darkening, 0.0f, 0.0f));
     }

@@ -343,7 +343,7 @@ bool resolve_surface(uint p_vis, vec2 p_ndc, vec3 p_dir, vec3 p_dir_dx, vec3 p_d
         r_s.albedo = vec3(1.0);
     } else {
         const bool flow = model == MODEL_HAIR && m.model_data != TEXTURE_NONE;
-        if (model != MODEL_EYE) r_s.albedo *= srgb_to_linear(unpackUnorm4x8(model == MODEL_HAIR ? m.model_color : m.color).rgb);
+        if (model != MODEL_EYE) r_s.albedo *= srgb_to_linear(unpackUnorm4x8(m.color).rgb);
         r_s.roughness = material_roughness(m);
         r_s.metallic = material_metallic(m);
         if (material_has(m, MATERIAL_FLAG_UV)) {

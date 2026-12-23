@@ -19,6 +19,8 @@ AlphaMode alpha_mode_from_name(const std::string& p_name, AlphaMode p_fallback);
 const char* shading_model_name(ShadingModel p_model);
 ShadingModel shading_model_from_name(const std::string& p_name, ShadingModel p_fallback);
 
+static constexpr glm::vec3 DEFAULT_HAIR_COLOR = glm::vec3(0.45f, 0.196f, 0.1f);
+
 struct MaterialParams
 {
     AlphaMode alpha_mode = AlphaMode::NONE;
@@ -39,7 +41,6 @@ struct MaterialParams
     float pupil_size = 0.28f;
 
     Guid flow_texture;
-    glm::vec3 hair_color = glm::vec3(0.45f, 0.196f, 0.1f);
     float strand_variation = 1.0f;
     float root_darkening = 1.0f;
 
@@ -55,8 +56,9 @@ struct MaterialParams
     TextureChannel metallic_channel = TextureChannel::B;
     TextureChannel ao_channel = TextureChannel::R;
 
-    bool has_metallic() const { return alpha_mode == AlphaMode::BLEND || shading_model == ShadingModel::DEFAULT_LIT; }
-    bool has_surface() const { return alpha_mode == AlphaMode::BLEND || shading_model != ShadingModel::UNLIT; }
+    ShadingModel active_model() const { return alpha_mode == AlphaMode::BLEND ? ShadingModel::DEFAULT_LIT : shading_model; }
+    bool has_metallic() const { return active_model() == ShadingModel::DEFAULT_LIT; }
+    bool has_surface() const { return active_model() != ShadingModel::UNLIT; }
 
     bool operator==(const MaterialParams&) const = default;
 };

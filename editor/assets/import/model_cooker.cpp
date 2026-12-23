@@ -453,7 +453,7 @@ static Material _build_material(const std::vector<TextureCooker::Job>& p_texture
         if (!m.base_color_texture.valid()) m.iris_color = DEFAULT_IRIS_COLOR;
     } else if (_is_hair(p_mat)) {
         m.shading_model = ShadingModel::HAIR;
-        m.hair_color = m.base_color_texture.valid() ? glm::vec3(1.0f) : m.color;
+        if (m.base_color_texture.valid()) m.color = glm::vec3(1.0f);
     }
     return m;
 }
@@ -490,7 +490,7 @@ static std::vector<Guid> _import_materials(const ModelCooker::Job& p_job, const 
             if (p_job.settings.update_materials) {
                 const Material fresh = _build_material(p_textures, mat, p_maps[s]);
                 Material& m = e.material;
-                m.color = fresh.color;
+                if (m.shading_model != ShadingModel::HAIR) m.color = fresh.color;
                 m.opacity = fresh.opacity;
                 m.two_sided = fresh.two_sided;
                 if (fresh.base_color_texture.valid()) m.base_color_texture = fresh.base_color_texture;
@@ -506,7 +506,6 @@ static std::vector<Guid> _import_materials(const ModelCooker::Job& p_job, const 
                 if (m.shading_model == ShadingModel::DEFAULT_LIT && fresh.shading_model != ShadingModel::DEFAULT_LIT) {
                     m.shading_model = fresh.shading_model;
                     if (!m.base_color_texture.valid()) m.iris_color = fresh.iris_color;
-                    m.hair_color = fresh.hair_color;
                 }
                 if (m.save(p_job.session->stage(*p_job.project, e.path, m.guid, false, false).asset) != Error::OK) {
                     log_write("ModelCooker: failed to write '%s'.", e.path.string().c_str());
