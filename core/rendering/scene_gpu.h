@@ -173,7 +173,8 @@ struct SkinInstance
     uint32_t slot;
     uint32_t morphs;
     uint32_t morph_base;
-    uint32_t _pad[2];
+    uint32_t face;
+    uint32_t _pad;
 };
 static_assert(sizeof(SkinInstance) == 64, "SkinInstance layout changed");
 inline constexpr uint32_t SKIN_VIEW_SPLIT = 0x80000000u;

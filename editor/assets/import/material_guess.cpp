@@ -70,7 +70,9 @@ static constexpr std::string_view PACKED_MAP[] = { "orm", "arm", "occlusionrough
 static constexpr std::string_view OPACITY_MAP[] = { "opacity", "alpha" };
 static constexpr std::string_view FLOW_MAP[] = { "flow", "flowmap", "direction" };
 static constexpr std::string_view BACKLIGHT_MAP[] = { "translucency", "translucent", "transmission", "transmittance", "subsurface", "sss", "backlight" };
-static constexpr Words MAP_WORDS[] = { BASE_MAP, NORMAL_MAP, NORMAL_DX_MAP, ROUGHNESS_MAP, METALLIC_MAP, AO_MAP, PACKED_MAP, OPACITY_MAP, FLOW_MAP, BACKLIGHT_MAP };
+static constexpr std::string_view FACE_MASK_MAP[] = { "facemask", "blush", "blushmask" };
+static constexpr std::string_view WRINKLE_MAP[] = { "wrinkle", "wrinkles", "wrinklenormal" };
+static constexpr Words MAP_WORDS[] = { BASE_MAP, NORMAL_MAP, NORMAL_DX_MAP, ROUGHNESS_MAP, METALLIC_MAP, AO_MAP, PACKED_MAP, OPACITY_MAP, FLOW_MAP, BACKLIGHT_MAP, FACE_MASK_MAP, WRINKLE_MAP };
 
 static constexpr std::string_view NAME_PREFIXES[] = { "m", "mi", "mat", "t", "tex" };
 static constexpr std::string_view NAME_SUFFIXES[] = { "mat", "material" };
@@ -221,6 +223,24 @@ bool material_image_is_roughness(const std::filesystem::path& p_path)
 {
     const std::vector<std::string> t = _tokens(p_path.stem().string());
     return std::any_of(t.begin(), t.end(), [](const std::string& w) { return w == "rough" || w == "roughness"; });
+}
+
+bool material_image_color(const std::filesystem::path& p_path, glm::vec3& r_color)
+{
+    auto img = ImageIO::load_from_file<uint8_t, 4>(p_path.wstring());
+    if (!img.valid()) return false;
+    const uint8_t* px = reinterpret_cast<const uint8_t*>(img.pixels);
+    double sum[3] = {};
+    double weight = 0.0;
+    for (size_t i = 0; i < (size_t)img.width * img.height; i++) {
+        const uint8_t* p = px + i * 4;
+        for (int c = 0; c < 3; c++) sum[c] += (double)p[c] * p[3];
+        weight += p[3];
+    }
+    ImageIO::free_image(img);
+    if (weight <= 0.0) return false;
+    r_color = glm::vec3((float)(sum[0] / weight), (float)(sum[1] / weight), (float)(sum[2] / weight)) / 255.0f;
+    return true;
 }
 
 bool material_image_is_black(const std::filesystem::path& p_path)

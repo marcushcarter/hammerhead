@@ -1,4 +1,4 @@
-#include <editor/documents/mesh/character_speech.h>
+#include <core/animation/character_speech.h>
 #include <algorithm>
 #include <iterator>
 #include <span>

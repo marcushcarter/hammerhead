@@ -107,6 +107,13 @@ static bool _model_section(EditorContext& ctx, Material& r_m, bool p_open)
     if (model == ShadingModel::SKIN) {
         changed |= ImGui::SliderFloat("Scatter Radius", &r_m.scatter_radius, 0.0f, 20.0f, "%.1f mm");
         changed |= ImGui::SliderFloat("Translucency", &r_m.translucency, 0.0f, 1.0f);
+        changed |= asset_field(ctx, "Face Mask", "###mat_face_mask_tex", r_m.face_mask_texture, AssetType::TEXTURE);
+        if (r_m.face_mask_texture.valid()) {
+            changed |= _color("Blush Color", r_m.blush_color);
+            changed |= ImGui::SliderFloat("Blush", &r_m.blush, 0.0f, 1.0f);
+            changed |= asset_field(ctx, "Wrinkle Map", "###mat_wrinkle_tex", r_m.wrinkle_texture, AssetType::TEXTURE);
+            if (r_m.wrinkle_texture.valid()) changed |= ImGui::SliderFloat("Wrinkle Scale", &r_m.wrinkle_scale, 0.0f, 1.0f);
+        }
     }
     if (r_m.has_surface()) changed |= _surface(ctx, r_m);
     return changed;
@@ -120,6 +127,10 @@ void MaterialDetailsPanel::_draw_warnings(EditorContext& ctx)
         ui_warning("Masked with no mask texture: renders as opaque");
     }
     if (m.active_model() == ShadingModel::HAIR && _is_color(ctx, m.flow_texture)) ui_warning("Flow Map is imported as Color: set its usage to Linear");
+    if (m.active_model() == ShadingModel::SKIN) {
+        if (_is_color(ctx, m.face_mask_texture)) ui_warning("Face Mask is imported as Color: set its usage to Linear");
+        if (_is_color(ctx, m.wrinkle_texture)) ui_warning("Wrinkle Map is imported as Color: set its usage to Normal");
+    }
     if (m.active_model() == ShadingModel::FOLIAGE) {
         if (!m.two_sided) ui_warning("Foliage without Two Sided: single-plane leaves vanish from behind");
         if (_is_color(ctx, m.backlight_texture)) ui_warning("Backlight Map is imported as Color: set its usage to Mask");

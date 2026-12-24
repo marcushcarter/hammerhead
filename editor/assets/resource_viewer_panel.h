@@ -42,6 +42,7 @@ struct ResourceViewerPanel : Panel
         bool character = false;
         bool cycle_expressions = false;
         uint32_t chosen_expression = 0;
+        int32_t chosen_breathing = -1;
         bool talking = false;
     };
 

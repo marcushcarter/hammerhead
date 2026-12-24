@@ -18,12 +18,14 @@
 
 namespace hh {
 
+static constexpr float SLOT_LABEL_SHARE = 0.4f;
+
 void MeshDetailsPanel::_draw_warnings(EditorContext& ctx)
 {
     (void)ctx;
     const RigPreview& rig = tab->rig_preview;
     if (rig.skinned && rig.missing_joints) ui_warning("%u of %u joints aren't in this skeleton", rig.missing_joints, (uint32_t)rig.rig.joints.size());
-    if (tab->character && tab->idle.ready && !tab->idle.has_shapes) ui_warning("No face shapes in this mesh, so it can't blink. Reimport it to add them.");
+    if (tab->character && tab->idle.ready && !tab->idle.face.has_shapes) ui_warning("No face shapes in this mesh, so it can't blink. Reimport it to add them.");
     const uint32_t slots = tab->mesh_stats.slots;
     uint32_t empty = 0;
     for (uint32_t i = 0; i < slots; ++i) {
@@ -67,11 +69,15 @@ void MeshDetailsPanel::draw_contents(EditorContext& ctx)
         if (locked) ImGui::BeginDisabled();
         if (material_count == 0) ImGui::TextDisabled("No material slots");
         bool changed = false;
+        const auto slot_label = [&](uint32_t p_slot) {
+            return mesh_slot_label(tab->slot_names, p_slot) + (p_slot < tab->mesh_stats.slots ? ":" : " (unused):");
+        };
+        float label_w = 0.0f;
+        for (uint32_t i = 0; i < material_count; ++i) label_w = std::max(label_w, ImGui::CalcTextSize(slot_label(i).c_str()).x);
+        label_w = std::min(label_w, ImGui::GetContentRegionAvail().x * SLOT_LABEL_SHARE);
         for (uint32_t i = 0; i < material_count; ++i) {
             char id[32];
             std::snprintf(id, sizeof(id), "###mesh_material_%u", i);
-            char slot[32];
-            std::snprintf(slot, sizeof(slot), i < tab->mesh_stats.slots ? "Slot %u" : "Slot %u (unused)", i);
             Guid m = i < mats.size() ? mats[i] : Guid{};
             const ImVec2 row_min = ImGui::GetCursorScreenPos();
             const ImVec2 row_max(row_min.x + ImGui::GetContentRegionAvail().x, row_min.y + ImGui::GetFrameHeightWithSpacing());
@@ -85,7 +91,12 @@ void MeshDetailsPanel::draw_contents(EditorContext& ctx)
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Edit this material");
             ImGui::PopID();
             ImGui::SameLine();
-            if (asset_field(ctx, slot, id, m, AssetType::MATERIAL)) {
+            const float label_x = ImGui::GetCursorPosX();
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted(ui_ellipsize(slot_label(i).c_str(), label_w).c_str());
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Slot %u: %s", i, mesh_slot_label(tab->slot_names, i).c_str());
+            ImGui::SameLine(label_x + label_w + ImGui::GetStyle().ItemSpacing.x);
+            if (asset_field(ctx, nullptr, id, m, AssetType::MATERIAL)) {
                 if (i >= mats.size()) mats.resize(i + 1);
                 mats[i] = m;
                 changed = true;

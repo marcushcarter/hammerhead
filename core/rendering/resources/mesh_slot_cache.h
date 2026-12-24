@@ -5,6 +5,7 @@
 #include <core/base/error.h>
 #include <cstdint>
 #include <filesystem>
+#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -25,6 +26,7 @@ struct MeshSlotCache
         uint32_t slot_base = 0;
         uint32_t slot_count = 0;
         std::vector<Guid> materials;
+        std::vector<std::string> slot_names;
     };
 
     drivers::DeviceDriverVulkan* dd = nullptr;

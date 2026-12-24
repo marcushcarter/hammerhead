@@ -174,6 +174,7 @@ MaterialEditor::MeshContext MaterialEditor::_mesh_context(EditorContext& ctx) co
         out.mesh = mesh->guid;
         out.materials = mesh->materials;
         out.materials.resize(std::max<size_t>(out.materials.size(), mesh->mesh_stats.slots));
+        out.slot_names = mesh->slot_names;
         out.in_viewer = true;
         return out;
     }
@@ -184,6 +185,7 @@ MaterialEditor::MeshContext MaterialEditor::_mesh_context(EditorContext& ctx) co
     if (!entry) return out;
     out.mesh = entry->mesh;
     out.materials = entry->materials;
+    out.slot_names = entry->slot_names;
     return out;
 }
 
@@ -341,10 +343,14 @@ void MaterialEditor::_draw_row(EditorContext& ctx, const MeshContext& p_context,
     } else dl->AddText(ImVec2(ImFloor(x + (icon_w - icon_size.x) * 0.5f), text_y), selected ? ui.color.accent : ui.color.text_dim, ICON_FA_PALETTE);
     x += icon_w + ui.outliner.icon_gap;
 
-    char slot[24] = {};
-    if (p_slot != NO_SLOT) std::snprintf(slot, sizeof(slot), "Slot %u", p_slot);
-    const float slot_x = ImFloor(p1.x - ui.space.xs - ui.outliner.pad_x - ImGui::CalcTextSize(slot).x);
-    dl->AddText(ImVec2(slot_x, text_y), ui.color.text_dim, slot);
+    std::string slot;
+    if (p_slot != NO_SLOT) {
+        const std::string name = mesh_slot_label(p_context.slot_names, p_slot);
+        slot = ui_ellipsize(name.c_str(), ImMax(1.0f, (p1.x - x) * SLOT_NAME_SHARE));
+        if (hovered) ImGui::SetTooltip("Slot %u: %s", p_slot, name.c_str());
+    }
+    const float slot_x = ImFloor(p1.x - ui.space.xs - ui.outliner.pad_x - ImGui::CalcTextSize(slot.c_str()).x);
+    dl->AddText(ImVec2(slot_x, text_y), ui.color.text_dim, slot.c_str());
 
     const MaterialDocument* edited = _find(p_guid);
     std::string label = entry ? entry->name : p_guid.valid() ? "Missing material" : "Empty";

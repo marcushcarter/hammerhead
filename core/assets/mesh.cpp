@@ -1496,9 +1496,10 @@ bool mesh_write_materials(const std::filesystem::path& p_bin, const std::vector<
     return mesh_replace_section(p_bin, MeshSectionType::MATERIALS, bytes);
 }
 
-bool mesh_asset_materials(const std::filesystem::path& p_mesh_asset, Guid& r_guid, std::vector<Guid>& r_materials)
+bool mesh_asset_materials(const std::filesystem::path& p_mesh_asset, Guid& r_guid, std::vector<Guid>& r_materials, std::vector<std::string>* r_slot_names)
 {
     r_materials.clear();
+    if (r_slot_names) r_slot_names->clear();
     toml::table tbl;
     try { tbl = toml::parse_file(p_mesh_asset.string()); }
     catch (const toml::parse_error&) { return false; }
@@ -1507,7 +1508,15 @@ bool mesh_asset_materials(const std::filesystem::path& p_mesh_asset, Guid& r_gui
     if (const toml::array* arr = tbl[asset_type_section(AssetType::MESH)]["materials"].as_array()) {
         for (const toml::node& n : *arr) r_materials.push_back(Guid::from_string(n.value_or(std::string{})));
     }
+    const toml::array* names = r_slot_names ? tbl[asset_type_section(AssetType::MESH)]["slot_names"].as_array() : nullptr;
+    if (names) for (const toml::node& n : *names) r_slot_names->push_back(n.value_or(std::string{}));
     return r_guid.valid();
+}
+
+std::string mesh_slot_label(const std::vector<std::string>& p_slot_names, uint32_t p_slot)
+{
+    if (p_slot < p_slot_names.size() && !p_slot_names[p_slot].empty()) return p_slot_names[p_slot];
+    return "Slot " + std::to_string(p_slot);
 }
 
 bool mesh_save_asset_materials(const std::filesystem::path& p_mesh_asset, const std::vector<Guid>& p_materials)

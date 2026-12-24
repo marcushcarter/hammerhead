@@ -122,7 +122,14 @@ GPUMaterial MaterialCache::_build(const Material& p_material, const TextureCache
         g.model_data = tex(m.flow_texture);
         g.model_params = packUnorm4x8(vec4(m.strand_variation, m.root_darkening, m.hair_specular / HAIR_SPECULAR_MAX, m.hair_backlight));
     }
-    if (m.active_model() == ShadingModel::SKIN) g.model_params = packUnorm4x8(vec4(m.scatter_radius / SCATTER_RADIUS_MAX_MM, m.translucency, 0.0f, 0.0f));
+    const bool skin = m.active_model() == ShadingModel::SKIN;
+    const bool face = skin && m.face_mask_texture.valid();
+    if (skin) {
+        g.model_params = packUnorm4x8(vec4(m.scatter_radius / SCATTER_RADIUS_MAX_MM, m.translucency, m.wrinkle_scale, 0.0f));
+        g.model_color = instance_tint(vec4(m.blush_color, m.blush));
+        g.model_data = face ? tex(m.face_mask_texture) : TEXTURE_NONE;
+        g.model_extra = face && m.wrinkle_scale > 0.0f ? tex(m.wrinkle_texture) : TEXTURE_NONE;
+    }
     const bool foliage = m.active_model() == ShadingModel::FOLIAGE;
     if (foliage) {
         g.model_color = instance_tint(vec4(m.backlight_color, m.backlight));
@@ -132,7 +139,7 @@ GPUMaterial MaterialCache::_build(const Material& p_material, const TextureCache
     if (m.has_surface()) {
         const bool metallic = m.has_metallic();
         g.normal_tex = m.normal_scale > 0.0f ? tex(m.normal_texture) : TEXTURE_NONE;
-        if (!eye && g.normal_tex != TEXTURE_NONE) g.model_extra = floatBitsToUint(p_textures.normal_detail_of(m.normal_texture));
+        if (!eye && !skin && g.normal_tex != TEXTURE_NONE) g.model_extra = floatBitsToUint(p_textures.normal_detail_of(m.normal_texture));
         g.roughness_tex = m.has_roughness() ? tex(m.roughness_texture) : TEXTURE_NONE;
         g.metallic_tex = metallic && m.metallic > 0.0f ? tex(m.metallic_texture) : TEXTURE_NONE;
         g.ao_tex = m.ao_scale > 0.0f ? tex(m.ao_texture) : TEXTURE_NONE;
@@ -149,7 +156,7 @@ GPUMaterial MaterialCache::_build(const Material& p_material, const TextureCache
             | ((uint32_t)m.roughness_channel << MATERIAL_ROUGHNESS_CHANNEL_SHIFT)
             | ((uint32_t)m.metallic_channel << MATERIAL_METALLIC_CHANNEL_SHIFT)
             | ((uint32_t)m.ao_channel << MATERIAL_AO_CHANNEL_SHIFT)
-            | (eye || hair || g.mask_tex != TEXTURE_NONE || g.base_tex != TEXTURE_NONE || surface_maps ? MATERIAL_FLAG_UV : 0u);
+            | (eye || hair || face || g.mask_tex != TEXTURE_NONE || g.base_tex != TEXTURE_NONE || surface_maps ? MATERIAL_FLAG_UV : 0u);
     return g;
 }
 

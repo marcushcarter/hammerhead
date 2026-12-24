@@ -369,7 +369,8 @@ bool mesh_replace_section(const std::filesystem::path& p_bin, MeshSectionType p_
 
 bool mesh_read_materials(const std::filesystem::path& p_bin, std::vector<Guid>& r_materials, Guid* r_guid = nullptr);
 bool mesh_write_materials(const std::filesystem::path& p_bin, const std::vector<Guid>& p_materials);
-bool mesh_asset_materials(const std::filesystem::path& p_mesh_asset, Guid& r_guid, std::vector<Guid>& r_materials);
+bool mesh_asset_materials(const std::filesystem::path& p_mesh_asset, Guid& r_guid, std::vector<Guid>& r_materials, std::vector<std::string>* r_slot_names = nullptr);
+std::string mesh_slot_label(const std::vector<std::string>& p_slot_names, uint32_t p_slot);
 bool mesh_save_asset_materials(const std::filesystem::path& p_mesh_asset, const std::vector<Guid>& p_materials);
 
 

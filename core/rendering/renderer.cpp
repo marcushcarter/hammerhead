@@ -776,7 +776,7 @@ static uint32_t _skin_reserve(FrameData& r_frame, FrameData::EntityCache& r_cach
     const uint32_t skin_id = (uint32_t)r_frame.skins_scratch.size();
     r_frame.skins_scratch.push_back(SkinInstance{ vec3(0.0f), r_cache.joint_base, vec3(0.0f), joint_count | flags, p_instance_id,
         ranged ? r_cache.skin_vertex_base : 0u, ranged ? r_cache.skin_vertex_size : 0u, ranged ? r_cache.skin_slot : SKIN_SLOT_NONE,
-        active ? p_geometry.morphs(p_mesh_index) : MORPH_NONE, r_cache.joint_base + morph_first, {} });
+        active ? p_geometry.morphs(p_mesh_index) : MORPH_NONE, r_cache.joint_base + morph_first, glm::packUnorm4x8(vec4(p_pose.blush, p_pose.wrinkles)), 0u });
     r_frame.skin_jobs.push_back({ p_entity_index, skin_id, &p_pose, p_mesh_index, p_continuous });
     return skin_id;
 }

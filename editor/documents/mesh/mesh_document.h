@@ -8,6 +8,7 @@
 #include <IconsFontAwesome6.h>
 #include <filesystem>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace hh {
@@ -25,10 +26,12 @@ struct MeshDocument : AssetDocument
     RigPreview rig_preview;
     CharacterIdle idle;
     bool character = false;
+    bool detect_character = false;
 
     std::vector<Guid> materials;
     std::vector<Guid> saved_materials;
     std::vector<Guid> _preview_materials;
+    std::vector<std::string> slot_names;
 
     std::filesystem::file_time_type _stats_time{};
     double _stats_poll = -1.0e9;
@@ -49,6 +52,8 @@ struct MeshDocument : AssetDocument
     uint32_t highlighted_slot() const;
     void _frame(EditorContext& ctx);
     void _update_character();
+    void _frame_head();
+    void reframe();
 
     bool materials_dirty() const { return materials != saved_materials; }
     // The mesh itself is fixed at import; only its material slots are edited here.

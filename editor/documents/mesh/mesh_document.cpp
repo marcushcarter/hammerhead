@@ -32,7 +32,7 @@ Error MeshDocument::create(EditorContext& ctx)
     preview.static_version++;
     preview.add<PoseComponent>(_preview_entity);
     Guid asset_guid;
-    mesh_asset_materials(path, asset_guid, saved_materials);
+    mesh_asset_materials(path, asset_guid, saved_materials, &slot_names);
     materials = saved_materials;
     _preview_materials = materials;
     ctx.renderer->mesh_slots.set(_preview_model, guid, _preview_materials);
@@ -74,6 +74,10 @@ void MeshDocument::tick(EditorContext& ctx, float)
         rig_preview.apply(preview, _preview_entity);
         _applied_version = rig_preview.version;
         idle.bind(rig_preview.skeleton_data(), rig_preview.morph_names);
+        if (detect_character && idle.ready) {
+            detect_character = false;
+            character = idle.face.has_shapes && idle.face.has_expressions;
+        }
     }
     const bool keep_view = orbit.keep_view;
     if (!_character_shown || !idle.ready) _frame(ctx);
@@ -100,11 +104,7 @@ void MeshDocument::_update_character()
     if (show && !_character_shown) {
         _static_orbit = orbit;
         orbit.camera.fov_y = radians(HEAD_VIEW_FOV);
-        orbit.target = idle.rest_eyes + HEAD_VIEW_OFFSET * idle.scale;
-        orbit.distance = glm::clamp(HEAD_VIEW_DISTANCE * idle.scale, orbit.min_distance, orbit.max_distance);
-        orbit.yaw = 0.0f;
-        orbit.pitch = 0.0f;
-        orbit.update();
+        _frame_head();
     }
     if (!show && _character_shown) {
         if (_static_orbit) {
@@ -117,14 +117,39 @@ void MeshDocument::_update_character()
         orbit.update();
         if (rig_preview.skeleton_data().joint_count()) rig_preview.pose(rig_preview.skeleton_data().rest.data());
         rig_preview.pose_morphs({});
+        rig_preview.blush = 0.0f;
+        rig_preview.wrinkles = vec3(0.0f);
         rig_preview.apply(preview, _preview_entity);
     }
     _character_shown = show;
     if (!show) return;
     idle.update(rig_preview.skeleton_data(), ImGui::GetIO().DeltaTime, orbit.camera.position);
     rig_preview.pose(idle.local.data());
-    rig_preview.pose_morphs(idle.weights);
+    rig_preview.pose_morphs(idle.face.weights);
+    rig_preview.blush = idle.face.blush;
+    rig_preview.wrinkles = idle.face.wrinkles;
     rig_preview.apply(preview, _preview_entity);
+}
+
+void MeshDocument::_frame_head()
+{
+    orbit.target = idle.rest_eyes + HEAD_VIEW_OFFSET * idle.scale;
+    orbit.distance = glm::clamp(HEAD_VIEW_DISTANCE * idle.scale, orbit.min_distance, orbit.max_distance);
+    orbit.yaw = 0.0f;
+    orbit.pitch = 0.0f;
+    orbit.update();
+}
+
+void MeshDocument::reframe()
+{
+    if (_character_shown) {
+        _frame_head();
+        return;
+    }
+    orbit.keep_view = false;
+    orbit.yaw = 0.0f;
+    orbit.pitch = OrbitCamera{}.pitch;
+    _framed = false;
 }
 
 void MeshDocument::_frame(EditorContext& ctx)
@@ -159,7 +184,10 @@ void MeshDocument::_refresh_materials(EditorContext& ctx)
     if (path.empty()) return;
     Guid asset_guid;
     std::vector<Guid> disk;
-    if (!mesh_asset_materials(path, asset_guid, disk) || disk == saved_materials) return;
+    std::vector<std::string> names;
+    if (!mesh_asset_materials(path, asset_guid, disk, &names)) return;
+    slot_names = std::move(names);
+    if (disk == saved_materials) return;
     if (!materials_dirty()) materials = disk;
     saved_materials = disk;
 }

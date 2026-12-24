@@ -29,8 +29,8 @@ struct SkinInstance {
     uint slot;
     uint morphs;
     uint morph_base;
+    uint face;
     uint _pad0;
-    uint _pad1;
 };
 
 const uint SKIN_VIEW_SPLIT = 0x80000000u;

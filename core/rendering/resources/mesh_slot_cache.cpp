@@ -35,8 +35,10 @@ Error MeshSlotCache::load(const std::filesystem::path& p_mesh_asset)
 {
     Guid guid;
     std::vector<Guid> materials;
-    if (!mesh_asset_materials(p_mesh_asset, guid, materials)) return Error::FAILED;
+    std::vector<std::string> slot_names;
+    if (!mesh_asset_materials(p_mesh_asset, guid, materials, &slot_names)) return Error::FAILED;
     set(guid, guid, materials);
+    by_guid[guid].slot_names = std::move(slot_names);
     return Error::OK;
 }
 

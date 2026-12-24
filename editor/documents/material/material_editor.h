@@ -23,9 +23,12 @@ struct MaterialEditor
     static constexpr uint32_t LIST_ROWS = 6;
     static constexpr uint32_t NO_SLOT = PreviewView::NO_SLOT;
 
+    static constexpr float SLOT_NAME_SHARE = 0.4f;
+
     struct MeshContext {
         Guid mesh;
         std::vector<Guid> materials;
+        std::vector<std::string> slot_names;
         bool in_viewer = false;
     };
 

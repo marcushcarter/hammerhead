@@ -20,6 +20,8 @@ struct RigPreview
     MeshRig rig;
     std::vector<std::string> morph_names;
     std::vector<float> morph_weights;
+    float blush = 0.0f;
+    vec3 wrinkles = vec3(0.0f);
     bool skinned = false;
     Guid skeleton;
     uint32_t missing_joints = 0;

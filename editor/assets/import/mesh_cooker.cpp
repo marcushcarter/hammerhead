@@ -1455,6 +1455,16 @@ bool MeshCooker::load_settings(const std::filesystem::path& p_mesh_asset, CookSe
     return true;
 }
 
+static std::string _slot_name(const aiMaterial* p_material)
+{
+    aiString name;
+    if (p_material->Get(AI_MATKEY_NAME, name) != AI_SUCCESS) return {};
+    std::string out = name.C_Str();
+    const bool utf8 = out.empty() || MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, out.data(), (int)out.size(), nullptr, 0) > 0;
+    std::erase_if(out, [&](char c) { return (unsigned char)c < 0x20 || c == 0x7F || (!utf8 && (unsigned char)c >= 0x80); });
+    return out;
+}
+
 Error MeshCooker::cook_scene(const Job& p_job, const aiScene* p_scene)
 {
     using enum Error;
@@ -1568,6 +1578,9 @@ Error MeshCooker::cook_scene(const Job& p_job, const aiScene* p_scene)
     toml::array slots;
     for (Guid m : p_job.materials) slots.push_back(m.valid() ? m.to_string() : std::string{});
     tbl[asset_type_section(AssetType::MESH)].as_table()->insert_or_assign("materials", std::move(slots));
+    toml::array slot_names;
+    for (uint32_t index : material_slots(p_scene)) slot_names.push_back(_slot_name(p_scene->mMaterials[index]));
+    tbl[asset_type_section(AssetType::MESH)].as_table()->insert_or_assign("slot_names", std::move(slot_names));
     std::string text; { std::ostringstream ss; ss << tbl; text = ss.str(); }
     if (!write_file_atomic(p_job.dst_mesh_asset, text.data(), text.size())) return FAILED;
 

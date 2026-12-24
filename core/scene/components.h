@@ -38,6 +38,8 @@ struct PoseComponent
     std::vector<mat4> skin;
     std::vector<mat4> view_skin;
     std::vector<float> morphs;
+    float blush = 0.0f;
+    vec3 wrinkles = vec3(0.0f);
     std::vector<JointTransform> local;
     std::vector<mat4> joints;
     Guid skeleton;

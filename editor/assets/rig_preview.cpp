@@ -91,7 +91,10 @@ void RigPreview::pose_morphs(const std::vector<float>& p_weights)
 void RigPreview::apply(Scene& r_world, Entity p_entity) const
 {
     PoseComponent* pose = r_world.try_get<PoseComponent>(p_entity);
-    if (!pose || (pose->skin == _skin && pose->morphs == morph_weights)) return;
+    if (!pose) return;
+    pose->blush = blush;
+    pose->wrinkles = wrinkles;
+    if (pose->skin == _skin && pose->morphs == morph_weights) return;
     pose->skin = _skin;
     pose->morphs = morph_weights;
     pose->skin_revision++;

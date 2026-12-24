@@ -40,6 +40,8 @@ struct SlotMaps
     MapRef ao;
     MapRef flow;
     MapRef backlight;
+    MapRef face_mask;
+    MapRef wrinkle;
     bool gltf = false;
     bool packed = false;
     bool found_roughness = false;
@@ -82,7 +84,7 @@ static constexpr float CUTOUT_CUTOFF_MIN = 0.1f;
 static constexpr float CUTOUT_PEAK_PERCENTILE = 0.95f;
 static constexpr const char* EMBEDDED_DIR = "Embedded";
 static constexpr glm::vec3 DEFAULT_IRIS_COLOR = glm::vec3(0.45f, 0.30f, 0.18f);
-static constexpr glm::vec3 DEFAULT_BROW_COLOR = glm::vec3(0.267f, 0.106f, 0.043f);
+static constexpr glm::vec3 DEFAULT_BROW_COLOR = glm::vec3(0.17f, 0.13f, 0.10f);
 static constexpr glm::vec3 DEFAULT_LASH_COLOR = glm::vec3(0.141f, 0.106f, 0.094f);
 static constexpr float FBX_DEFAULT_SHININESS = 20.0f;
 static constexpr float TRANSMISSIVE_MIN = 0.5f;
@@ -312,6 +314,10 @@ static void _find_near_maps(const aiMaterial* p_mat, const MapSource& p_source, 
     fill(r_maps.opacity, MapKind::OPACITY, TextureUsage::MASK);
     if (r_maps.kind == MaterialKind::HAIR) fill(r_maps.flow, MapKind::FLOW, TextureUsage::LINEAR);
     if (r_maps.kind == MaterialKind::FOLIAGE) fill(r_maps.backlight, MapKind::BACKLIGHT, TextureUsage::MASK);
+    if (r_maps.kind == MaterialKind::SKIN) {
+        fill(r_maps.face_mask, MapKind::FACE_MASK, TextureUsage::LINEAR);
+        fill(r_maps.wrinkle, MapKind::WRINKLE, TextureUsage::NORMAL);
+    }
 }
 
 static SlotMaps _resolve_maps(const aiMaterial* p_mat, const MapSource& p_source)
@@ -365,6 +371,8 @@ static std::vector<TextureCooker::Job> _texture_jobs(const ModelCooker::Job& p_j
         refs.push_back(m.ao);
         refs.push_back(m.flow);
         refs.push_back(m.backlight);
+        refs.push_back(m.face_mask);
+        refs.push_back(m.wrinkle);
     }
     for (const MapRef& r : refs) {
         if (r.source.empty()) continue;
@@ -551,6 +559,8 @@ static void _update_model(const Material& p_fresh, Material& r_m)
     fill(&MaterialParams::cast_shadows);
     fill(&MaterialParams::scatter_radius);
     fill(&MaterialParams::translucency);
+    fill(&MaterialParams::face_mask_texture);
+    fill(&MaterialParams::wrinkle_texture);
     fill(&MaterialParams::backlight_texture);
 }
 
@@ -572,6 +582,8 @@ static FreshMaterial _build_material(const std::vector<TextureCooker::Job>& p_te
     m.base_color_texture = _texture_guid(p_textures, p_maps.base);
     m.flow_texture = _texture_guid(p_textures, p_maps.flow);
     m.backlight_texture = _texture_guid(p_textures, p_maps.backlight);
+    m.face_mask_texture = _texture_guid(p_textures, p_maps.face_mask);
+    m.wrinkle_texture = _texture_guid(p_textures, p_maps.wrinkle);
     m.two_sided |= m.shading_model == ShadingModel::FOLIAGE;
     _build_surface(p_textures, p_mat, p_maps, fresh);
 
@@ -581,7 +593,10 @@ static FreshMaterial _build_material(const std::vector<TextureCooker::Job>& p_te
         else material_iris_find(p_maps.base.source, m);
     } else if (m.shading_model == ShadingModel::HAIR) {
         if (m.base_color_texture.valid() && material_image_is_black(p_maps.base.source)) m.base_color_texture = {};
-        if (white && (m.flow_texture.valid() || !m.base_color_texture.valid())) m.color = p_maps.kind == MaterialKind::BROW ? DEFAULT_BROW_COLOR : p_maps.kind == MaterialKind::LASH ? DEFAULT_LASH_COLOR : DEFAULT_HAIR_COLOR;
+        if (white && (m.flow_texture.valid() || !m.base_color_texture.valid())) {
+            m.color = p_maps.kind == MaterialKind::BROW ? DEFAULT_BROW_COLOR : p_maps.kind == MaterialKind::LASH ? DEFAULT_LASH_COLOR : DEFAULT_HAIR_COLOR;
+            if (m.base_color_texture.valid()) material_image_color(p_maps.base.source, m.color);
+        }
     }
     return fresh;
 }
