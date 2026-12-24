@@ -30,6 +30,7 @@ struct ResourceViewerPanel : Panel
     static constexpr float CHECKER_SIZE = 12.0f;
     static constexpr float SCRUB_MIN_W = 60.0f;
     static constexpr float MESH_FIELD_EMS = 12.0f;
+    static constexpr float CAPTION_SCALE = 1.25f;
 
     struct View { VkImageView view = VK_NULL_HANDLE; uint8_t mask = 0; };
     struct Tab {
@@ -41,6 +42,7 @@ struct ResourceViewerPanel : Panel
         bool character = false;
         bool cycle_expressions = false;
         uint32_t chosen_expression = 0;
+        bool talking = false;
     };
 
     ViewerKind kind = ViewerKind::NONE;
@@ -110,6 +112,7 @@ struct ResourceViewerPanel : Panel
 
     void _draw_document_canvas(EditorContext& ctx, ImVec2 p_min, ImVec2 p_max);
     void _draw_mesh_strip(ImVec2 p_origin);
+    void _draw_caption(const char* p_text, ImVec2 p_min, ImVec2 p_max);
     void _draw_animation_controls(ToolbarRow& r_bar, float p_reserve);
 
     void _draw_empty(ImVec2 p_min, ImVec2 p_max, const char* p_text);

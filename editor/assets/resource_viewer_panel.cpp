@@ -226,6 +226,7 @@ bool ResourceViewerPanel::open_document(EditorContext& ctx, ViewerKind p_kind, G
         m.character = tabs[tab].character;
         m.idle.cycle_expressions = tabs[tab].cycle_expressions;
         m.idle.chosen_expression = (CharacterIdle::Expression)tabs[tab].chosen_expression;
+        m.idle.talking = tabs[tab].talking;
     }
     kind = p_kind;
     guid = p_guid;
@@ -523,12 +524,28 @@ void ResourceViewerPanel::_draw_document_canvas(EditorContext& ctx, ImVec2 p_min
     const float header_h = stats ? ImGui::GetTextLineHeight() * 2.0f + ui.space.xs : 0.0f;
     if (const MeshDocument* m = mesh(); m && m->idle.ready) {
         _draw_mesh_strip(ImVec2(p_min.x, p_min.y + header_h));
+        if (m->character && m->idle.caption) _draw_caption(m->idle.caption, p_min, p_max);
         return;
     }
     if (stats || _title.empty()) return;
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->PushClipRect(p_min, p_max, true);
     dl->AddText(ImVec2(p_min.x + ui.space.md, p_min.y + ui.space.md), ui.color.text_dim, _title.c_str());
+    dl->PopClipRect();
+}
+
+void ResourceViewerPanel::_draw_caption(const char* p_text, ImVec2 p_min, ImVec2 p_max)
+{
+    const UiStyle& ui = ui_style();
+    ImFont* font = ImGui::GetFont();
+    const float size = ImGui::GetFontSize() * CAPTION_SCALE;
+    const float wrap = std::max((p_max.x - p_min.x) * 0.8f, 1.0f);
+    const ImVec2 extent = font->CalcTextSizeA(size, FLT_MAX, wrap, p_text);
+    const ImVec2 at(std::floor((p_min.x + p_max.x - extent.x) * 0.5f), std::floor(p_max.y - extent.y - ui.space.md * 2.0f));
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    dl->PushClipRect(p_min, p_max, true);
+    dl->AddText(font, size, ImVec2(at.x + 1.0f, at.y + 1.0f), IM_COL32(0, 0, 0, 200), p_text, nullptr, wrap);
+    dl->AddText(font, size, at, IM_COL32_WHITE, p_text, nullptr, wrap);
     dl->PopClipRect();
 }
 
@@ -565,11 +582,14 @@ void ResourceViewerPanel::_draw_mesh_strip(ImVec2 p_origin)
             ImGui::EndPopup();
         }
         ui_menu_pop_style();
+        const char* talk_tooltip = idle.has_mouth ? "Talk: says a line that fits the current face" : "Talk: this mesh has no mouth shapes";
+        if (strip.button("##mesh_talk", ICON_FA_COMMENT, talk_tooltip, idle.has_mouth && idle.talking, idle.has_mouth)) idle.talking = !idle.talking;
     }
     strip.end();
     tabs[tab].character = m->character;
     tabs[tab].cycle_expressions = m->idle.cycle_expressions;
     tabs[tab].chosen_expression = m->idle.chosen_expression;
+    tabs[tab].talking = m->idle.talking;
 }
 
 void ResourceViewerPanel::_draw_animation_controls(ToolbarRow& r_bar, float p_reserve)
