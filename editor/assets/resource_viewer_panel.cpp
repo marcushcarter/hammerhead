@@ -221,7 +221,12 @@ bool ResourceViewerPanel::open_document(EditorContext& ctx, ViewerKind p_kind, G
     doc->viewport.drag.can_zoom = p_kind == ViewerKind::MESH;
     document = std::move(doc);
     if (tab < 0) tabs.push_back({ p_kind, p_guid, p_path, nullptr });
-    else if (p_kind == ViewerKind::MESH) static_cast<MeshDocument&>(*document).character = tabs[tab].character;
+    else if (p_kind == ViewerKind::MESH) {
+        MeshDocument& m = static_cast<MeshDocument&>(*document);
+        m.character = tabs[tab].character;
+        m.idle.cycle_expressions = tabs[tab].cycle_expressions;
+        m.idle.chosen_expression = (CharacterIdle::Expression)tabs[tab].chosen_expression;
+    }
     kind = p_kind;
     guid = p_guid;
     path = p_path;
@@ -536,8 +541,35 @@ void ResourceViewerPanel::_draw_mesh_strip(ImVec2 p_origin)
     strip.begin(p_origin);
     if (strip.button("##mesh_static", ICON_FA_CUBE, "Static", !m->character)) m->character = false;
     if (strip.button("##mesh_character", ICON_FA_USER, "Character: idle motion, framed on the head", m->character)) m->character = true;
+    if (m->character) {
+        CharacterIdle& idle = m->idle;
+        const char* tooltip = idle.has_expressions ? "Auto expressions: blend from one face to the next. Right-click to pick a face" : "Auto expressions: this mesh has no matching face shapes";
+        strip.separator();
+        const bool active = idle.has_expressions && (idle.cycle_expressions || idle.chosen_expression != CharacterIdle::NEUTRAL);
+        if (strip.button("##mesh_expressions", ICON_FA_FACE_SMILE, tooltip, active, idle.has_expressions)) {
+            idle.cycle_expressions = !idle.cycle_expressions;
+            idle.chosen_expression = CharacterIdle::NEUTRAL;
+        }
+        ui_menu_push_style();
+        if (idle.has_expressions && ImGui::BeginPopupContextItem("##expression_menu")) {
+            if (ImGui::MenuItem("Auto", nullptr, idle.cycle_expressions)) {
+                idle.cycle_expressions = true;
+                idle.chosen_expression = CharacterIdle::NEUTRAL;
+            }
+            ImGui::Separator();
+            for (uint32_t e = 0; e < CharacterIdle::EXPRESSION_COUNT; ++e) {
+                if (!ImGui::MenuItem(CharacterIdle::EXPRESSION_NAMES[e], nullptr, !idle.cycle_expressions && idle.chosen_expression == e)) continue;
+                idle.cycle_expressions = false;
+                idle.chosen_expression = (CharacterIdle::Expression)e;
+            }
+            ImGui::EndPopup();
+        }
+        ui_menu_pop_style();
+    }
     strip.end();
     tabs[tab].character = m->character;
+    tabs[tab].cycle_expressions = m->idle.cycle_expressions;
+    tabs[tab].chosen_expression = m->idle.chosen_expression;
 }
 
 void ResourceViewerPanel::_draw_animation_controls(ToolbarRow& r_bar, float p_reserve)

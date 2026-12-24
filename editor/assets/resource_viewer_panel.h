@@ -39,6 +39,8 @@ struct ResourceViewerPanel : Panel
         std::unique_ptr<AssetDocument> document;
         ViewportView view;
         bool character = false;
+        bool cycle_expressions = false;
+        uint32_t chosen_expression = 0;
     };
 
     ViewerKind kind = ViewerKind::NONE;

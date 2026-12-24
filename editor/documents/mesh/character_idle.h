@@ -25,6 +25,12 @@ struct CharacterIdle
         SHAPE_COUNT
     };
 
+    enum Expression : uint32_t { NEUTRAL, SMILING, LAUGH, SAD, SURPRISE, ANGER, DISGUST, THINK, FLIRTY, PLEASURE, EXPRESSION_COUNT };
+    static const std::array<const char*, EXPRESSION_COUNT> EXPRESSION_NAMES;
+
+    static constexpr float EXPRESSION_RATE = 5.5f;
+    static constexpr float EXPRESSION_HOLD_MIN = 2.2f;
+    static constexpr float EXPRESSION_HOLD_MAX = 4.7f;
     static constexpr float EYE_SPACING = 0.0578f;
     static constexpr float SMILE = 0.28f;
     static constexpr float MAX_WEIGHT = 1.3f;
@@ -36,6 +42,9 @@ struct CharacterIdle
     std::array<int32_t, SHAPE_COUNT> shapes{};
     bool ready = false;
     bool has_shapes = false;
+    bool has_expressions = false;
+    bool cycle_expressions = false;
+    Expression chosen_expression = NEUTRAL;
     float scale = 1.0f;
     glm::vec3 rest_eyes = glm::vec3(0.0f);
     std::vector<JointTransform> local;
@@ -50,6 +59,10 @@ struct CharacterIdle
     float _blink = -1.0f;
     float _next_saccade = 0.5f;
     bool _double_blink = false;
+    std::array<std::vector<float>, EXPRESSION_COUNT> _expression_weights;
+    std::array<float, EXPRESSION_COUNT> _expression_levels{};
+    Expression _expression = NEUTRAL;
+    float _next_expression = 0.0f;
     glm::vec2 _saccade = glm::vec2(0.0f);
     glm::vec2 _eye = glm::vec2(0.0f);
     glm::vec2 _head = glm::vec2(0.0f);
@@ -57,7 +70,10 @@ struct CharacterIdle
     float _range(float p_min, float p_max);
     float _blink_amount(float p_dt);
     void _turn(const Skeleton& p_skeleton, Joint p_joint, const glm::quat& p_rotation);
-    void _set(Shape p_left, uint32_t p_side, float p_weight);
+    void _bind_expressions(const std::vector<std::string>& p_shapes);
+    glm::vec2 _blend_expressions(float p_dt);
+    void _scale(Shape p_left, uint32_t p_side, float p_factor);
+    void _add(Shape p_left, uint32_t p_side, float p_weight);
     bool bind(const Skeleton& p_skeleton, const std::vector<std::string>& p_shapes);
     void update(const Skeleton& p_skeleton, float p_dt, const glm::vec3& p_camera);
 };
