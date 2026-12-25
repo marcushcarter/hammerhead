@@ -1,5 +1,5 @@
 #version 460
-#include "particles/particle_sim.glsl"
+#include "simulation/particles/particle_sim.glsl"
 
 layout(local_size_x = 64) in;
 

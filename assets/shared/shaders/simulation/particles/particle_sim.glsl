@@ -74,6 +74,12 @@ layout(push_constant) uniform Push {
     ParticleArgsBuffer args;
     SdfClipmapBuffer sdf;
     TerrainBuffer terrain;
+    vec2 screen_size;
+    float px_per_unit;
+    float min_radius_px;
+    uint hiz_index;
+    uint hiz_mips;
+    uint hiz_enabled;
 } pc;
 
 uint particle_hash(uint p_x) {

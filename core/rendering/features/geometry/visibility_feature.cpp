@@ -1,5 +1,5 @@
 #include <core/rendering/features/geometry/visibility_feature.h>
-#include <core/rendering/features/particles/particle_feature.h>
+#include <core/rendering/features/simulation/particle_feature.h>
 #include <core/rendering/frame_data.h>
 #include <core/rendering/resources/geometry_pool.h>
 #include <core/rendering/resources/terrain_cache.h>
@@ -663,6 +663,7 @@ void VisibilityFeature::_create_particle_passes()
     particle_cull_pass.name = "ParticleCull";
     particle_cull_pass.category = PASS_CATEGORY_CULLING;
     particle_cull_pass.setup = [](RenderGraph::Builder& b) {
+        b.read_image("HiZ", VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COMPUTE, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
         b.read_buffer(ParticleFeature::BUFFER, COMPUTE, READ);
         b.read_buffer("Camera", COMPUTE, VK_ACCESS_2_UNIFORM_READ_BIT);
         b.read_buffer(ParticleFeature::STATES, COMPUTE, READ);
@@ -677,6 +678,15 @@ void VisibilityFeature::_create_particle_passes()
         pc.states_addr = cl.graph->buffer(ParticleFeature::STATES)->device_address;
         pc.drawn_addr = cl.graph->buffer(ParticleFeature::DRAWN)->device_address;
         pc.args_addr = cl.graph->buffer(ParticleFeature::ARGS)->device_address;
+        const auto* hiz = cl.graph->image("HiZ");
+        const auto* depth = cl.graph->image("G_Depth");
+        pc.screen_size[0] = (float)depth->extent.width;
+        pc.screen_size[1] = (float)depth->extent.height;
+        pc.px_per_unit = ctx->frame->screen_px_per_unit;
+        pc.min_radius_px = contribution_culling ? particle_contribution_px : 0.0f;
+        pc.hiz_index = hiz->bindless_sampled;
+        pc.hiz_mips = hiz->mip_levels;
+        pc.hiz_enabled = hiz_build_frame ? 1u : 0u;
         cl.dd->command_bind_pipeline(cl.cmd, particle_cull_pipe);
         cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
         cl.dispatch("Particle cull", (particles.sim_count + ParticleFeature::GROUP_SIZE - 1) / ParticleFeature::GROUP_SIZE);
@@ -1232,7 +1242,7 @@ Error VisibilityFeature::create_pipelines()
     meshlet_retest_pipe = _compute_pipeline(L"SHADERS_CULLING_MESHLET_RETEST_COMP", "culling/meshlet_retest.comp");
     draw_compact_pipe = _compute_pipeline(L"SHADERS_RASTER_DRAW_COMPACT_COMP", "raster/draw_compact.comp");
     terrain_cull_pipe = _compute_pipeline(L"SHADERS_CULLING_TERRAIN_CULL_COMP", "culling/terrain_cull.comp");
-    particle_cull_pipe = _compute_pipeline(L"SHADERS_PARTICLES_CULL_COMP", "particles/cull.comp");
+    particle_cull_pipe = _compute_pipeline(L"SHADERS_SIMULATION_PARTICLES_CULL_COMP", "simulation/particles/cull.comp");
 
     {
     ctx->graph->declare_image_format("G_Visibility", VK_FORMAT_R32_UINT);
@@ -1414,7 +1424,7 @@ void VisibilityFeature::build(RenderGraph& g)
 
     const drivers::DeviceDriverVulkan::Image* hiz = g.image("HiZ");
     hiz_ok = hiz && hiz->image && hiz->mip_levels >= HIZ_TILE_MIPS && hiz->mip_levels <= 16 && hiz->extent.width % HIZ_TILE == 0 && hiz->extent.height % HIZ_TILE == 0 && hiz->extent.width / HIZ_TILE <= HIZ_TAIL_MAX && hiz->extent.height / HIZ_TILE <= HIZ_TAIL_MAX;
-    const bool occluders = ctx->frame->candidate_count >= OCCLUSION_MIN_INSTANCES || ctx->frame->meshlet_ref_capacity >= OCCLUSION_MIN_MESHLETS || (terrain_frame && ctx->terrain->patch_count >= OCCLUSION_MIN_PATCHES);
+    const bool occluders = ctx->frame->candidate_count >= OCCLUSION_MIN_INSTANCES || ctx->frame->meshlet_ref_capacity >= OCCLUSION_MIN_MESHLETS || (terrain_frame && ctx->terrain->patch_count >= OCCLUSION_MIN_PATCHES) || ctx->frame->particle_draws.sim_count >= OCCLUSION_MIN_PARTICLES;
     occlusion_frame = occlusion && occluders && !frozen;
     const bool late = occlusion_frame || freeze;
     hiz_use_prev = occlusion_frame && hiz_ok && hiz_history && ctx->frame->hiz_history_valid;

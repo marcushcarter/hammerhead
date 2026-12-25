@@ -1,4 +1,4 @@
-#include <core/rendering/instance_bvh.h>
+#include <core/rendering/bvh.h>
 #include <algorithm>
 #include <cfloat>
 
@@ -7,13 +7,13 @@ namespace hh {
 static constexpr uint32_t MAX_PLANES = 32;
 static constexpr uint32_t STACK_SIZE = 64;
 
-void InstanceBvh::clear()
+void Bvh::clear()
 {
     nodes.clear();
     order.clear();
 }
 
-void InstanceBvh::build(const std::vector<vec3>& p_min, const std::vector<vec3>& p_max)
+void Bvh::build(const std::vector<vec3>& p_min, const std::vector<vec3>& p_max)
 {
     clear();
     const uint32_t count = (uint32_t)p_min.size();
@@ -24,7 +24,7 @@ void InstanceBvh::build(const std::vector<vec3>& p_min, const std::vector<vec3>&
     _build(p_min, p_max, 0, count);
 }
 
-uint32_t InstanceBvh::_build(const std::vector<vec3>& p_min, const std::vector<vec3>& p_max, uint32_t p_first, uint32_t p_count)
+uint32_t Bvh::_build(const std::vector<vec3>& p_min, const std::vector<vec3>& p_max, uint32_t p_first, uint32_t p_count)
 {
     const uint32_t index = (uint32_t)nodes.size();
     nodes.push_back({ vec3(FLT_MAX), p_first, vec3(-FLT_MAX), p_count, NONE, NONE });
@@ -56,7 +56,7 @@ uint32_t InstanceBvh::_build(const std::vector<vec3>& p_min, const std::vector<v
     return index;
 }
 
-void InstanceBvh::cull(const vec4* p_planes, std::vector<uint32_t>& r_out, uint32_t p_count) const
+void Bvh::cull(const vec4* p_planes, std::vector<uint32_t>& r_out, uint32_t p_count) const
 {
     const uint32_t count = std::min(p_count, MAX_PLANES);
     const uint32_t all_planes = count >= 32 ? 0xFFFFFFFFu : (1u << count) - 1u;

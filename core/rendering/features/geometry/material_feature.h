@@ -10,7 +10,6 @@ struct MaterialFeature : Feature
     void destroy_resources() override;
     void build(RenderGraph& g) override;
 
-private:
     drivers::DeviceDriverVulkan::Sampler material_sampler;
     RenderGraph::Pass material_resolve_pass;
     drivers::DeviceDriverVulkan::Pipeline material_resolve_pipe;

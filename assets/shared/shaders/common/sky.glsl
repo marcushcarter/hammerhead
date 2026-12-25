@@ -20,6 +20,9 @@ const float SKY_GRADIENT_STRENGTH = 0.35;
 const float SKY_SUN_DISK_GAIN = 20.0;
 const float SKY_SUN_DISK_EDGE = 0.15;
 const uint SKY_NONE = 0xFFFFFFFFu;
+const vec3 STUDIO_BACKDROP = vec3(0.076);
+const float STUDIO_RADIANCE_LOD = 1.0;
+const float STUDIO_RADIANCE_SCALE = 0.8;
 const float SKY_MOON_ALBEDO = 0.12;
 const float SKY_STAR_CELLS = 320.0;
 const float SKY_STAR_DENSITY = 0.006;
@@ -51,7 +54,7 @@ vec3 studio_ambient(DirectLightBuffer p_light, vec3 p_n) {
 }
 
 vec3 sky_radiance(DirectLightBuffer p_light, vec3 p_dir) {
-    if (SKY_STUDIO(p_light)) return studio_sample(p_light, p_light.studio_background, p_dir, 0.0);
+    if (SKY_STUDIO(p_light)) return studio_sample(p_light, p_light.studio_specular, p_dir, STUDIO_RADIANCE_LOD) * STUDIO_RADIANCE_SCALE;
     const uint lut = p_light.sky_view_lut;
     if (lut == SKY_NONE) return sky_gradient(p_dir) * SKY_GRADIENT_STRENGTH * sky_sun_scale(p_light.illuminance);
     const vec2 uv = atmo_sky_view_uv(p_light.camera_radius, p_dir);

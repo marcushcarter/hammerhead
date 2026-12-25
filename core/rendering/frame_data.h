@@ -2,7 +2,7 @@
 #include <drivers/vulkan/device_driver_vulkan.h>
 #include <core/rendering/scene_gpu.h>
 #include <core/rendering/debug_draw.h>
-#include <core/rendering/instance_bvh.h>
+#include <core/rendering/bvh.h>
 #include <core/rendering/particle_batch.h>
 #include <core/assets/guid.h>
 #include <core/scene/scene_settings.h>
@@ -19,7 +19,7 @@ struct StaticInstances
     std::vector<uint32_t> meshlet_counts;
     std::vector<vec3> bounds_min;
     std::vector<vec3> bounds_max;
-    InstanceBvh bvh;
+    Bvh bvh;
     uint32_t meshlet_ref_capacity = 0;
 
     uint64_t version = 0;

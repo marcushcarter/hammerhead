@@ -5,7 +5,7 @@
 #include <core/rendering/features/geometry/sdf_feature.h>
 #include <core/rendering/features/geometry/visibility_feature.h>
 #include <core/rendering/features/geometry/material_feature.h>
-#include <core/rendering/features/particles/particle_feature.h>
+#include <core/rendering/features/simulation/particle_feature.h>
 #include <core/rendering/features/lighting/lighting_feature.h>
 #include <core/rendering/features/lighting/ssgi_feature.h>
 #include <core/rendering/features/lighting/subsurface_feature.h>

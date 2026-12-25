@@ -1,4 +1,4 @@
-#include <core/rendering/features/particles/particle_feature.h>
+#include <core/rendering/features/simulation/particle_feature.h>
 #include <core/rendering/features/geometry/sdf_feature.h>
 #include <core/rendering/frame_data.h>
 #include <core/rendering/resources/material_cache.h>
@@ -185,8 +185,8 @@ Error ParticleFeature::create_resources()
 
 Error ParticleFeature::create_pipelines()
 {
-    spawn_pipe = _compute_pipeline(L"SHADERS_PARTICLES_SPAWN_COMP", "particles/spawn.comp");
-    update_pipe = _compute_pipeline(L"SHADERS_PARTICLES_UPDATE_COMP", "particles/update.comp");
+    spawn_pipe = _compute_pipeline(L"SHADERS_SIMULATION_PARTICLES_SPAWN_COMP", "simulation/particles/spawn.comp");
+    update_pipe = _compute_pipeline(L"SHADERS_SIMULATION_PARTICLES_UPDATE_COMP", "simulation/particles/update.comp");
     return Error::OK;
 }
 

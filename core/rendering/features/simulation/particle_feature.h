@@ -24,7 +24,15 @@ struct ParticleFeature : Feature
         VkDeviceAddress args_addr;
         VkDeviceAddress sdf_addr;
         VkDeviceAddress terrain_addr;
+        float screen_size[2];
+        float px_per_unit;
+        float min_radius_px;
+        uint32_t hiz_index;
+        uint32_t hiz_mips;
+        uint32_t hiz_enabled;
+        uint32_t _pad;
     };
+    static_assert(sizeof(SimPush) <= drivers::DeviceDriverVulkan::BindlessHeap::PUSH_CONSTANT_SIZE);
 
     std::vector<drivers::DeviceDriverVulkan::Buffer> buffers;
     std::vector<VkDeviceSize> capacities;

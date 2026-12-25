@@ -65,9 +65,8 @@ struct QueryBroadPhaseFilter final : JPH::BroadPhaseLayerFilter
     bool ShouldCollide(JPH::BroadPhaseLayer p_layer) const override { return (mask & (1u << p_layer.GetValue())) != 0; }
 };
 
-class JobAdapter final : public JPH::JobSystemWithBarrier
+struct JobAdapter final : JPH::JobSystemWithBarrier
 {
-public:
     static constexpr JPH::uint MAX_JOBS = 2048;
     static constexpr JPH::uint MAX_BARRIERS = 64;
 
@@ -77,12 +76,10 @@ public:
     JPH::JobHandle CreateJob(const char* p_name, JPH::ColorArg p_color, const JobFunction& p_function, JPH::uint32 p_dependencies = 0) override;
     void CreateJobs(const char* p_name, JPH::ColorArg p_color, const JobFunction& p_function, JPH::JobHandle* r_jobs, JPH::uint32 p_count, JPH::uint32 p_dependencies = 0) override;
 
-protected:
     void QueueJob(Job* p_job) override;
     void QueueJobs(Job** p_jobs, JPH::uint p_count) override;
     void FreeJob(Job* p_job) override;
 
-private:
     using AvailableJobs = JPH::FixedSizeFreeList<Job>;
     AvailableJobs _jobs;
 
@@ -91,9 +88,8 @@ private:
 };
 
 #ifdef JPH_DEBUG_RENDERER
-class DebugRenderer final : public JPH::DebugRendererSimple
+struct DebugRenderer final : JPH::DebugRendererSimple
 {
-public:
     DebugDraw* target = nullptr;
 
     void DrawLine(JPH::RVec3Arg p_from, JPH::RVec3Arg p_to, JPH::ColorArg p_color) override;

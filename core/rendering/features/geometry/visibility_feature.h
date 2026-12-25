@@ -75,6 +75,7 @@ struct VisibilityFeature : Feature
     static constexpr uint32_t OCCLUSION_MIN_INSTANCES = 32;
     static constexpr uint32_t OCCLUSION_MIN_MESHLETS = 65536;
     static constexpr uint32_t OCCLUSION_MIN_PATCHES = 256;
+    static constexpr uint32_t OCCLUSION_MIN_PARTICLES = 256;
     bool hiz_build_frame = true;
     bool freeze = false;
     bool collect_stats = false;
@@ -103,6 +104,7 @@ struct VisibilityFeature : Feature
     std::vector<uint32_t> ref_feedback_capacity;
 
     float contribution_px = 1.0f;
+    float particle_contribution_px = 0.5f;
     bool hiz_history = false;
     bool hiz_use_prev = false;
     drivers::DeviceDriverVulkan::Sampler hiz_sampler;

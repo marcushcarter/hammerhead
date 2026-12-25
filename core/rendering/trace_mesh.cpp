@@ -1,5 +1,5 @@
 #include <core/rendering/trace_mesh.h>
-#include <core/rendering/instance_bvh.h>
+#include <core/rendering/bvh.h>
 #include <fstream>
 #include <system_error>
 
@@ -18,12 +18,12 @@ void TraceMesh::build()
         lo[i] = min(t.origin, min(b, c));
         hi[i] = max(t.origin, max(b, c));
     }
-    InstanceBvh bvh;
+    Bvh bvh;
     bvh.build(lo, hi);
 
     nodes.reserve(bvh.nodes.size());
-    for (const InstanceBvh::Node& n : bvh.nodes) {
-        const bool leaf = n.left == InstanceBvh::NONE;
+    for (const Bvh::Node& n : bvh.nodes) {
+        const bool leaf = n.left == Bvh::NONE;
         nodes.push_back({ n.min, leaf ? n.first : n.right, n.max, leaf ? n.count : 0u });
     }
     std::vector<Triangle> sorted_triangles(count);

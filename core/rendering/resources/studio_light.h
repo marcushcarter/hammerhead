@@ -9,7 +9,6 @@ struct StudioLight
 {
     static constexpr uint32_t SHADOW_SIZE = 1024;
 
-    drivers::DeviceDriverVulkan::Image background;
     drivers::DeviceDriverVulkan::Image specular;
     drivers::DeviceDriverVulkan::Sampler sampler;
     vec4 harmonics[STUDIO_HARMONICS] = {};

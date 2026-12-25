@@ -94,9 +94,9 @@ struct DirectLight
     float light_scale = 1.0f;
     vec4 star_frame[3] = { vec4(1.0f, 0.0f, 0.0f, 0.0f), vec4(0.0f, 1.0f, 0.0f, 0.0f), vec4(0.0f, 0.0f, 1.0f, 0.0f) };
     uint32_t studio = 0;
-    uint32_t studio_background = UINT32_MAX;
     uint32_t studio_specular = UINT32_MAX;
     uint32_t studio_sampler = UINT32_MAX;
+    uint32_t _pad_studio = 0;
     vec3 rim_direction = vec3(0.0f, -1.0f, 0.0f);
     float _pad_rim = 0.0f;
     vec3 rim_illuminance = vec3(0.0f);

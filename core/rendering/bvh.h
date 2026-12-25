@@ -7,7 +7,7 @@ namespace hh {
 
 using namespace glm;
 
-struct InstanceBvh
+struct Bvh
 {
     static constexpr uint32_t LEAF_SIZE = 4;
     static constexpr uint32_t NONE = UINT32_MAX;

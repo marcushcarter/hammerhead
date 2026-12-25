@@ -1,8 +1,8 @@
 #version 460
 #extension GL_EXT_nonuniform_qualifier : require
 #extension GL_EXT_samplerless_texture_functions : require
-#include "particles/particle_sim.glsl"
-#include "particles/particle_collision.glsl"
+#include "simulation/particles/particle_sim.glsl"
+#include "simulation/particles/particle_collision.glsl"
 
 layout(local_size_x = 64) in;
 
