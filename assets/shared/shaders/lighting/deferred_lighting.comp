@@ -312,7 +312,7 @@ void main() {
     const vec2 uv = (vec2(p) + 0.5) / vec2(pc.width, pc.height);
     const vec3 ray = camera_ray(pc.camera, uv * 2.0 - 1.0);
     if (depth == 0.0) {
-        const vec3 sky = pc.direct_light.sky_hidden != 0.0 ? vec3(0.0) : (STUDIO ? STUDIO_BACKDROP : sky_radiance(pc.direct_light, normalize(ray))) * pc.camera.pre_exposure;
+        const vec3 sky = pc.direct_light.sky_hidden != 0.0 ? vec3(0.0) : sky_radiance(pc.direct_light, normalize(ray)) * pc.camera.pre_exposure;
         imageStore(u_storage_rgba16f[pc.out_slot], p, vec4(min(sky, vec3(HDR_MAX)), 1.0));
         return;
     }

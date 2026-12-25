@@ -12,7 +12,6 @@
 #include <core/rendering/resources/terrain_cache.h>
 #include <core/rendering/frame_data.h>
 #include <core/rendering/render_context.h>
-#include <core/rendering/scene_gpu.h>
 #include <core/scene/camera.h>
 #include <core/base/error.h>
 

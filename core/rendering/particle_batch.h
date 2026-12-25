@@ -1,6 +1,6 @@
 #pragma once
 #include <core/assets/guid.h>
-#include <core/rendering/scene_gpu.h>
+#include <core/rendering/gpu/particle.h>
 #include <glm/gtc/quaternion.hpp>
 #include <cstdint>
 #include <vector>

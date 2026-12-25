@@ -1,7 +1,8 @@
 #include <core/rendering/features/geometry/material_feature.h>
 #include <core/rendering/features/simulation/particle_feature.h>
 #include <core/rendering/frame_data.h>
-#include <core/rendering/scene_gpu.h>
+#include <core/rendering/gpu/material.h>
+#include <core/rendering/gpu/skin.h>
 #include <algorithm>
 #include <cmath>
 #include <vector>

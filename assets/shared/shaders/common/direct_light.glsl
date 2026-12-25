@@ -41,9 +41,9 @@ layout(buffer_reference, scalar) readonly buffer DirectLightBuffer {
     float light_scale;
     vec4 star_frame[3];
     uint studio;
+    uint studio_background;
     uint studio_specular;
     uint studio_sampler;
-    uint _pad_studio;
     vec3 rim_direction;
     float _pad_rim;
     vec3 rim_illuminance;

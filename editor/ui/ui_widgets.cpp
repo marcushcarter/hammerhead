@@ -1,7 +1,7 @@
 #include <editor/ui/ui_widgets.h>
 #include <editor/ui/ui_style.h>
 #include <core/base/hash.h>
-#include <core/rendering/pass_category.h>
+#include <core/rendering/features/pass_category.h>
 #include <IconsFontAwesome6.h>
 #include <imgui_internal.h>
 #include <cstdarg>

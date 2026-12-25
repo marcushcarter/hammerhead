@@ -4,6 +4,11 @@ import numpy as np
 
 AVERAGE = 0.55
 INTENSITY = 0.62
+BACKGROUND_SIZE = 512
+BACKGROUND_SCALE = 0.8
+BACKGROUND_BLUR = 0.05
+BACKGROUND_SAMPLES = 220
+BACKGROUND_MAX = 60.0
 SPECULAR_SIZE = 256
 SPECULAR_MIPS = 6
 SPECULAR_SAMPLES = 160
@@ -107,6 +112,19 @@ def prefilter(pyramid, size, roughness):
     return total / weight
 
 
+def blur(pyramid, size):
+    n, t, b = octahedron(size)
+    total, weight = 0.0, 0.0
+    for i in range(BACKGROUND_SAMPLES):
+        q = np.sqrt((i + 0.5) / BACKGROUND_SAMPLES)
+        r = q * BACKGROUND_BLUR
+        k = 0.8 + 0.5 * q
+        d = normalize(n + r * (t * np.cos(i * GOLDEN) + b * np.sin(i * GOLDEN)))
+        total = total + np.minimum(sample(pyramid, d, 1.5), BACKGROUND_MAX) * k
+        weight += k
+    return total / weight
+
+
 def harmonics(small):
     h, w = small.shape[:2]
     t = (np.arange(h) + 0.5) / h * np.pi
@@ -142,8 +160,9 @@ def main():
     sh = np.zeros((9, 4), "<f4")
     sh[:, :3] = harmonics(small) * scale
     with open(sys.argv[2], "wb") as out:
-        out.write(struct.pack("<2I", SPECULAR_SIZE, SPECULAR_MIPS))
+        out.write(struct.pack("<4I", BACKGROUND_SIZE, SPECULAR_SIZE, SPECULAR_MIPS, 0))
         out.write(sh.tobytes())
+        out.write(pack(seam(blur(pyramid, BACKGROUND_SIZE)) * scale * BACKGROUND_SCALE))
         for m in range(SPECULAR_MIPS):
             out.write(pack(seam(prefilter(pyramid, SPECULAR_SIZE >> m, (m / (SPECULAR_MIPS - 1)) ** 2)) * scale))
     print("scale", scale, "ambient up", sh[0, :3] + sh[1, :3])

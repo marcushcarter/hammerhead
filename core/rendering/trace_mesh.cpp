@@ -1,5 +1,5 @@
 #include <core/rendering/trace_mesh.h>
-#include <core/rendering/bvh.h>
+#include <core/base/bvh.h>
 #include <fstream>
 #include <system_error>
 

@@ -1,6 +1,6 @@
 #pragma once
 #include <core/base/error.h>
-#include <core/rendering/scene_gpu.h>
+#include <core/rendering/gpu/direct_light.h>
 #include <drivers/vulkan/device_driver_vulkan.h>
 
 namespace hh {
@@ -9,6 +9,7 @@ struct StudioLight
 {
     static constexpr uint32_t SHADOW_SIZE = 1024;
 
+    drivers::DeviceDriverVulkan::Image background;
     drivers::DeviceDriverVulkan::Image specular;
     drivers::DeviceDriverVulkan::Sampler sampler;
     vec4 harmonics[STUDIO_HARMONICS] = {};

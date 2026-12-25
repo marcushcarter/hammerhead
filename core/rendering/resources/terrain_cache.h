@@ -1,7 +1,8 @@
 #pragma once
 #include <drivers/vulkan/device_driver_vulkan.h>
 #include <core/terrain/terrain_source.h>
-#include <core/rendering/scene_gpu.h>
+#include <core/rendering/gpu/camera.h>
+#include <core/rendering/gpu/terrain.h>
 #include <core/assets/guid.h>
 #include <core/base/error.h>
 #include <atomic>

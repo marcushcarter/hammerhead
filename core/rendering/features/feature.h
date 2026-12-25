@@ -1,7 +1,7 @@
 #pragma once
 #include <core/rendering/render_context.h>
 #include <core/rendering/render_graph.h>
-#include <core/rendering/pass_category.h>
+#include <core/rendering/features/pass_category.h>
 #include <drivers/vulkan/device_driver_vulkan.h>
 #include <core/base/error.h>
 #include <string>

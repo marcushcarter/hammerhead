@@ -1,6 +1,6 @@
 #pragma once
 #include <core/rendering/features/feature.h>
-#include <core/rendering/scene_gpu.h>
+#include <core/rendering/gpu/material.h>
 #include <core/assets/guid.h>
 #include <drivers/vulkan/device_driver_vulkan.h>
 #include <glm/glm.hpp>

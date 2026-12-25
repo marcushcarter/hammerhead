@@ -1,6 +1,6 @@
 #include <core/rendering/features/geometry/skinning_feature.h>
 #include <core/rendering/frame_data.h>
-#include <core/rendering/scene_gpu.h>
+#include <core/rendering/gpu/skin.h>
 #include <algorithm>
 
 namespace hh {

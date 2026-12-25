@@ -1,4 +1,5 @@
 #include <core/rendering/resources/material_cache.h>
+#include <core/rendering/gpu/instance.h>
 #include <core/rendering/resources/texture_cache.h>
 
 namespace hh {

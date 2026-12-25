@@ -1,8 +1,12 @@
 #pragma once
 #include <drivers/vulkan/device_driver_vulkan.h>
-#include <core/rendering/scene_gpu.h>
+#include <core/rendering/gpu/camera.h>
+#include <core/rendering/gpu/direct_light.h>
+#include <core/rendering/gpu/instance.h>
+#include <core/rendering/gpu/skin.h>
+#include <core/rendering/gpu/wind.h>
 #include <core/rendering/debug_draw.h>
-#include <core/rendering/bvh.h>
+#include <core/base/bvh.h>
 #include <core/rendering/particle_batch.h>
 #include <core/assets/guid.h>
 #include <core/scene/scene_settings.h>

@@ -1,4 +1,4 @@
-#include <core/rendering/bvh.h>
+#include <core/base/bvh.h>
 #include <algorithm>
 #include <cfloat>
 

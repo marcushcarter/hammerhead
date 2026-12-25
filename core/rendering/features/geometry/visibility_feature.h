@@ -1,8 +1,12 @@
 #pragma once
 #include <core/rendering/features/feature.h>
-#include <core/rendering/scene_gpu.h>
+#include <core/rendering/gpu/camera.h>
+#include <core/rendering/gpu/material.h>
+#include <core/rendering/gpu/terrain.h>
 
 namespace hh {
+
+struct IndirectDispatch { uint32_t x, y, z; };
 
 struct VisibilityFeature : Feature
 {

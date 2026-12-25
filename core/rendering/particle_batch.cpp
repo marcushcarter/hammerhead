@@ -1,4 +1,5 @@
 #include <core/rendering/particle_batch.h>
+#include <core/rendering/gpu/instance.h>
 #include <core/assets/particle.h>
 #include <core/base/hash.h>
 #include <algorithm>

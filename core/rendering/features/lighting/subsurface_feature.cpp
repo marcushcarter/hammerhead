@@ -1,7 +1,7 @@
 #include <core/rendering/features/lighting/subsurface_feature.h>
 #include <core/rendering/features/lighting/lighting_feature.h>
 #include <core/rendering/frame_data.h>
-#include <core/rendering/scene_gpu.h>
+#include <core/rendering/gpu/material.h>
 
 namespace hh {
 

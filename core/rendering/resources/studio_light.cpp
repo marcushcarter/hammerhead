@@ -15,8 +15,10 @@ static constexpr vec3 RIM_COLOR = vec3(0.86f, 0.95f, 1.0f) * 4.0f;
 
 struct StudioHeader
 {
+    uint32_t background_size;
     uint32_t specular_size;
     uint32_t specular_mips;
+    uint32_t reserved;
 };
 
 static vec3 _to_light(float p_yaw, float p_pitch)
@@ -36,17 +38,20 @@ Error StudioLight::_load(drivers::DeviceDriverVulkan& r_dd)
     StudioHeader header;
     std::memcpy(&header, data, sizeof(header));
     std::memcpy(harmonics, data + sizeof(header), sizeof(harmonics));
+    const size_t background_bytes = (size_t)header.background_size * header.background_size * sizeof(uint32_t);
     size_t specular_bytes = 0;
     for (uint32_t m = 0; m < header.specular_mips; m++) specular_bytes += (size_t)(header.specular_size >> m) * (header.specular_size >> m) * sizeof(uint32_t);
     const size_t offset = sizeof(header) + sizeof(harmonics);
-    ERR_FAIL_COND_V_MSG(blob.size != offset + specular_bytes, FAILED, "StudioLight: the studio light data has the wrong size.");
+    ERR_FAIL_COND_V_MSG(blob.size != offset + background_bytes + specular_bytes, FAILED, "StudioLight: the studio light data has the wrong size.");
 
     drivers::DeviceDriverVulkan::SamplerCreateInfo ci{};
     ci.address_mode = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     ci.name = "studio_light";
     sampler = r_dd.sampler_create(ci);
     ERR_FAIL_COND_V(!sampler.sampler, FAILED);
-    specular = r_dd.image_create_texture_mips(VK_FORMAT_E5B9G9R9_UFLOAT_PACK32, header.specular_size, header.specular_size, header.specular_mips, data + offset, specular_bytes, "studio_specular");
+    background = r_dd.image_create_texture_mips(VK_FORMAT_E5B9G9R9_UFLOAT_PACK32, header.background_size, header.background_size, 1, data + offset, background_bytes, "studio_background");
+    ERR_FAIL_COND_V(!background.image, FAILED);
+    specular = r_dd.image_create_texture_mips(VK_FORMAT_E5B9G9R9_UFLOAT_PACK32, header.specular_size, header.specular_size, header.specular_mips, data + offset + background_bytes, specular_bytes, "studio_specular");
     ERR_FAIL_COND_V(!specular.image, FAILED);
     return OK;
 }
@@ -64,8 +69,10 @@ bool StudioLight::ready(drivers::DeviceDriverVulkan& r_dd)
 
 void StudioLight::shutdown(drivers::DeviceDriverVulkan& r_dd)
 {
+    if (background.image) r_dd.image_free(background);
     if (specular.image) r_dd.image_free(specular);
     if (sampler.sampler) r_dd.sampler_free(sampler);
+    background = {};
     specular = {};
     sampler = {};
     _loaded = false;
@@ -79,6 +86,7 @@ void StudioLight::apply(DirectLight& r_light) const
     r_light.illuminance = KEY_COLOR;
     r_light.light_scale = 1.0f;
     r_light.studio = 1;
+    r_light.studio_background = background.bindless_sampled;
     r_light.studio_specular = specular.bindless_sampled;
     r_light.studio_sampler = sampler.bindless_sampler;
     r_light.rim_direction = -_to_light(RIM_YAW, RIM_PITCH);
