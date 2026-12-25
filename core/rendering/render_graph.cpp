@@ -73,7 +73,7 @@ void RenderGraph::shutdown()
 
     for (BufferTransientPool& pool : buffer_transient_pools) {
         for (auto& [key, bufs] : pool.free)
-            for (drivers::DeviceDriverVulkan::Buffer& buf : bufs) dd->buffer_free(buf);
+            for (PooledBuffer& b : bufs) dd->buffer_free(b.buffer);
         pool.free.clear();
     }
     buffer_transient_pools.clear();
@@ -357,7 +357,7 @@ void RenderGraph::import_buffer(std::string_view p_name, drivers::DeviceDriverVu
     _buffer_resource_map.insert(id, res_idx);
 }
 
-void RenderGraph::create_buffer(std::string_view p_name, const drivers::DeviceDriverVulkan::BufferCreateInfo& p_create_info)
+void RenderGraph::create_buffer(std::string_view p_name, const drivers::DeviceDriverVulkan::BufferCreateInfo& p_create_info, bool p_optional)
 {
     uint64_t id = intern_named(p_name);
     if (_buffer_resource_map.contains(id)) return;
@@ -368,6 +368,7 @@ void RenderGraph::create_buffer(std::string_view p_name, const drivers::DeviceDr
     r.buffer = nullptr;
     r.buffer_create_info = p_create_info;
     r.buffer_create_info.pool = dd->buffer_device_pool;
+    r.optional = p_optional;
 
     uint32_t idx = static_cast<uint32_t>(buffer_resources.size());
     buffer_resources.push_back(std::move(r));
@@ -402,7 +403,7 @@ void RenderGraph::_buffer_materialize_transient(BufferResource& r)
     drivers::DeviceDriverVulkan::Buffer buf;
     auto it = pool.free.find(key);
     if (it != pool.free.end() && !it->second.empty()) {
-        buf = std::move(it->second.back());
+        buf = std::move(it->second.back().buffer);
         it->second.pop_back();
         ++buffer_reuse_hits;
     } else {
@@ -412,7 +413,7 @@ void RenderGraph::_buffer_materialize_transient(BufferResource& r)
         ++buffer_reuse_misses;
         if (!buf.buffer) {
             log_write("RenderGraph: transient buffer '%s' (%llu B) allocation failed.", buffer_ci.name, (unsigned long long)size_class);
-            transient_alloc_failed = true;
+            if (!r.optional) transient_alloc_failed = true;
             return;
         }
     }
@@ -433,10 +434,22 @@ void RenderGraph::_buffer_release_transients()
         if (!r.buffer) continue;
 
         uint64_t key = _buffer_transient_key(r.transient_storage.usage, r.transient_storage.device_local, r.transient_storage.host_visible, r.transient_storage.cpu_read, r.transient_storage.capacity);
-        pool.free[key].push_back(std::move(r.transient_storage));
+        pool.free[key].push_back({ std::move(r.transient_storage), epoch });
 
         r.buffer = nullptr;
         r.transient_storage = {};
+    }
+}
+
+void RenderGraph::_buffer_trim_transients()
+{
+    if (buffer_transient_pools.empty()) return;
+    for (auto& [key, bufs] : buffer_transient_pools[current_frame].free) {
+        std::erase_if(bufs, [&](PooledBuffer& b) {
+            if (epoch - b.epoch <= BUFFER_KEEP_EPOCHS) return false;
+            dd->buffer_free(b.buffer);
+            return true;
+        });
     }
 }
 
@@ -647,7 +660,7 @@ void RenderGraph::Builder::depth_attachment(std::string_view p_name, VkAttachmen
     graph->nodes[node_index].image_accesses.push_back(a);
 }
 
-void RenderGraph::Builder::create_buffer(std::string_view p_name, const drivers::DeviceDriverVulkan::BufferCreateInfo& p_create_info) { graph->create_buffer(p_name, p_create_info); }
+void RenderGraph::Builder::create_buffer(std::string_view p_name, const drivers::DeviceDriverVulkan::BufferCreateInfo& p_create_info, bool p_optional) { graph->create_buffer(p_name, p_create_info, p_optional); }
 
 void RenderGraph::Builder::read_buffer(std::string_view p_name, VkPipelineStageFlags2 p_stage, VkAccessFlags2 p_access)
 {
@@ -852,6 +865,7 @@ void RenderGraph::begin(uint32_t p_current_frame)
 {
     release_transients();
     current_frame = p_current_frame;
+    _buffer_trim_transients();
     _frame_timer_read();
     _collect_retired(false);
     transient_alloc_failed = false;

@@ -29,13 +29,6 @@ struct OutlineFeature : Feature
         float lod_density;
     };
 
-    struct MaskSlot {
-        drivers::DeviceDriverVulkan::Buffer instances;
-        drivers::DeviceDriverVulkan::Buffer list;
-        drivers::DeviceDriverVulkan::Buffer indices;
-        drivers::DeviceDriverVulkan::Buffer materials;
-    };
-
     std::vector<drivers::DeviceDriverVulkan::Buffer> mask_buffers;
     std::vector<uint64_t> slot_version;
 
@@ -52,7 +45,7 @@ struct OutlineFeature : Feature
     int radius = 2;
     float hidden_alpha = 0.35f;
 
-    std::vector<MaskSlot> mask_slots;
+    std::vector<drivers::DeviceDriverVulkan::Buffer> mask_instances;
     drivers::DeviceDriverVulkan::Sampler mask_sampler;
     uint32_t mask_count = 0;
     uint32_t mask_max_nodes = 0;
@@ -80,7 +73,7 @@ struct OutlineFeature : Feature
     void _dispatch(RenderGraph::CommandList& cl, bool p_hover);
     void _create_mask_passes();
     bool _selected(uint32_t p_entity) const;
-    void _gather_mask(MaskSlot& r_slot);
+    void _gather_mask(drivers::DeviceDriverVulkan::Buffer& r_instances);
 
     void set_selection(const Entity* p_entities, uint32_t p_count);
     void set_rect(glm::vec2 p_min, glm::vec2 p_max) { rect_min = p_min; rect_max = p_max; }

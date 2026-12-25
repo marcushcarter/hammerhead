@@ -19,9 +19,17 @@ using namespace glm;
 void VisibilityFeature::_compact_update(bool p_feedback, const uint64_t* p_demand)
 {
     const uint64_t bound = std::min<uint64_t>((uint64_t)std::max(1u, ref_capacity) * std::max(1u, ctx->resources->geometry.max_meshlet_tris), COMPACT_INDEX_LIMIT_TRIS);
+    if (compact_alloc_failed) {
+        compact_alloc_failed = false;
+        compact_failed_tris = compact_capacity;
+        uint32_t half[RASTER_BIN_COUNT];
+        for (uint32_t b = 0; b < RASTER_BIN_COUNT; b++) half[b] = std::max(compact_bin_capacity[b] / 2 / COMPACT_GRANULE_TRIS, 1u) * COMPACT_GRANULE_TRIS;
+        _compact_resize(half);
+        return;
+    }
     uint32_t target[RASTER_BIN_COUNT];
     uint64_t total = 0;
-    bool changed = !compact_indices.buffer;
+    bool changed = false;
     for (uint32_t b = 0; b < RASTER_BIN_COUNT; b++) {
         const uint64_t capacity = compact_bin_capacity[b];
         uint64_t t = capacity;
@@ -53,37 +61,13 @@ void VisibilityFeature::_compact_update(bool p_feedback, const uint64_t* p_deman
     if (!changed || total > COMPACT_INDEX_LIMIT_TRIS) return;
     if (compact_failed_tris && total >= compact_failed_tris) return;
 
-    if (!_compact_reserve(target)) {
-        compact_failed_tris = total;
-    } else {
-        compact_failed_tris = 0;
-        ++compact_resizes;
-    }
+    compact_failed_tris = 0;
+    ++compact_resizes;
+    _compact_resize(target);
 }
 
-bool VisibilityFeature::_compact_reserve(const uint32_t* p_bin_tris)
+void VisibilityFeature::_compact_resize(const uint32_t* p_bin_tris)
 {
-    uint64_t total = 0;
-    for (uint32_t b = 0; b < RASTER_BIN_COUNT; b++) total += p_bin_tris[b];
-    const uint64_t masked = (uint64_t)p_bin_tris[RASTER_BIN_MASKED] + p_bin_tris[RASTER_BIN_MASKED | RASTER_BIN_TWO_SIDED];
-
-    drivers::DeviceDriverVulkan::Buffer indices = ctx->dd->buffer_create({ .size = (VkDeviceSize)total * 3 * sizeof(uint32_t), .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, .device_local = true, .name = "compact_indices" });
-    drivers::DeviceDriverVulkan::Buffer prims = ctx->dd->buffer_create({ .size = (VkDeviceSize)total * sizeof(uint32_t), .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, .device_local = true, .name = "compact_prims" });
-    drivers::DeviceDriverVulkan::Buffer materials = ctx->dd->buffer_create({ .size = (VkDeviceSize)std::max<uint64_t>(masked, 1) * sizeof(uint32_t), .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, .device_local = true, .name = "compact_materials" });
-    if (!indices.buffer || !prims.buffer || !materials.buffer) {
-        if (indices.buffer) ctx->dd->buffer_free(indices);
-        if (prims.buffer) ctx->dd->buffer_free(prims);
-        if (materials.buffer) ctx->dd->buffer_free(materials);
-        return false;
-    }
-
-    _compact_retire(compact_indices);
-    _compact_retire(compact_prims);
-    _compact_retire(compact_materials);
-    compact_indices = indices;
-    compact_prims = prims;
-    compact_materials = materials;
-
     uint32_t base = 0;
     for (uint32_t b = 0; b < RASTER_BIN_COUNT; b++) {
         compact_bin_base[b] = base;
@@ -91,28 +75,30 @@ bool VisibilityFeature::_compact_reserve(const uint32_t* p_bin_tris)
         base += p_bin_tris[b];
     }
     compact_capacity = base;
-    return true;
 }
 
-void VisibilityFeature::_compact_retire(drivers::DeviceDriverVulkan::Buffer& r_buffer)
+void VisibilityFeature::_frozen_retire(drivers::DeviceDriverVulkan::Buffer& r_buffer)
 {
     if (!r_buffer.buffer) return;
-    compact_retired.push_back({ compact_serial, r_buffer });
+    frozen_retired.push_back({ ctx->view->graph.epoch, r_buffer });
     r_buffer = {};
 }
 
-void VisibilityFeature::_compact_collect(bool p_all)
+void VisibilityFeature::_frozen_collect(bool p_all)
 {
-    const uint64_t frames = ctx->dd->frame_count;
-    for (size_t i = 0; i < compact_retired.size();) {
-        if (p_all || compact_serial - compact_retired[i].serial > frames) {
-            ctx->dd->buffer_free(compact_retired[i].buffer);
-            compact_retired[i] = compact_retired.back();
-            compact_retired.pop_back();
-        } else {
-            ++i;
-        }
-    }
+    std::erase_if(frozen_retired, [&](FrozenRetired& r) {
+        if (!p_all && ctx->view->graph.epoch - r.epoch <= ctx->dd->frame_count) return false;
+        ctx->dd->buffer_free(r.buffer);
+        return true;
+    });
+}
+
+void VisibilityFeature::_compact_create(RenderGraph::Builder& b)
+{
+    const uint32_t masked = compact_bin_capacity[RASTER_BIN_MASKED] + compact_bin_capacity[RASTER_BIN_MASKED | RASTER_BIN_TWO_SIDED];
+    b.create_buffer("CompactIndices", { .size = (VkDeviceSize)compact_capacity * 3 * sizeof(uint32_t), .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT, .device_local = true }, true);
+    b.create_buffer("CompactPrims", { .size = (VkDeviceSize)compact_capacity * sizeof(uint32_t), .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, .device_local = true }, true);
+    b.create_buffer("CompactMaterials", { .size = (VkDeviceSize)std::max(masked, 1u) * sizeof(uint32_t), .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, .device_local = true }, true);
 }
 
 void VisibilityFeature::_create_clear_visible_pass()
@@ -345,6 +331,8 @@ void VisibilityFeature::_create_meshlet_cull_args_pass()
             spill_ci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
             spill_ci.device_local = true;
             b.create_buffer("CompactSpill", spill_ci);
+
+            _compact_create(b);
         }
     };
     meshlet_cull_args_pass.execute = [this](RenderGraph::CommandList& cl) {
@@ -769,16 +757,6 @@ void VisibilityFeature::_create_draw_compact_pass(RenderGraph::Pass& r_pass, boo
         auto* spill = cl.graph->buffer("CompactSpill");
         if (!geometry || !instances || !refs || !visible || !dispatch_args || !args || !spill) return;
 
-        if (!p_late) {
-            VkMemoryBarrier2 mb{ VK_STRUCTURE_TYPE_MEMORY_BARRIER_2 };
-            mb.srcStageMask = VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
-            mb.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
-            VkDependencyInfo dep{ VK_STRUCTURE_TYPE_DEPENDENCY_INFO };
-            dep.memoryBarrierCount = 1;
-            dep.pMemoryBarriers = &mb;
-            vkCmdPipelineBarrier2(cl.cmd, &dep);
-        }
-
         struct Push {
             VkDeviceAddress geometry_addr;
             VkDeviceAddress instances_addr;
@@ -811,6 +789,8 @@ void VisibilityFeature::_create_draw_compact_pass(RenderGraph::Pass& r_pass, boo
         if (indices && prims && materials) {
             for (uint32_t b = 0; b < RASTER_BIN_COUNT; b++) pc.region_base[b] = compact_bin_base[b];
             pc.region_end = compact_capacity;
+        } else {
+            compact_alloc_failed = true;
         }
         pc.spill_stride = std::max(1u, ref_capacity);
         if (hiz_args && hiz) {
@@ -1069,11 +1049,11 @@ bool VisibilityFeature::_frozen_allocate()
 
 void VisibilityFeature::_frozen_release()
 {
-    _compact_retire(frozen_refs);
-    _compact_retire(frozen_visible);
-    _compact_retire(frozen_visible2);
-    _compact_retire(frozen_retest);
-    _compact_retire(frozen_terrain);
+    _frozen_retire(frozen_refs);
+    _frozen_retire(frozen_visible);
+    _frozen_retire(frozen_visible2);
+    _frozen_retire(frozen_retest);
+    _frozen_retire(frozen_terrain);
     frozen_ready = false;
 }
 
@@ -1380,10 +1360,7 @@ void VisibilityFeature::destroy_resources()
     ref_target = 0;
     ref_low_frames = 0;
     _frozen_release();
-    _compact_collect(true);
-    ctx->dd->buffer_free(compact_indices);
-    ctx->dd->buffer_free(compact_prims);
-    ctx->dd->buffer_free(compact_materials);
+    _frozen_collect(true);
     compact_capacity = 0;
     for (uint32_t b = 0; b < RASTER_BIN_COUNT; b++) {
         compact_bin_capacity[b] = 0;
@@ -1432,8 +1409,7 @@ void VisibilityFeature::build(RenderGraph& g)
     hiz_history = occlusion_frame && hiz_ok;
     hiz_build_frame = occlusion_frame && hiz_ok;
 
-    ++compact_serial;
-    _compact_collect(false);
+    _frozen_collect(false);
     if (compact_raster_frame) {
         bool feedback = false;
         uint64_t demand[RASTER_BIN_COUNT] = {};
@@ -1452,11 +1428,6 @@ void VisibilityFeature::build(RenderGraph& g)
             feedback = true;
         }
         _compact_update(feedback, demand);
-        if (compact_indices.buffer && compact_prims.buffer && compact_materials.buffer) {
-            g.import_buffer("CompactIndices", &compact_indices, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-            g.import_buffer("CompactPrims", &compact_prims, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-            g.import_buffer("CompactMaterials", &compact_materials, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-        }
     }
 
     const bool capture = freeze && !frozen && compact_raster_frame && _frozen_allocate();

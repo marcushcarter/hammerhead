@@ -53,8 +53,8 @@ struct VisibilityFeature : Feature
         uint32_t spill[2];
     };
 
-    struct CompactRetired {
-        uint64_t serial;
+    struct FrozenRetired {
+        uint64_t epoch;
         drivers::DeviceDriverVulkan::Buffer buffer;
     };
 
@@ -93,6 +93,7 @@ struct VisibilityFeature : Feature
     drivers::DeviceDriverVulkan::Buffer frozen_visible2;
     drivers::DeviceDriverVulkan::Buffer frozen_retest;
     drivers::DeviceDriverVulkan::Buffer frozen_terrain;
+    std::vector<FrozenRetired> frozen_retired;
     uint32_t frozen_terrain_patches = 0;
     bool terrain_replay = false;
     bool contribution_culling = true;
@@ -120,13 +121,8 @@ struct VisibilityFeature : Feature
     std::vector<drivers::DeviceDriverVulkan::Buffer> stats_readback;
     std::vector<uint8_t> stats_written;
 
-    drivers::DeviceDriverVulkan::Buffer compact_indices;
-    drivers::DeviceDriverVulkan::Buffer compact_prims;
-    drivers::DeviceDriverVulkan::Buffer compact_materials;
-    std::vector<CompactRetired> compact_retired;
     std::vector<drivers::DeviceDriverVulkan::Buffer> compact_feedback;
     std::vector<uint8_t> compact_feedback_written;
-    uint64_t compact_serial = 0;
     uint32_t compact_capacity = 0;
     uint32_t compact_demand = 0;
     uint32_t compact_spilled = 0;
@@ -136,6 +132,7 @@ struct VisibilityFeature : Feature
     uint32_t compact_bin_demand[RASTER_BIN_COUNT] = {};
     uint32_t compact_low_frames[RASTER_BIN_COUNT] = {};
     uint64_t compact_failed_tris = 0;
+    bool compact_alloc_failed = false;
 
     RenderGraph::Pass clear_visible_pass;
     RenderGraph::Pass instance_cull_pass;
@@ -185,9 +182,10 @@ struct VisibilityFeature : Feature
     drivers::DeviceDriverVulkan::Pipeline terrain_pipe;
 
     void _compact_update(bool p_feedback, const uint64_t* p_demand);
-    bool _compact_reserve(const uint32_t* p_bin_tris);
-    void _compact_retire(drivers::DeviceDriverVulkan::Buffer& r_buffer);
-    void _compact_collect(bool p_all);
+    void _compact_resize(const uint32_t* p_bin_tris);
+    void _compact_create(RenderGraph::Builder& b);
+    void _frozen_retire(drivers::DeviceDriverVulkan::Buffer& r_buffer);
+    void _frozen_collect(bool p_all);
 
     void _create_clear_visible_pass();
     void _create_instance_cull_pass(RenderGraph::Pass& r_pass, bool p_late);

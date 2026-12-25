@@ -205,7 +205,7 @@ void MemoryPanel::_draw_transient_buffers(const RenderGraph& graph)
     if (graph.current_frame < graph.buffer_transient_pools.size()) {
         for (auto& [key, bufs] : graph.buffer_transient_pools[graph.current_frame].free) {
             free_count += (uint32_t)bufs.size();
-            for (const auto& b : bufs) free_bytes += b.capacity;
+            for (const auto& b : bufs) free_bytes += b.buffer.capacity;
         }
     }
 

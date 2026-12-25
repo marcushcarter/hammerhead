@@ -4,6 +4,7 @@
 #include <core/rendering/features/geometry/sdf_feature.h>
 #include <core/rendering/resources/material_cache.h>
 #include <algorithm>
+#include <cstddef>
 #include <cstring>
 
 namespace hh {
@@ -23,7 +24,7 @@ bool ParticleFeature::_upload(uint32_t p_slot)
     sim_active = false;
     if (p_slot >= buffers.size()) return false;
     const ParticleSim& sim = ctx->view->frame.particle_sim;
-    const bool simulate = sim.active && _create_sim_buffers(p_slot);
+    const bool simulate = sim.active && _create_states();
 
     std::vector<GPUParticleType> types;
     std::vector<GPUParticleCell> cells;
@@ -66,7 +67,7 @@ bool ParticleFeature::_upload(uint32_t p_slot)
     }
 
     bytes.resize(size);
-    const GPUParticleFrame header{ buffer.device_address + types_offset, simulate ? sim_frames[p_slot].drawn.device_address : buffer.device_address + particles_offset, buffer.device_address + cells_offset };
+    const GPUParticleFrame header{ buffer.device_address + types_offset, simulate ? 0 : buffer.device_address + particles_offset, buffer.device_address + cells_offset };
     std::memcpy(bytes.data(), &header, sizeof(header));
     std::memcpy(bytes.data() + types_offset, types.data(), types.size() * sizeof(GPUParticleType));
     std::memcpy(bytes.data() + cells_offset, cells.data(), cells.size() * sizeof(GPUParticleCell));
@@ -106,18 +107,14 @@ bool ParticleFeature::_upload(uint32_t p_slot)
     return true;
 }
 
-bool ParticleFeature::_create_sim_buffers(uint32_t p_slot)
+bool ParticleFeature::_create_states()
 {
-    const uint32_t capacity = ParticleSim::CAPACITY;
     if (!states.buffer) {
-        states = ctx->dd->buffer_create({ .size = (VkDeviceSize)capacity * PARTICLE_STATE_SIZE, .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, .device_local = true, .host_visible = false, .name = "particle_states" });
+        states = ctx->dd->buffer_create({ .size = (VkDeviceSize)ParticleSim::CAPACITY * PARTICLE_STATE_SIZE, .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, .device_local = true, .host_visible = false, .name = "particle_states" });
         sim_id = 0;
         sim_spawned = 0;
     }
-    SimFrame& f = sim_frames[p_slot];
-    if (!f.drawn.buffer) f.drawn = ctx->dd->buffer_create({ .size = (VkDeviceSize)capacity * sizeof(GPUParticle), .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, .device_local = true, .host_visible = false, .name = "particle_drawn" });
-    if (!f.args.buffer) f.args = ctx->dd->buffer_create({ .size = sizeof(VkDrawIndirectCommand), .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, .device_local = true, .host_visible = false, .name = "particle_args" });
-    return states.buffer && f.drawn.buffer && f.args.buffer;
+    return states.buffer != VK_NULL_HANDLE;
 }
 
 void ParticleFeature::_dispatch(RenderGraph::CommandList& cl, const drivers::DeviceDriverVulkan::Pipeline& p_pipe, const char* p_name, uint32_t p_count)
@@ -127,8 +124,6 @@ void ParticleFeature::_dispatch(RenderGraph::CommandList& cl, const drivers::Dev
     pc.wind_addr = cl.graph->buffer("Wind")->device_address;
     pc.sim_addr = cl.graph->buffer(BUFFER)->device_address + sim_offset;
     pc.states_addr = states.device_address;
-    pc.drawn_addr = cl.graph->buffer(DRAWN)->device_address;
-    pc.args_addr = cl.graph->buffer(ARGS)->device_address;
     pc.sdf_addr = SdfFeature::address(cl);
     auto* terrain = cl.graph->buffer("TerrainHeights") ? cl.graph->buffer("Terrain") : nullptr;
     pc.terrain_addr = terrain ? terrain->device_address : 0;
@@ -145,8 +140,17 @@ void ParticleFeature::_create_sim_passes()
 
     reset_pass.name = "ParticleReset";
     reset_pass.category = PASS_CATEGORY_EFFECTS;
-    reset_pass.setup = [](RenderGraph::Builder& b) { b.write_buffer(ARGS, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT); };
+    reset_pass.setup = [](RenderGraph::Builder& b) {
+        b.create_buffer(DRAWN, { .size = (VkDeviceSize)ParticleSim::CAPACITY * sizeof(GPUParticle), .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, .device_local = true });
+        b.create_buffer(ARGS, { .size = sizeof(VkDrawIndirectCommand), .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, .device_local = true });
+        b.write_buffer(ARGS, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+    };
     reset_pass.execute = [this](RenderGraph::CommandList& cl) {
+        auto* drawn = cl.graph->buffer(DRAWN);
+        if (!drawn) return;
+        drivers::DeviceDriverVulkan::Buffer& frame = *cl.graph->buffer(BUFFER);
+        cl.dd->buffer_update(frame, &drawn->device_address, sizeof(drawn->device_address), offsetof(GPUParticleFrame, particles));
+        cl.dd->buffer_flush(frame, 0, sizeof(GPUParticleFrame));
         const VkDrawIndirectCommand args{ sim_vertices, 0, 0, 0 };
         cl.update_buffer("Particle reset", *cl.graph->buffer(ARGS), &args, sizeof(args));
     };
@@ -179,7 +183,6 @@ Error ParticleFeature::create_resources()
 {
     buffers.resize(ctx->dd->frame_count);
     capacities.assign(ctx->dd->frame_count, 0);
-    sim_frames.resize(ctx->dd->frame_count);
     _create_sim_passes();
     return Error::OK;
 }
@@ -196,11 +199,6 @@ void ParticleFeature::destroy_resources()
     ctx->dd->pipeline_free(spawn_pipe);
     ctx->dd->pipeline_free(update_pipe);
     if (states.buffer) ctx->dd->buffer_free(states);
-    for (SimFrame& f : sim_frames) {
-        if (f.drawn.buffer) ctx->dd->buffer_free(f.drawn);
-        if (f.args.buffer) ctx->dd->buffer_free(f.args);
-    }
-    sim_frames.clear();
     sim_active = false;
     for (drivers::DeviceDriverVulkan::Buffer& b : buffers) {
         if (b.buffer) ctx->dd->buffer_free(b);
@@ -215,8 +213,6 @@ void ParticleFeature::build(RenderGraph& g)
     g.import_buffer(BUFFER, &buffers[g.current_frame], VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, 0);
     if (!sim_active) return;
     g.import_buffer(STATES, &states, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, true);
-    g.import_buffer(DRAWN, &sim_frames[g.current_frame].drawn, VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, 0);
-    g.import_buffer(ARGS, &sim_frames[g.current_frame].args, VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, 0);
     g.add(&reset_pass);
     if (sim_spawn > 0) g.add(&spawn_pass);
     if (sim_spawned > 0) g.add(&update_pass);

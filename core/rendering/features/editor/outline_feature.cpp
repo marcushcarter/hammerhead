@@ -27,12 +27,12 @@ bool OutlineFeature::_selected(uint32_t p_entity) const
     return w < words.size() && ((words[w] >> (p_entity & 31)) & 1u) != 0u;
 }
 
-void OutlineFeature::_gather_mask(MaskSlot& r_slot)
+void OutlineFeature::_gather_mask(drivers::DeviceDriverVulkan::Buffer& r_instances)
 {
     mask_count = 0;
     mask_max_nodes = 0;
     const FrameData& f = ctx->view->frame;
-    MaskInstance* out = reinterpret_cast<MaskInstance*>(static_cast<uint8_t*>(r_slot.instances.mapped) + MASK_INSTANCES_HEADER);
+    MaskInstance* out = reinterpret_cast<MaskInstance*>(static_cast<uint8_t*>(r_instances.mapped) + MASK_INSTANCES_HEADER);
     const glm::vec3 cam = glm::vec3(f.camera.position);
     const float ppu = f.px_per_unit * MASK_SCALE;
     const auto add = [&](const Instance& p_instance, uint32_t p_index, const glm::mat4& p_model) {
@@ -57,8 +57,8 @@ void OutlineFeature::_gather_mask(MaskSlot& r_slot)
         if (_selected(f.instances_scratch[j].entity_id)) add(f.instances_scratch[j], base + j, f.transforms_scratch[j].curr_mtx);
     }
     const uint32_t header[4] = { mask_count, 0u, 0u, 0u };
-    std::memcpy(r_slot.instances.mapped, header, sizeof(header));
-    ctx->dd->buffer_flush(r_slot.instances);
+    std::memcpy(r_instances.mapped, header, sizeof(header));
+    ctx->dd->buffer_flush(r_instances);
 }
 
 void OutlineFeature::_create_mask_passes()
@@ -66,6 +66,7 @@ void OutlineFeature::_create_mask_passes()
     mask_reset_pass.name = "SelectionMaskReset";
     mask_reset_pass.category = PASS_CATEGORY_EDITOR;
     mask_reset_pass.setup = [](RenderGraph::Builder& b) {
+        b.create_buffer("SelectionMaskList", { .size = MASK_LIST_HEADER + (VkDeviceSize)MASK_MAX_MESHLETS * 2 * sizeof(uint32_t), .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, .device_local = true });
         b.write_buffer("SelectionMaskList", VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
     };
     mask_reset_pass.execute = [](RenderGraph::CommandList& cl) {
@@ -80,6 +81,8 @@ void OutlineFeature::_create_mask_passes()
     mask_select_pass.setup = [](RenderGraph::Builder& b) {
         b.read_buffer("Geometry", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_UNIFORM_READ_BIT);
         b.write_buffer("SelectionMaskList", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+        b.create_buffer("SelectionMaskIndices", { .size = (VkDeviceSize)MASK_MAX_INDICES * sizeof(uint32_t), .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT, .device_local = true });
+        b.create_buffer("SelectionMaskMaterials", { .size = (VkDeviceSize)MASK_MAX_TRIANGLES * sizeof(uint32_t), .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, .device_local = true });
         b.write_buffer("SelectionMaskIndices", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
         b.write_buffer("SelectionMaskMaterials", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
     };
@@ -101,7 +104,7 @@ void OutlineFeature::_create_mask_passes()
         } pc{};
         static_assert(sizeof(Push) <= drivers::DeviceDriverVulkan::BindlessHeap::PUSH_CONSTANT_SIZE);
         pc.geometry_addr = geometry->device_address;
-        pc.instances_addr = mask_slots[cl.graph->current_frame % mask_slots.size()].instances.device_address;
+        pc.instances_addr = mask_instances[cl.graph->current_frame].device_address;
         pc.list_addr = list->device_address;
         pc.indices_addr = indices->device_address;
         pc.materials_addr = materials->device_address;
@@ -277,13 +280,10 @@ Error OutlineFeature::create_resources()
     const uint32_t count = ctx->view->graph.frame_count;
     mask_buffers.resize(count);
     slot_version.assign(count, UINT64_MAX);
-    mask_slots.resize(count);
-    for (MaskSlot& s : mask_slots) {
-        s.instances = ctx->dd->buffer_create({ .size = MASK_INSTANCES_HEADER + (VkDeviceSize)MASK_MAX_INSTANCES * sizeof(MaskInstance), .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, .device_local = false, .host_visible = true, .name = "selection_mask_instances" });
-        s.list = ctx->dd->buffer_create({ .size = MASK_LIST_HEADER + (VkDeviceSize)MASK_MAX_MESHLETS * 2 * sizeof(uint32_t), .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, .device_local = true, .name = "selection_mask_list" });
-        s.indices = ctx->dd->buffer_create({ .size = (VkDeviceSize)MASK_MAX_INDICES * sizeof(uint32_t), .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT, .device_local = true, .name = "selection_mask_indices" });
-        s.materials = ctx->dd->buffer_create({ .size = (VkDeviceSize)MASK_MAX_TRIANGLES * sizeof(uint32_t), .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, .device_local = true, .name = "selection_mask_materials" });
-        ERR_FAIL_COND_V(!s.instances.buffer || !s.list.buffer || !s.indices.buffer || !s.materials.buffer, Error::FAILED);
+    mask_instances.resize(count);
+    for (drivers::DeviceDriverVulkan::Buffer& b : mask_instances) {
+        b = ctx->dd->buffer_create({ .size = MASK_INSTANCES_HEADER + (VkDeviceSize)MASK_MAX_INSTANCES * sizeof(MaskInstance), .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, .device_local = false, .host_visible = true, .name = "selection_mask_instances" });
+        ERR_FAIL_COND_V(!b.buffer, Error::FAILED);
     }
     drivers::DeviceDriverVulkan::SamplerCreateInfo sampler_ci{};
     sampler_ci.name = "selection_mask_material";
@@ -327,13 +327,10 @@ void OutlineFeature::destroy_resources()
     ctx->dd->pipeline_free(outline_pipe);
     ctx->dd->pipeline_free(mask_select_pipe);
     ctx->dd->pipeline_free(mask_draw_pipe);
-    for (MaskSlot& s : mask_slots) {
-        if (s.instances.buffer) ctx->dd->buffer_free(s.instances);
-        if (s.list.buffer) ctx->dd->buffer_free(s.list);
-        if (s.indices.buffer) ctx->dd->buffer_free(s.indices);
-        if (s.materials.buffer) ctx->dd->buffer_free(s.materials);
+    for (drivers::DeviceDriverVulkan::Buffer& b : mask_instances) {
+        if (b.buffer) ctx->dd->buffer_free(b);
     }
-    mask_slots.clear();
+    mask_instances.clear();
     if (mask_sampler.sampler) ctx->dd->sampler_free(mask_sampler);
     mask_sampler = {};
     for (drivers::DeviceDriverVulkan::Buffer& b : mask_buffers) {
@@ -376,14 +373,10 @@ void OutlineFeature::build(RenderGraph& g)
     }
     pass_mask = false;
     pass_slot_filter = slot_filter;
-    if (outlining && !mask_slots.empty()) {
-        MaskSlot& ms = mask_slots[slot % mask_slots.size()];
-        _gather_mask(ms);
+    if (outlining && !mask_instances.empty()) {
+        _gather_mask(mask_instances[slot]);
         if (mask_count != 0) {
             pass_mask = true;
-            g.import_buffer("SelectionMaskList", &ms.list, VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, 0);
-            g.import_buffer("SelectionMaskIndices", &ms.indices, VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, 0);
-            g.import_buffer("SelectionMaskMaterials", &ms.materials, VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, 0);
             g.add(&mask_reset_pass);
             g.add(&mask_select_pass);
             g.add(&mask_draw_pass);

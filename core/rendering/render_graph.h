@@ -136,6 +136,7 @@ struct RenderGraph
 
         drivers::DeviceDriverVulkan::Buffer* buffer = nullptr;
         drivers::DeviceDriverVulkan::Buffer transient_storage;
+        bool optional = false;
         drivers::DeviceDriverVulkan::BufferCreateInfo buffer_create_info;
 
         VkPipelineStageFlags2 final_stage = VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT;
@@ -165,8 +166,13 @@ struct RenderGraph
         VkAccessFlags2 src_access = 0, dst_access = 0;
     };
 
+    struct PooledBuffer {
+        drivers::DeviceDriverVulkan::Buffer buffer;
+        uint64_t epoch = 0;
+    };
+
     struct BufferTransientPool {
-        std::unordered_map<uint64_t, std::vector<drivers::DeviceDriverVulkan::Buffer>> free;
+        std::unordered_map<uint64_t, std::vector<PooledBuffer>> free;
     };
 
     std::vector<BufferResource> buffer_resources;
@@ -174,6 +180,7 @@ struct RenderGraph
     std::vector<BufferBarrier> _final_buffer_barriers;
     std::vector<BufferTransientPool> buffer_transient_pools;
 
+    static constexpr uint64_t BUFFER_KEEP_EPOCHS = 120;
     uint32_t buffer_peak_live = 0;
     uint32_t buffer_reuse_hits = 0;
     uint32_t buffer_reuse_misses = 0;
@@ -181,11 +188,12 @@ struct RenderGraph
     uint64_t _buffer_transient_key(VkBufferUsageFlags p_usage, bool p_device_local, bool p_host_visible, bool p_cpu_read, VkDeviceSize p_capacity);
     void _buffer_materialize_transient(BufferResource& r);
     void _buffer_release_transients();
+    void _buffer_trim_transients();
     drivers::DeviceDriverVulkan::Buffer* buffer(std::string_view p_name);
     BufferResource* buffer_resource(std::string_view p_name);
     BufferResource* buffer_resource_by_id(uint64_t p_name_id);
     void import_buffer(std::string_view p_name, drivers::DeviceDriverVulkan::Buffer* p_buffer, VkPipelineStageFlags2 p_final_stage, VkAccessFlags2 p_final_access, bool p_output = false);
-    void create_buffer(std::string_view p_name, const drivers::DeviceDriverVulkan::BufferCreateInfo& p_create_info);
+    void create_buffer(std::string_view p_name, const drivers::DeviceDriverVulkan::BufferCreateInfo& p_create_info, bool p_optional = false);
 
     /******************/
     /**** COMMANDS ****/
@@ -236,7 +244,7 @@ struct RenderGraph
         void depth_attachment_read(std::string_view p_name, VkAttachmentLoadOp p_load);
         void depth_attachment(std::string_view p_name, VkAttachmentLoadOp p_load, VkClearValue p_clear = {});
 
-        void create_buffer(std::string_view p_name, const drivers::DeviceDriverVulkan::BufferCreateInfo& p_create_info);
+        void create_buffer(std::string_view p_name, const drivers::DeviceDriverVulkan::BufferCreateInfo& p_create_info, bool p_optional = false);
         void read_buffer(std::string_view p_name, VkPipelineStageFlags2 p_stage, VkAccessFlags2 p_access);
         void write_buffer(std::string_view p_name, VkPipelineStageFlags2 p_stage, VkAccessFlags2 p_access);
     };
