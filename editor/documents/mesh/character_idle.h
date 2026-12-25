@@ -14,7 +14,7 @@ struct CharacterIdle
     enum Joint : uint32_t {
         SPINE_LOWER, SPINE_UPPER,
         NECK_LOWER, NECK_MIDDLE, NECK_UPPER, HEAD,
-        CLAVICLE_L, CLAVICLE_R, SHOULDER_L, SHOULDER_R, UPPER_ARM_L, UPPER_ARM_R, LOWER_ARM_L, LOWER_ARM_R,
+        CLAVICLE_L, CLAVICLE_R,
         EYE_L, EYE_R,
         JOINT_COUNT
     };
@@ -36,8 +36,7 @@ struct CharacterIdle
     glm::vec3 rest_eyes = glm::vec3(0.0f);
     std::vector<JointTransform> local;
 
-    glm::quat _arm_l = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
-    glm::quat _arm_r = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+    std::vector<JointTransform> _stance;
     std::vector<mat4> _global;
     double _time = 0.0;
     float _next_expression = 0.0f;
@@ -50,6 +49,7 @@ struct CharacterIdle
     void _stop_line();
     void _drive_speech(float p_dt);
     void _choose_expression(float p_dt);
+    void _build_stance(const Skeleton& p_skeleton);
     void _turn(const Skeleton& p_skeleton, Joint p_joint, const glm::quat& p_rotation);
     bool bind(const Skeleton& p_skeleton, const std::vector<std::string>& p_shapes);
     void update(const Skeleton& p_skeleton, float p_dt, const glm::vec3& p_camera);

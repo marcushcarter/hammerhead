@@ -12,13 +12,14 @@ using glm::vec2;
 static constexpr const char* JOINT_NAMES[] = {
     "spine02", "spine01",
     "neck01", "neck02", "neck03", "head",
-    "clavicle.L", "clavicle.R", "shoulder01.L", "shoulder01.R", "upperarm01.L", "upperarm01.R", "lowerarm01.L", "lowerarm01.R",
+    "clavicle.L", "clavicle.R",
     "eye.L", "eye.R",
 };
 static_assert(std::size(JOINT_NAMES) == CharacterIdle::JOINT_COUNT);
 
 static constexpr float LINE_BEAT = 0.5f;
 static constexpr float LINE_WAIT = 0.4f;
+static constexpr float LEG_NARROW = 0.05f;
 
 struct SpokenLine { FaceAnimator::Expression expression; const char* text; };
 
@@ -79,6 +80,81 @@ static quat _axes(float p_x, float p_y, float p_z)
     return glm::angleAxis(p_y, vec3(0.0f, 1.0f, 0.0f)) * glm::angleAxis(p_x, vec3(1.0f, 0.0f, 0.0f)) * glm::angleAxis(p_z, vec3(0.0f, 0.0f, 1.0f));
 }
 
+static quat _joint_rotation(const mat4& p_global)
+{
+    const glm::mat3 m(p_global);
+    return glm::normalize(glm::quat_cast(glm::mat3(glm::normalize(m[0]), glm::normalize(m[1]), glm::normalize(m[2]))));
+}
+
+static glm::mat3 _hand_frame(const vec3& p_fingers, const vec3& p_across)
+{
+    const vec3 fingers = glm::normalize(p_fingers);
+    const vec3 across = glm::normalize(p_across - fingers * glm::dot(p_across, fingers));
+    return glm::mat3(fingers, across, glm::cross(fingers, across));
+}
+
+void CharacterIdle::_build_stance(const Skeleton& p_skeleton)
+{
+    _stance = p_skeleton.rest;
+    const quat none(1.0f, 0.0f, 0.0f, 0.0f);
+    const auto turn = [&](int32_t p_joint, const quat& p_rotation) {
+        if (p_joint == SKELETON_NO_JOINT) return;
+        const int32_t parent = p_skeleton.parents[p_joint];
+        const quat basis = parent == SKELETON_NO_JOINT ? none : _joint_rotation(_global[parent]);
+        _stance[p_joint].rotation = glm::normalize(glm::conjugate(basis) * p_rotation * basis * p_skeleton.rest[p_joint].rotation);
+    };
+
+    for (const float side : { 1.0f, -1.0f }) {
+        const std::string suffix = side > 0.0f ? ".L" : ".R";
+        const auto find = [&](const std::string& p_name) { return p_skeleton.find(p_name + suffix); };
+        const auto at = [&](int32_t p_joint) { return vec3(_global[p_joint][3]); };
+
+        turn(find("upperleg01"), _axes(0.0f, 0.0f, -side * LEG_NARROW));
+        turn(find("foot"), _axes(0.0f, 0.0f, side * LEG_NARROW));
+
+        const int32_t upper = find("upperarm01");
+        const int32_t lower = find("lowerarm01");
+        const int32_t lower_twist = find("lowerarm02");
+        const int32_t wrist = find("wrist");
+        const int32_t index = find("finger2-1");
+        const int32_t middle = find("finger3-1");
+        const int32_t little = find("finger5-1");
+        const int32_t needed[] = { upper, lower, lower_twist, wrist, index, middle, little };
+        if (std::ranges::find(needed, SKELETON_NO_JOINT) != std::end(needed)) continue;
+
+        const vec3 upper_rest = at(lower) - at(upper);
+        const vec3 lower_rest = at(wrist) - at(lower);
+        const vec3 hand_rest = at(middle) - at(wrist);
+        const vec3 across_rest = at(index) - at(little);
+        if (glm::length(upper_rest) < 1e-6f || glm::length(lower_rest) < 1e-6f || glm::length(glm::cross(hand_rest, across_rest)) < 1e-9f) continue;
+
+        const vec3 lower_dir = glm::normalize(vec3(side * 0.17f, -1.0f, side > 0.0f ? 0.24f : 0.30f));
+        const quat upper_turn(glm::normalize(upper_rest), glm::normalize(vec3(side * 0.27f, -1.0f, -0.05f)));
+        const quat lower_turn = quat(glm::normalize(upper_turn * lower_rest), lower_dir) * upper_turn;
+        const glm::mat3 hand_pose = _hand_frame(vec3(side * 0.06f, -1.0f, 0.16f), vec3(side * -0.35f, 0.0f, 1.0f));
+        const quat hand_turn = glm::normalize(glm::quat_cast(hand_pose * glm::transpose(_hand_frame(hand_rest, across_rest))));
+
+        quat twist = hand_turn * glm::conjugate(lower_turn);
+        const vec3 along = lower_dir * glm::dot(vec3(twist.x, twist.y, twist.z), lower_dir);
+        twist = glm::normalize(quat(twist.w, along.x, along.y, along.z));
+        const quat twist_turn = glm::slerp(none, twist, 0.5f) * lower_turn;
+
+        const int32_t shoulder = find("shoulder01");
+        const quat shoulder_turn = shoulder == SKELETON_NO_JOINT ? none : glm::slerp(none, upper_turn, 0.25f);
+        turn(shoulder, shoulder_turn);
+        turn(upper, glm::conjugate(shoulder_turn) * upper_turn);
+        turn(lower, glm::conjugate(upper_turn) * lower_turn);
+        turn(lower_twist, glm::conjugate(lower_turn) * twist_turn);
+        turn(wrist, glm::conjugate(twist_turn) * hand_turn);
+
+        const vec3 curl_axis = glm::normalize(across_rest);
+        for (int finger = 2; finger <= 5; ++finger) {
+            const quat curl = glm::angleAxis(-side * (0.06f + 0.03f * (float)(finger - 2)), curl_axis);
+            for (int bone = 1; bone <= 3; ++bone) turn(find("finger" + std::to_string(finger) + "-" + std::to_string(bone)), curl);
+        }
+    }
+}
+
 bool CharacterIdle::bind(const Skeleton& p_skeleton, const std::vector<std::string>& p_shapes)
 {
     ready = false;
@@ -96,8 +172,7 @@ bool CharacterIdle::bind(const Skeleton& p_skeleton, const std::vector<std::stri
         parent_rotation[i] = quat(1.0f, 0.0f, 0.0f, 0.0f);
         const int32_t parent = joints[i] == SKELETON_NO_JOINT ? SKELETON_NO_JOINT : p_skeleton.parents[joints[i]];
         if (parent == SKELETON_NO_JOINT) continue;
-        const glm::mat3 m(_global[parent]);
-        parent_rotation[i] = glm::normalize(glm::quat_cast(glm::mat3(glm::normalize(m[0]), glm::normalize(m[1]), glm::normalize(m[2]))));
+        parent_rotation[i] = _joint_rotation(_global[parent]);
     }
 
     const auto at = [&](Joint p_joint) { return vec3(_global[joints[p_joint]][3]); };
@@ -105,14 +180,7 @@ bool CharacterIdle::bind(const Skeleton& p_skeleton, const std::vector<std::stri
     scale = glm::length(at(EYE_L) - at(EYE_R)) / EYE_SPACING;
     if (scale < 1e-4f) return false;
 
-    const auto drop = [&](Joint p_upper, Joint p_lower, float p_side) {
-        if (joints[p_upper] == SKELETON_NO_JOINT || joints[p_lower] == SKELETON_NO_JOINT) return quat(1.0f, 0.0f, 0.0f, 0.0f);
-        const vec3 arm = at(p_lower) - at(p_upper);
-        if (glm::length(arm) < 1e-6f) return quat(1.0f, 0.0f, 0.0f, 0.0f);
-        return quat(glm::normalize(arm), glm::normalize(vec3(p_side * 0.2f, -1.0f, 0.02f)));
-    };
-    _arm_l = drop(UPPER_ARM_L, LOWER_ARM_L, 1.0f);
-    _arm_r = drop(UPPER_ARM_R, LOWER_ARM_R, -1.0f);
+    _build_stance(p_skeleton);
     ready = true;
     return true;
 }
@@ -178,9 +246,8 @@ void CharacterIdle::update(const Skeleton& p_skeleton, float p_dt, const vec3& p
     _time += dt;
     const float t = (float)_time;
     const auto noise = [t](float p_rate, float p_seed) { return glm::simplex(vec2(t * p_rate, p_seed)); };
-    const quat none(1.0f, 0.0f, 0.0f, 0.0f);
 
-    local = p_skeleton.rest;
+    local = _stance;
     _drive_speech(dt);
     face.advance(dt);
     const float shrug = 0.030f * face.motion.shake + 0.010f * face.motion.laugh;
@@ -190,12 +257,6 @@ void CharacterIdle::update(const Skeleton& p_skeleton, float p_dt, const vec3& p
     _turn(p_skeleton, SPINE_UPPER, _axes(-0.008f * breath + 0.01f * noise(0.1f, 9.0f) + 0.018f * face.motion.shake, 0.012f * noise(0.09f, 5.0f), 0.0f));
     _turn(p_skeleton, CLAVICLE_L, _axes(0.0f, 0.0f, 0.018f * breath + shrug));
     _turn(p_skeleton, CLAVICLE_R, _axes(0.0f, 0.0f, -0.018f * breath - shrug));
-    _turn(p_skeleton, SHOULDER_L, glm::slerp(none, _arm_l, 0.25f));
-    _turn(p_skeleton, SHOULDER_R, glm::slerp(none, _arm_r, 0.25f));
-    _turn(p_skeleton, UPPER_ARM_L, glm::slerp(none, _arm_l, 0.75f));
-    _turn(p_skeleton, UPPER_ARM_R, glm::slerp(none, _arm_r, 0.75f));
-    _turn(p_skeleton, LOWER_ARM_L, _axes(-0.22f, 0.0f, 0.0f));
-    _turn(p_skeleton, LOWER_ARM_R, _axes(-0.22f, 0.0f, 0.0f));
 
     p_skeleton.globals(local.data(), _global.data());
     const vec3 eyes = vec3(_global[joints[EYE_L]][3] + _global[joints[EYE_R]][3]) * 0.5f;
