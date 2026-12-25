@@ -102,7 +102,7 @@ static constexpr DebugView DEBUG_VIEWS[] = {
     { nullptr, "Terrain Streaming", &DV_CAT_GEOMETRY, nullptr, DebugViewOp::TERRAIN_STREAMING, DebugViewInputs::VISBUF | DebugViewInputs::TERRAIN , true },
     { nullptr, "Terrain LOD", &DV_CAT_GEOMETRY, nullptr, DebugViewOp::TERRAIN_LOD, DebugViewInputs::VISBUF | DebugViewInputs::TERRAIN , true },
     { nullptr, "Overdraw", &DV_CAT_GEOMETRY, nullptr, DebugViewOp::OVERDRAW, DebugViewInputs::DEPTH },
-    { nullptr, "World SDF", &DV_CAT_GEOMETRY, nullptr, DebugViewOp::WORLD_REPRESENTATION, DebugViewInputs::SDF | DebugViewInputs::TERRAIN , true },
+    { nullptr, "SDF Clipmap", &DV_CAT_GEOMETRY, nullptr, DebugViewOp::WORLD_REPRESENTATION, DebugViewInputs::SDF | DebugViewInputs::TERRAIN },
     { nullptr, "World SDF Steps", &DV_CAT_GEOMETRY, nullptr, DebugViewOp::SDF_STEPS, DebugViewInputs::SDF , true },
 };
 static constexpr int DEBUG_VIEW_COUNT = (int)(sizeof(DEBUG_VIEWS) / sizeof(DEBUG_VIEWS[0]));

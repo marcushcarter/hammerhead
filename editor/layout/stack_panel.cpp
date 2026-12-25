@@ -58,26 +58,30 @@ Panel* StackPanel::_current()
     return current;
 }
 
-void StackPanel::draw_header(EditorContext& ctx, ToolbarRow& r_row)
+void StackPanel::_draw_tabs(ImVec2 p_min, ImVec2 p_max)
 {
     const UiStyle& ui = ui_style();
-    Panel* shown = _current();
-    float width = 0.0f;
-    for (const View& v : views) {
-        if (v.open) width += ImGui::CalcTextSize(v.panel->name()).x + ui.header.menu_pad_x * 2.0f + ui.header.item_gap;
-    }
-    if (width > 0.0f) r_row.backdrop(width - ui.header.item_gap);
+    ImGui::GetWindowDrawList()->AddRectFilled(p_min, p_max, ui.color.header, ui.dock.rounding, ImDrawFlags_RoundCornersBottomLeft);
+    const Panel* shown = _current();
+    const float size = p_max.x - p_min.x - ui.space.xxs * 2.0f;
+    float y = p_min.y + ui.space.xxs;
     for (View& v : views) {
         if (!v.open) continue;
         ImGui::PushID(v.panel);
-        if (r_row.button(v.panel->name(), nullptr, v.panel == shown)) current = v.panel;
+        const char* icon = v.panel->icon() ? v.panel->icon() : ICON_FA_SQUARE;
+        if (ui_side_tab(ImVec2(p_min.x + ui.space.xxs, y), size, icon, v.panel->name(), v.panel == shown)) current = v.panel;
         if (v.closable && ImGui::IsItemHovered() && ImGui::IsMouseReleased(ImGuiMouseButton_Middle)) close(v.panel);
         ImGui::PopID();
+        y += size + ui.space.xxs;
     }
+}
+
+void StackPanel::draw_header(EditorContext& ctx, ToolbarRow& r_row)
+{
+    Panel* shown = _current();
     if (shown && _find(shown)->closable) {
         if (r_row.icon("##close_view", ICON_FA_XMARK, "Close")) close(shown);
     }
-    r_row.gap();
     if (Panel* p = _current()) {
         ImGui::PushID(p);
         p->draw_header(ctx, r_row);
@@ -87,11 +91,16 @@ void StackPanel::draw_header(EditorContext& ctx, ToolbarRow& r_row)
 
 void StackPanel::draw_contents(EditorContext& ctx)
 {
+    const ImVec2 origin = ImGui::GetCursorScreenPos();
+    const ImVec2 avail = ImGui::GetContentRegionAvail();
+    const float strip = ui_style().dock.header_height;
+    _draw_tabs(origin, ImVec2(origin.x + strip, origin.y + avail.y));
     Panel* p = _current();
     if (!p) return;
+    ImGui::SetCursorScreenPos(ImVec2(origin.x + strip, origin.y));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, p->window_padding());
     ImGui::PushID(p->name());
-    const bool visible = ImGui::BeginChild("##view", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AlwaysUseWindowPadding, p->window_flags());
+    const bool visible = ImGui::BeginChild("##view", ImVec2(ImMax(1.0f, avail.x - strip), avail.y), ImGuiChildFlags_AlwaysUseWindowPadding, p->window_flags());
     ImGui::PopStyleVar();
     if (visible) {
         const CpuScope scope(cpu_profiler().intern(p->name()));

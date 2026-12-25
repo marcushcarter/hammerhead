@@ -36,6 +36,7 @@ UiRename ui_inline_rename(ImVec2 p_pos, float p_width, char* r_buf, size_t p_siz
 
 std::string ui_ellipsize(const char* p_text, float p_width);
 void ui_text_centered(ImDrawList* p_dl, ImVec2 p_min, ImVec2 p_max, ImU32 p_color, const char* p_text, const char* p_end = nullptr);
+bool ui_side_tab(ImVec2 p_min, float p_size, const char* p_icon, const char* p_tooltip, bool p_active);
 void ui_grab_cursor();
 bool ui_grab_cursor_take();
 void ui_open_url(const char* p_url);

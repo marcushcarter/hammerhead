@@ -46,6 +46,7 @@ struct ResourceViewerPanel : Panel
         int32_t chosen_breathing = -1;
         bool talking = false;
         ParticleTest particle;
+        bool restored = false;
     };
 
     ViewerKind kind = ViewerKind::NONE;

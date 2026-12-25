@@ -102,6 +102,7 @@ float instance_distance(SdfInstance p_inst, vec3 p_world, out uint r_slot) {
     UintBuffer words = pc.geometry.sdfs;
     float voxel;
     const float d = mesh_distance(words, p_inst.sdf, local, r_slot, voxel) * p_inst.scale;
+    if (g_box.thicken <= 0.0) return d;
     return d - max(voxel * p_inst.scale * THICKEN_VOXELS, g_box.voxel * g_box.thicken);
 }
 

@@ -146,11 +146,9 @@ void PropertiesPanel::_draw_tabs(EditorContext& ctx, ImVec2 p_min, ImVec2 p_max)
     for (const Tab& t : TABS) {
         if (t.tab == PropertiesTab::ASSET && !has_asset) continue;
         const ImVec2 a(p_min.x + ui.space.xxs, y);
-        const ImVec2 b(a.x + size, a.y + size);
-        y = b.y + ui.space.xxs;
-        ImGui::SetCursorScreenPos(a);
+        y = a.y + size + ui.space.xxs;
         ImGui::PushID((int)t.tab);
-        if (ImGui::InvisibleButton("##tab", ImVec2(size, size))) {
+        if (ui_side_tab(a, size, t.icon, t.tip, tab == t.tab)) {
             tab = t.tab;
             if (ctx.resource_viewer && t.tab != PropertiesTab::MATERIAL) {
                 if (t.tab == PropertiesTab::ASSET) ctx.resource_viewer->inspect(ctx);
@@ -158,13 +156,7 @@ void PropertiesPanel::_draw_tabs(EditorContext& ctx, ImVec2 p_min, ImVec2 p_max)
                 _was_inspecting = ctx.resource_viewer->inspecting;
             }
         }
-        const bool hovered = ImGui::IsItemHovered();
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("%s", t.tip);
         ImGui::PopID();
-        const bool on = tab == t.tab;
-        if (on) dl->AddRectFilled(a, b, ui.color.selection, ui.radius.md);
-        else if (hovered) dl->AddRectFilled(a, b, ui.color.header_hover, ui.radius.md);
-        ui_text_centered(dl, a, b, on ? ui.color.text_hi : ui.color.text_dim, t.icon);
     }
 }
 

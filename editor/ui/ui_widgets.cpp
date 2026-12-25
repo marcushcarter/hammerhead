@@ -181,6 +181,22 @@ void ui_text_centered(ImDrawList* p_dl, ImVec2 p_min, ImVec2 p_max, ImU32 p_colo
     p_dl->AddText(ImVec2(ImFloor(p_min.x + (p_max.x - p_min.x - ts.x) * 0.5f), ImFloor(p_min.y + (p_max.y - p_min.y - ts.y) * 0.5f)), p_color, p_text, p_end);
 }
 
+bool ui_side_tab(ImVec2 p_min, float p_size, const char* p_icon, const char* p_tooltip, bool p_active)
+{
+    const UiStyle& ui = ui_style();
+    const ImVec2 b(p_min.x + p_size, p_min.y + p_size);
+    ImGui::SetCursorScreenPos(p_min);
+    const bool pressed = ImGui::InvisibleButton("##tab", ImVec2(p_size, p_size));
+    const bool hovered = ImGui::IsItemHovered();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("%s", p_tooltip);
+    const bool on = p_active || pressed;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    if (on) dl->AddRectFilled(p_min, b, ui.color.selection, ui.radius.md);
+    else if (hovered) dl->AddRectFilled(p_min, b, ui.color.header_hover, ui.radius.md);
+    ui_text_centered(dl, p_min, b, on ? ui.color.text_hi : ui.color.text_dim, p_icon);
+    return pressed;
+}
+
 static bool g_grab_cursor = false;
 
 void ui_grab_cursor()
@@ -190,7 +206,9 @@ void ui_grab_cursor()
 
 bool ui_grab_cursor_take()
 {
-    return std::exchange(g_grab_cursor, false);
+    const bool grab = std::exchange(g_grab_cursor, false);
+    const ImGuiMouseCursor cursor = ImGui::GetMouseCursor();
+    return grab && (cursor < ImGuiMouseCursor_ResizeAll || cursor > ImGuiMouseCursor_ResizeNWSE);
 }
 
 void ui_open_url(const char* p_url)

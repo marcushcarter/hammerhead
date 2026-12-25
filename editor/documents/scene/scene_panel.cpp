@@ -233,8 +233,7 @@ void ScenePanel::draw_contents(EditorContext& ctx)
 
     _refresh(world);
 
-    const float footer_h = ImGui::GetTextLineHeightWithSpacing() + ImGui::GetStyle().ItemSpacing.y;
-    _draw_table(ctx, footer_h);
+    _draw_table(ctx, ImGui::GetFrameHeight());
     _draw_footer(ctx);
 }
 
@@ -490,7 +489,8 @@ void ScenePanel::_draw_footer(EditorContext& ctx)
 {
     uint32_t entities = 0;
     for (const Node& n : nodes) entities += n.folder ? 0u : 1u;
-    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ui_style().outliner.pad_x);
+    ImGui::SetCursorPos(ImVec2(ui_style().outliner.pad_x, ImGui::GetWindowHeight() - ImGui::GetFrameHeight()));
+    ImGui::AlignTextToFramePadding();
     ImGui::TextDisabled("%u entities (%u selected)", entities, ctx.selection->count());
 }
 

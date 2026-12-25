@@ -243,6 +243,7 @@ void DockLayout::_draw_drag()
     const ImVec2 b(a.x + s, a.y + s);
     fg->AddRectFilled(a, b, ui.color.header, ui.radius.md);
     ui_text_centered(fg, a, b, ui.color.text, icon);
+    ImGui::SetMouseCursor(ImGuiMouseCursor_Arrow);
     ui_grab_cursor();
 
     if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)) {

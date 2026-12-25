@@ -611,7 +611,10 @@ uint64_t EditorApplication::_documents_hash() const
         h = hash_fnv_step(h, w->guid.value);
     }
     h = hash_fnv_step(h, workspace.scene.guid.value);
-    h = hash_fnv_step(h, workspace.resource_viewer.guid.value);
+    const Workspace::OpenTabs tabs = workspace.open_tabs();
+    for (const Guid guid : tabs.open) h = hash_fnv_step(h, guid.value);
+    h = hash_fnv_step(h, tabs.active.value);
+    h = hash_fnv_step(h, (uint64_t)(uintptr_t)workspace.workbench.current);
     h = hash_fnv_step(h, workspace.layout.hash());
     return h;
 }
@@ -738,8 +741,13 @@ toml::table EditorApplication::_project_state_write()
 
     toml::table root;
     root.insert_or_assign("layout", workspace.layout.save());
-    root.insert_or_assign("scene", workspace.scene.guid.to_string());
-    if (workspace.resource_viewer.guid.valid()) root.insert_or_assign("viewer", workspace.resource_viewer.guid.to_string());
+    root.insert_or_assign("scene", (workspace.scene._has_pending ? workspace.scene._pending : workspace.scene.guid).to_string());
+    const Workspace::OpenTabs tabs = workspace.open_tabs();
+    toml::array assets_open;
+    for (const Guid guid : tabs.open) assets_open.push_back(guid.to_string());
+    root.insert_or_assign("asset_tabs", std::move(assets_open));
+    if (tabs.active.valid()) root.insert_or_assign("active_tab", tabs.active.to_string());
+    if (workspace.workbench.current) root.insert_or_assign("workbench_tab", std::string(workspace.workbench.current->name()));
     root.insert_or_assign("documents", std::move(open));
     return root;
 }
@@ -749,7 +757,18 @@ void EditorApplication::_project_state_read(const toml::table& p_tbl)
     if (const toml::table* layout = p_tbl["layout"].as_table()) workspace.layout.load(*layout);
 
     _saved_scene = Guid::from_string(p_tbl["scene"].value_or(std::string{}));
-    workspace._restore_viewer = Guid::from_string(p_tbl["viewer"].value_or(std::string{}));
+    Workspace::OpenTabs tabs;
+    if (const toml::array* list = p_tbl["asset_tabs"].as_array()) {
+        for (const toml::node& n : *list) {
+            const Guid guid = Guid::from_string(n.value_or(std::string{}));
+            if (guid.valid()) tabs.open.push_back(guid);
+        }
+    }
+    tabs.active = Guid::from_string(p_tbl["active_tab"].value_or(std::string{}));
+    workspace.restore_tabs(std::move(tabs));
+    const std::string workbench_tab = p_tbl["workbench_tab"].value_or(std::string{});
+    workspace.workbench.current = nullptr;
+    for (const StackPanel::View& v : workspace.workbench.views) if (workbench_tab == v.panel->name()) workspace.workbench.current = v.panel;
     if (!_saved_scene.valid()) {
         if (const toml::array* list = p_tbl.at_path("tabs.open").as_array()) {
             for (const toml::node& n : *list) {

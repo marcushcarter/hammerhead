@@ -37,6 +37,17 @@ void Workspace::initialize()
     _default_slots = layout.slots;
 }
 
+static ViewerKind _viewer_kind(AssetType p_type)
+{
+    switch (p_type) {
+        case AssetType::TEXTURE: return ViewerKind::TEXTURE;
+        case AssetType::ANIMATION: return ViewerKind::ANIMATION;
+        case AssetType::MESH: return ViewerKind::MESH;
+        case AssetType::PARTICLE: return ViewerKind::PARTICLE;
+        default: return ViewerKind::NONE;
+    }
+}
+
 bool Workspace::view_asset(EditorContext& ctx, AssetType p_type, Guid p_guid, const std::filesystem::path& p_path)
 {
     if (p_type == AssetType::MATERIAL) {
@@ -45,14 +56,9 @@ bool Workspace::view_asset(EditorContext& ctx, AssetType p_type, Guid p_guid, co
         scene.properties.tab = PropertiesTab::MATERIAL;
         return true;
     }
-    bool ok = false;
-    switch (p_type) {
-        case AssetType::TEXTURE: ok = resource_viewer.open_texture(ctx, p_guid, p_path); break;
-        case AssetType::ANIMATION: ok = resource_viewer.open_document(ctx, ViewerKind::ANIMATION, p_guid, p_path); break;
-        case AssetType::MESH: ok = resource_viewer.open_document(ctx, ViewerKind::MESH, p_guid, p_path); break;
-        case AssetType::PARTICLE: ok = resource_viewer.open_document(ctx, ViewerKind::PARTICLE, p_guid, p_path); break;
-        default: break;
-    }
+    const ViewerKind kind = _viewer_kind(p_type);
+    if (kind == ViewerKind::NONE) return false;
+    const bool ok = kind == ViewerKind::TEXTURE ? resource_viewer.open_texture(ctx, p_guid, p_path) : resource_viewer.open_document(ctx, kind, p_guid, p_path);
     if (!ok) return false;
     viewing_asset = true;
     active_document = nullptr;
@@ -67,8 +73,6 @@ bool Workspace::confirm_discard_viewer(EditorContext& ctx)
     const bool material_dirty = material_editor.any_dirty();
     if (viewer_dirty && !resource_viewer.confirm_discard_all(ctx)) return false;
     if (material_dirty && !material_editor.confirm_discard_all(ctx)) return false;
-    if (viewer_dirty) resource_viewer.release(ctx);
-    if (material_dirty) material_editor.release(ctx);
     return true;
 }
 
@@ -132,24 +136,61 @@ Error Workspace::save(EditorContext& ctx)
 void Workspace::tick(EditorContext& ctx)
 {
     _sync_documents(ctx);
-    _restore_viewer_asset(ctx);
+    _restore_tabs(ctx);
     resource_viewer.sync_inspect(ctx);
     material_editor.viewing_mesh = viewing_asset && !active_document;
     material_editor.tick(ctx);
     scene.tick(ctx);
 }
 
-void Workspace::_restore_viewer_asset(EditorContext& ctx)
+Workspace::OpenTabs Workspace::open_tabs() const
 {
-    if (!_restore_viewer.valid() || !ctx.assets || ctx.assets->dirty) return;
-    const Guid guid = _restore_viewer;
-    _restore_viewer = {};
-    const AssetRegistry::Entry* e = ctx.assets->find(guid);
-    if (!e) return;
-    const bool inspect = resource_viewer.inspecting;
+    if (_restore_pending) return _restore;
+    OpenTabs tabs;
+    for (const auto& t : scene.templates) tabs.open.push_back(t->guid);
+    for (const ResourceViewerPanel::Tab& t : resource_viewer.tabs) tabs.open.push_back(t.guid);
+    if (viewing_asset) tabs.active = resource_viewer.guid;
+    else if (const TemplateDocument* t = scene.active_template()) tabs.active = t->guid;
+    return tabs;
+}
+
+void Workspace::restore_tabs(OpenTabs p_tabs)
+{
+    _restore = std::move(p_tabs);
+    _restore_pending = true;
+}
+
+void Workspace::_restore_tabs(EditorContext& ctx)
+{
+    if (!_restore_pending || !ctx.assets || ctx.assets->dirty || scene._has_pending) return;
+    _restore_pending = false;
+    const OpenTabs saved = std::move(_restore);
+    _restore = {};
+    for (const Guid guid : saved.open) {
+        const AssetRegistry::Entry* e = ctx.assets->find(guid);
+        if (!e) continue;
+        if (e->type == AssetType::TEMPLATE) {
+            scene.open_template(ctx, guid, e->path);
+            continue;
+        }
+        const ViewerKind kind = _viewer_kind(e->type);
+        if (kind == ViewerKind::NONE || resource_viewer._find_tab(guid) >= 0) continue;
+        ResourceViewerPanel::Tab tab;
+        tab.kind = kind;
+        tab.guid = guid;
+        tab.path = e->path;
+        tab.restored = true;
+        resource_viewer.tabs.push_back(std::move(tab));
+    }
+
+    int32_t active = SceneDocument::SCENE;
+    for (int32_t i = 0; i < (int32_t)scene.templates.size(); i++) if (scene.templates[i]->guid == saved.active) active = i;
+    scene.activate(ctx, active);
+    const int asset = resource_viewer._find_tab(saved.active);
+    if (asset < 0) return;
+    const AssetRegistry::Entry* e = ctx.assets->find(saved.active);
     const std::filesystem::path path = e->path;
-    if (!view_asset(ctx, e->type, guid, path)) return;
-    if (!inspect) resource_viewer.inspecting = false;
+    view_asset(ctx, e->type, saved.active, path);
 }
 
 void Workspace::_sync_documents(EditorContext& ctx)

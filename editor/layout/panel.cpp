@@ -20,10 +20,11 @@ PanelHeaderResult panel_header(EditorContext& ctx, Panel& r_panel, ImVec2 p_min,
     result.context = ImGui::IsItemHovered() && ImGui::IsMouseReleased(ImGuiMouseButton_Right);
     const bool bare = ImGui::IsItemHovered();
     const ImGuiID id = ImGui::GetItemID();
-    const bool inside = ImGui::IsMouseHoveringRect(p_min, p_max) && ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+    const bool inside = ImGui::IsMouseHoveringRect(p_min, p_max) && ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_NoPopupHierarchy | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+    const bool popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup);
     const ImGuiID active = ImGui::GetActiveID();
-    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && inside && (active == 0 || active == id)) g_header_press = id;
-    if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) && g_header_press == id) g_header_press = 0;
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && inside && !popup && (active == 0 || active == id)) g_header_press = id;
+    if ((popup || !ImGui::IsMouseDown(ImGuiMouseButton_Left)) && g_header_press == id) g_header_press = 0;
     if (p_draggable && (bare || g_header_press == id)) ui_grab_cursor();
     if (p_draggable && g_header_press == id && ImGui::IsMouseDragging(ImGuiMouseButton_Left, ui.dock.drag_threshold)) {
         result.dragged = true;

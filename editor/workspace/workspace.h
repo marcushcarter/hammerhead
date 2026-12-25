@@ -16,6 +16,7 @@
 #include <editor/tools/tool_panel.h>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace hh {
 
@@ -45,17 +46,25 @@ struct Workspace
 
     bool scene_hidden() const { return viewing_asset || active_document; }
     AssetDocument* viewed_asset() const { return viewing_asset && !active_document ? resource_viewer.document.get() : nullptr; }
-    Guid _restore_viewer;
+
+    struct OpenTabs {
+        std::vector<Guid> open;
+        Guid active;
+    };
+    OpenTabs _restore;
+    bool _restore_pending = false;
 
     void _release_tools(EditorContext& ctx);
     void _sync_documents(EditorContext& ctx);
-    void _restore_viewer_asset(EditorContext& ctx);
+    void _restore_tabs(EditorContext& ctx);
     void _sync_document_panels(EditorContext& ctx);
     EditorMode& active_mode() { return *modes[mode < modes.size() ? mode : 0]; }
     float draw_tabs(EditorContext& ctx, ImVec2 p_min, ImVec2 p_max);
 
     bool view_asset(EditorContext& ctx, AssetType p_type, Guid p_guid, const std::filesystem::path& p_path);
     bool confirm_discard_viewer(EditorContext& ctx);
+    OpenTabs open_tabs() const;
+    void restore_tabs(OpenTabs p_tabs);
     void reset_layout();
     void initialize();
     void shutdown(EditorContext& ctx);

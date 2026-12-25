@@ -224,8 +224,10 @@ bool ResourceViewerPanel::open_document(EditorContext& ctx, ViewerKind p_kind, G
     doc->viewport.drag.can_pan = p_kind == ViewerKind::MESH;
     doc->viewport.drag.can_zoom = p_kind == ViewerKind::MESH || p_kind == ViewerKind::PARTICLE;
     document = std::move(doc);
-    if (tab < 0) {
-        tabs.push_back({ p_kind, p_guid, p_path, nullptr });
+    const bool first_open = tab < 0 || tabs[tab].restored;
+    if (tab < 0) tabs.push_back({ p_kind, p_guid, p_path, nullptr });
+    else tabs[tab].restored = false;
+    if (first_open) {
         if (p_kind == ViewerKind::MESH) static_cast<MeshDocument&>(*document).detect_character = true;
     } else if (p_kind == ViewerKind::MESH) {
         MeshDocument& m = static_cast<MeshDocument&>(*document);
