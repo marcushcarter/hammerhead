@@ -362,7 +362,7 @@ void MaterialEditor::_draw_row(EditorContext& ctx, const MeshContext& p_context,
 bool MaterialEditor::_shape_available(EditorContext& ctx, PreviewShape p_shape)
 {
     if (preview.has_mesh(p_shape)) return true;
-    std::future<TraceMesh>& cooking = _cooking[(size_t)p_shape];
+    std::future<MaterialPreviewMesh>& cooking = _cooking[(size_t)p_shape];
     if (!cooking.valid()) cooking = std::async(std::launch::async, preview_shape_load, p_shape);
     if (cooking.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
     if (preview.set_mesh(ctx, p_shape, cooking.get()) == Error::OK) return true;

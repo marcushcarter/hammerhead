@@ -5,17 +5,17 @@
 
 namespace hh {
 
-struct PathTraceFeature : Feature
+struct MaterialPreviewFeature : Feature
 {
 
-    struct Geometry {
+    struct MeshAddresses {
         VkDeviceAddress nodes = 0;
         VkDeviceAddress triangles = 0;
         VkDeviceAddress attributes = 0;
     };
 
     drivers::DeviceDriverVulkan::Image* output = nullptr;
-    Geometry geometry;
+    MeshAddresses mesh;
     GPUMaterial material{};
     uint32_t sample_count = 1;
 

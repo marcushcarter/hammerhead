@@ -15,7 +15,6 @@ struct ProjectSettings
     int width = DEFAULT_WIDTH;
     int height = DEFAULT_HEIGHT;
     Guid window_icon;
-    Guid splash_image;
     Guid start_scene;
     std::string window_title;
     std::string export_folder;

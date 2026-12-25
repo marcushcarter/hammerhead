@@ -2,7 +2,6 @@
 #include <editor/application/editor_context.h>
 #include <editor/assets/asset_registry.h>
 #include <editor/assets/import/icon_cooker.h>
-#include <editor/assets/import/splash_cooker.h>
 #include <editor/documents/document_manager.h>
 #include <editor/documents/scene/scene_document.h>
 #include <core/assets/anim.h>
@@ -125,7 +124,7 @@ std::vector<AssetReference> find_asset_references(EditorContext& ctx, Guid p_tar
     }
 
     if (ctx.project) {
-        const uint32_t count = (ctx.project->settings.window_icon == p_target ? 1u : 0u) + (ctx.project->settings.splash_image == p_target ? 1u : 0u);
+        const uint32_t count = ctx.project->settings.window_icon == p_target ? 1u : 0u;
         if (count) refs.push_back({ AssetReference::Kind::PROJECT, ctx.project->root, {}, AssetType::NONE, "Project Settings", count });
     }
     return refs;
@@ -228,15 +227,12 @@ ReplaceResult replace_asset_references(EditorContext& ctx, Guid p_from, Guid p_t
                 if (!ctx.project) break;
                 ProjectSettings& s = ctx.project->settings;
                 const bool icon = s.window_icon == p_from;
-                const bool splash = s.splash_image == p_from;
                 if (icon) s.window_icon = p_to;
-                if (splash) s.splash_image = p_to;
                 if (ctx.project->save() != Error::OK) {
                     result.failed++;
                     break;
                 }
                 if (icon) IconCooker::cook_icon(*ctx.project);
-                if (splash) SplashCooker::cook_splash(*ctx.project);
                 result.updated++;
                 break;
             }

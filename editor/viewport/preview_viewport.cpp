@@ -5,7 +5,7 @@
 #include <editor/ui/ui_style.h>
 #include <editor/ui/ui_widgets.h>
 #include <editor/viewport/viewport.h>
-#include <core/rendering/features/editor/debug_view.h>
+#include <core/rendering/features/editor/debug_view_list.h>
 #include <imgui_internal.h>
 #include <algorithm>
 #include <cfloat>

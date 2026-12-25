@@ -3,7 +3,6 @@
 #include <core/rendering/resources/render_resources.h>
 #include <core/rendering/resources/geometry_pool.h>
 #include <core/rendering/resources/terrain_cache.h>
-#include <core/io/embedded_resource.h>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -515,22 +514,17 @@ Error SunShadowFeature::create_resources()
 
 Error SunShadowFeature::create_pipelines()
 {
-    using Stage = drivers::DeviceDriverVulkan::ShaderStage;
-    auto shader = [&](const wchar_t* p_resource, Stage p_stage, const char* p_name) {
-        EmbeddedResource::Blob blob = EmbeddedResource::load(p_resource);
-        return ctx->dd->shader_create({ .stage = p_stage, .glsl = (const char*)blob.data, .glsl_size = blob.size, .name = p_name });
-    };
     cascade_select_pipe = _compute_pipeline(L"SHADERS_LIGHTING_SUN_CASCADE_SELECT_COMP", "lighting/sun_cascade_select.comp");
     cascade_args_pipe = _compute_pipeline(L"SHADERS_LIGHTING_SUN_CASCADE_ARGS_COMP", "lighting/sun_cascade_args.comp");
     cascade_compact_pipe = _compute_pipeline(L"SHADERS_LIGHTING_SUN_CASCADE_COMPACT_COMP", "lighting/sun_cascade_compact.comp");
     receiver_mask_pipe = _compute_pipeline(L"SHADERS_LIGHTING_SUN_RECEIVER_MASK_COMP", "lighting/sun_receiver_mask.comp");
     receiver_pyramid_pipe = _compute_pipeline(L"SHADERS_LIGHTING_SUN_RECEIVER_PYRAMID_COMP", "lighting/sun_receiver_pyramid.comp");
-    VkShaderModule cascade_vs = shader(L"SHADERS_LIGHTING_SUN_CASCADE_VERT", Stage::VERTEX, "lighting/sun_cascade.vert");
-    VkShaderModule cascade_masked_vs = shader(L"SHADERS_LIGHTING_SUN_CASCADE_MASKED_VERT", Stage::VERTEX, "lighting/sun_cascade_masked.vert");
-    VkShaderModule cascade_fs = shader(L"SHADERS_LIGHTING_SUN_CASCADE_FRAG", Stage::FRAGMENT, "lighting/sun_cascade.frag");
-    VkShaderModule cascade_mixed_fs = shader(L"SHADERS_LIGHTING_SUN_CASCADE_MIXED_FRAG", Stage::FRAGMENT, "lighting/sun_cascade_mixed.frag");
-    VkShaderModule cascade_spill_vs = shader(L"SHADERS_LIGHTING_SUN_CASCADE_SPILL_VERT", Stage::VERTEX, "lighting/sun_cascade_spill.vert");
-    VkShaderModule cascade_spill_masked_vs = shader(L"SHADERS_LIGHTING_SUN_CASCADE_SPILL_MASKED_VERT", Stage::VERTEX, "lighting/sun_cascade_spill_masked.vert");
+    VkShaderModule cascade_vs = _shader(L"SHADERS_LIGHTING_SUN_CASCADE_VERT", "lighting/sun_cascade.vert");
+    VkShaderModule cascade_masked_vs = _shader(L"SHADERS_LIGHTING_SUN_CASCADE_MASKED_VERT", "lighting/sun_cascade_masked.vert");
+    VkShaderModule cascade_fs = _shader(L"SHADERS_LIGHTING_SUN_CASCADE_FRAG", "lighting/sun_cascade.frag");
+    VkShaderModule cascade_mixed_fs = _shader(L"SHADERS_LIGHTING_SUN_CASCADE_MIXED_FRAG", "lighting/sun_cascade_mixed.frag");
+    VkShaderModule cascade_spill_vs = _shader(L"SHADERS_LIGHTING_SUN_CASCADE_SPILL_VERT", "lighting/sun_cascade_spill.vert");
+    VkShaderModule cascade_spill_masked_vs = _shader(L"SHADERS_LIGHTING_SUN_CASCADE_SPILL_MASKED_VERT", "lighting/sun_cascade_spill_masked.vert");
     drivers::DeviceDriverVulkan::GraphicsPipelineCreateInfo cci{};
     for (uint32_t c = 0; c < SUN_CASCADE_COUNT; c++) ctx->view->graph.declare_image_format(cascade_names[c][NAME_IMAGE], VK_FORMAT_D16_UNORM);
     cci.render_pass = ctx->view->graph.acquire_render_pass(cascade_draw_pass[0]);
@@ -571,8 +565,8 @@ Error SunShadowFeature::create_pipelines()
     ctx->dd->shader_free(cascade_masked_vs);
     ctx->dd->shader_free(cascade_fs);
     ctx->dd->shader_free(cascade_mixed_fs);
-    VkShaderModule terrain_vs = shader(L"SHADERS_LIGHTING_SUN_CASCADE_TERRAIN_VERT", Stage::VERTEX, "lighting/sun_cascade_terrain.vert");
-    VkShaderModule terrain_fs = shader(L"SHADERS_LIGHTING_SUN_CASCADE_TERRAIN_FRAG", Stage::FRAGMENT, "lighting/sun_cascade_terrain.frag");
+    VkShaderModule terrain_vs = _shader(L"SHADERS_LIGHTING_SUN_CASCADE_TERRAIN_VERT", "lighting/sun_cascade_terrain.vert");
+    VkShaderModule terrain_fs = _shader(L"SHADERS_LIGHTING_SUN_CASCADE_TERRAIN_FRAG", "lighting/sun_cascade_terrain.frag");
     drivers::DeviceDriverVulkan::GraphicsPipelineCreateInfo tci{};
     tci.render_pass = cci.render_pass;
     tci.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;

@@ -1,6 +1,5 @@
 #include <core/rendering/features/post/post_process_feature.h>
 #include <core/rendering/view/render_view.h>
-#include <core/io/embedded_resource.h>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -207,8 +206,7 @@ Error PostProcessFeature::create_resources()
 
 Error PostProcessFeature::create_pipelines()
 {
-    EmbeddedResource::Blob blob = EmbeddedResource::load(L"SHADERS_POST_COMPOSITE_COMP");
-    VkShaderModule cs = ctx->dd->shader_create({ .stage = drivers::DeviceDriverVulkan::ShaderStage::COMPUTE, .glsl = (const char*)blob.data, .glsl_size = blob.size, .name = "post/composite.comp" });
+    VkShaderModule cs = _shader(L"SHADERS_POST_COMPOSITE_COMP", "post/composite.comp");
     composite_pipe = ctx->dd->compute_pipeline_create({ .compute_shader = cs, .name = "post/composite" });
     ctx->dd->shader_free(cs);
     histogram_pipe = _compute_pipeline(L"SHADERS_POST_EXPOSURE_HISTOGRAM_COMP", "post/exposure_histogram.comp");

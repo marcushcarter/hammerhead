@@ -1,43 +1,43 @@
-#include <core/rendering/features/editor/path_trace_feature.h>
+#include <core/rendering/features/editor/material_preview_feature.h>
 #include <core/rendering/view/render_view.h>
 #include <core/rendering/resources/render_resources.h>
 
 namespace hh {
 
-Error PathTraceFeature::create_resources()
+Error MaterialPreviewFeature::create_resources()
 {
-    pass.name = "PathTrace";
+    pass.name = "MaterialPreview";
     pass.category = PASS_CATEGORY_EDITOR;
     pass.never_cull = true;
     pass.setup = [](RenderGraph::Builder& b) {
-        b.write_image("PathTraceOutput", VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+        b.write_image("MaterialPreviewOutput", VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
     };
     pass.execute = [this](RenderGraph::CommandList& cl) { _execute(cl); };
     return Error::OK;
 }
 
-Error PathTraceFeature::create_pipelines()
+Error MaterialPreviewFeature::create_pipelines()
 {
-    pipe = _compute_pipeline(L"SHADERS_EDITOR_PATH_TRACE_COMP", "editor/path_trace.comp");
+    pipe = _compute_pipeline(L"SHADERS_EDITOR_MATERIAL_PREVIEW_COMP", "editor/material_preview.comp");
     return Error::OK;
 }
 
-void PathTraceFeature::destroy_resources()
+void MaterialPreviewFeature::destroy_resources()
 {
     ctx->dd->pipeline_free(pipe);
 }
 
-void PathTraceFeature::build(RenderGraph& g)
+void MaterialPreviewFeature::build(RenderGraph& g)
 {
-    if (!output || !output->image || !geometry.nodes) return;
-    g.import_image("PathTraceOutput", output, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, true, true);
+    if (!output || !output->image || !mesh.nodes) return;
+    g.import_image("MaterialPreviewOutput", output, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, true, true);
     g.add(&pass);
 }
 
-void PathTraceFeature::_execute(RenderGraph::CommandList& cl)
+void MaterialPreviewFeature::_execute(RenderGraph::CommandList& cl)
 {
     struct Push {
-        PathTraceFeature::Geometry geometry;
+        MaterialPreviewFeature::MeshAddresses mesh;
         GPUMaterial material;
         uint32_t sampler_index;
         uint32_t out_slot;
@@ -47,7 +47,7 @@ void PathTraceFeature::_execute(RenderGraph::CommandList& cl)
         float hdr_peak;
     } pc{};
     static_assert(sizeof(pc) <= 128, "must fit the guaranteed push constant size");
-    pc.geometry = geometry;
+    pc.mesh = mesh;
     pc.material = material;
     pc.sampler_index = ctx->resources->linear_sampler.bindless_sampler;
     pc.out_slot = output->bindless_storage;
@@ -57,7 +57,7 @@ void PathTraceFeature::_execute(RenderGraph::CommandList& cl)
     pc.hdr_peak = ctx->view->frame.hdr_peak;
     cl.dd->command_bind_pipeline(cl.cmd, pipe);
     cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
-    cl.dispatch("PathTrace", (pc.width + 7) / 8, (pc.height + 7) / 8);
+    cl.dispatch("MaterialPreview", (pc.width + 7) / 8, (pc.height + 7) / 8);
 }
 
 }

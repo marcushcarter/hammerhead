@@ -100,52 +100,6 @@ void GameApplication::_apply_render_settings()
     settings_apply_dev(DEBUG_VIEWS[dev_menu.debug_view].dev, renderer.main_view);
 }
 
-void GameApplication::_open_splash()
-{
-    if (!show_splash) return;
-    show_splash = false;
-    if (_resolve_project_root() != Error::OK) return;
-    ImageData<uint8_t, 4> image = ImageIO::load_from_file<uint8_t, 4>((project_root / Project::FILE_SPLASH).wstring());
-    if (!image.valid()) return;
-
-    std::vector<uint32_t> bgra((size_t)image.width * image.height);
-    for (size_t i = 0; i < bgra.size(); i++) {
-        const uint8_t* s = image.pixels + i * 4;
-        bgra[i] = s[2] | (s[1] << 8) | (s[0] << 16) | ((uint32_t)s[3] << 24);
-    }
-    const int w = image.width;
-    const int h = image.height;
-    ImageIO::free_image(image);
-    show_splash = splash.show(win32, splash_title, bgra.data(), w, h) == Error::OK;
-}
-
-void GameApplication::on_boot_status(const char* p_status, float p_from, float p_to)
-{
-    if (show_splash && !splash.visible()) _open_splash();
-    if (!splash.visible()) return;
-    _check_splash_close();
-    splash.set_status(p_status);
-    splash.set_progress(p_from, p_to);
-}
-
-void GameApplication::on_boot_finished()
-{
-    if (splash.visible()) {
-        _check_splash_close();
-        splash.set_progress(1.0f, 1.0f);
-        Sleep(SPLASH_FINISH_MS);
-    }
-    splash.close();
-    show_splash = false;
-}
-
-void GameApplication::_check_splash_close()
-{
-    if (!splash.close_requested()) return;
-    splash.close();
-    ExitProcess(0);
-}
-
 void GameApplication::on_update(float p_dt)
 {
     (void)p_dt;
@@ -211,7 +165,6 @@ void GameApplication::on_shutdown()
 {
     if (mouse_captured) cursor_lock.end();
     session.end();
-    splash.close();
 }
 
 }

@@ -79,7 +79,7 @@ Error GeometryPool::initialize(drivers::DeviceDriverVulkan& r_dd, uint32_t p_fra
 
     {
         EmbeddedResource::Blob blob = EmbeddedResource::load(L"SHADERS_RASTER_UPLOAD_SCATTER_COMP");
-        VkShaderModule cs = dd->shader_create({ .stage = drivers::DeviceDriverVulkan::ShaderStage::COMPUTE, .glsl = (const char*)blob.data, .glsl_size = blob.size, .name = "raster/upload_scatter.comp" });
+        VkShaderModule cs = dd->shader_create({ .spirv = blob.data, .spirv_size = blob.size, .name = "raster/upload_scatter.comp" });
         upload_pipe = dd->compute_pipeline_create({ cs, "raster/upload_scatter.comp" });
         dd->shader_free(cs);
         ERR_FAIL_COND_V_MSG(!upload_pipe.pipeline, FAILED, "GeometryPool: upload pipeline creation failed.");

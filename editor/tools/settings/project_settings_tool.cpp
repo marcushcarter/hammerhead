@@ -1,7 +1,6 @@
 #include <editor/tools/settings/project_settings_tool.h>
 #include <editor/assets/asset_field.h>
 #include <editor/assets/import/icon_cooker.h>
-#include <editor/assets/import/splash_cooker.h>
 #include <editor/ui/toolbar_row.h>
 #include <editor/ui/ui_widgets.h>
 #include <core/project/project.h>
@@ -29,7 +28,6 @@ Error ProjectSettingsTool::save(EditorContext& ctx)
     using enum Error;
     Project& project = *ctx.project;
     const bool icon_changed = edit.window_icon != project.settings.window_icon;
-    const bool splash_changed = edit.splash_image != project.settings.splash_image;
     edit.export_folder = project.settings.export_folder;
     edit.export_exe = project.settings.export_exe;
     project.settings = edit;
@@ -39,7 +37,6 @@ Error ProjectSettingsTool::save(EditorContext& ctx)
     }
     saved = edit;
     if (icon_changed && IconCooker::cook_icon(project) != OK) log_write("Project Settings: the window icon couldn't be cooked.");
-    if (splash_changed && SplashCooker::cook_splash(project) != OK) log_write("Project Settings: the splash image couldn't be cooked.");
     return OK;
 }
 
@@ -82,7 +79,6 @@ void ProjectSettingsTool::_draw_window(EditorContext& ctx)
     ImGui::SameLine();
     if (ImGui::Button("Reset##h")) edit.height = ProjectSettings::DEFAULT_HEIGHT;
     asset_field(ctx, "Icon", "###window_icon", edit.window_icon, AssetType::TEXTURE);
-    asset_field(ctx, "Splash Image", "###splash_image", edit.splash_image, AssetType::TEXTURE);
 }
 
 }

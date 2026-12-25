@@ -2,7 +2,7 @@
 #include <core/project/project.h>
 #include <core/rendering/renderer.h>
 #include <core/rendering/render_path/editor_render_path.h>
-#include <core/rendering/features/editor/debug_view.h>
+#include <core/rendering/features/editor/debug_view_list.h>
 #include <core/rendering/features/editor/debug_view_menu.h>
 #include <editor/documents/editor_document.h>
 #include <editor/modes/editor_mode.h>

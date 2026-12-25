@@ -1,9 +1,7 @@
 #include <core/rendering/features/editor/outline_feature.h>
 #include <core/rendering/view/render_view.h>
 #include <core/rendering/resources/render_resources.h>
-#include <core/rendering/features/editor/editor_overlay.h>
 #include <core/rendering/resources/geometry_pool.h>
-#include <core/io/embedded_resource.h>
 #include <algorithm>
 #include <cmath>
 #include <bit>
@@ -184,7 +182,7 @@ void OutlineFeature::_create_outline_pass()
         b.read_buffer("Instances", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
         b.read_buffer("SelectionWords", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
         if (pass_mask) b.read_image("SelectionMask", VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
-        b.write_image(editor_overlay_target(*b.graph), VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+        b.write_image(overlay_target(*b.graph), VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
     };
     outline_pass.execute = [this](RenderGraph::CommandList& cl) { _dispatch(cl, false); };
     hover_pass.name = "HoverOutline";
@@ -195,7 +193,7 @@ void OutlineFeature::_create_outline_pass()
         b.read_buffer("MeshletRefs", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
         b.read_buffer("Instances", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
         b.read_buffer("SelectionWords", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
-        b.write_image(editor_overlay_target(*b.graph), VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+        b.write_image(overlay_target(*b.graph), VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
     };
     hover_pass.execute = [this](RenderGraph::CommandList& cl) { _dispatch(cl, true); };
 }
@@ -207,7 +205,7 @@ void OutlineFeature::_dispatch(RenderGraph::CommandList& cl, bool p_hover)
     auto* refs = cl.graph->buffer("MeshletRefs");
     auto* instances = cl.graph->buffer("Instances");
     auto* mask = cl.graph->buffer("SelectionWords");
-    auto* out = cl.graph->image(editor_overlay_target(*cl.graph));
+    auto* out = cl.graph->image(overlay_target(*cl.graph));
     if (!vis || !depth || !refs || !instances || !mask || !out) return;
 
     struct Push {
@@ -295,13 +293,8 @@ Error OutlineFeature::create_pipelines()
     outline_pipe = _compute_pipeline(L"SHADERS_EDITOR_OUTLINE_COMP", "editor/outline.comp");
     mask_select_pipe = _compute_pipeline(L"SHADERS_EDITOR_OUTLINE_SELECT_COMP", "editor/outline_select.comp");
 
-    using Stage = drivers::DeviceDriverVulkan::ShaderStage;
-    auto shader = [&](const wchar_t* p_resource, Stage p_stage, const char* p_name) {
-        EmbeddedResource::Blob blob = EmbeddedResource::load(p_resource);
-        return ctx->dd->shader_create({ .stage = p_stage, .glsl = (const char*)blob.data, .glsl_size = blob.size, .name = p_name });
-    };
-    VkShaderModule vs = shader(L"SHADERS_EDITOR_OUTLINE_MASK_VERT", Stage::VERTEX, "editor/outline_mask.vert");
-    VkShaderModule fs = shader(L"SHADERS_EDITOR_OUTLINE_MASK_FRAG", Stage::FRAGMENT, "editor/outline_mask.frag");
+    VkShaderModule vs = _shader(L"SHADERS_EDITOR_OUTLINE_MASK_VERT", "editor/outline_mask.vert");
+    VkShaderModule fs = _shader(L"SHADERS_EDITOR_OUTLINE_MASK_FRAG", "editor/outline_mask.frag");
     drivers::DeviceDriverVulkan::GraphicsPipelineCreateInfo ci{};
     ci.render_pass = ctx->view->graph.acquire_render_pass(mask_draw_pass);
     ci.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
@@ -341,7 +334,7 @@ void OutlineFeature::build(RenderGraph& g)
     const bool hovering = hover;
     const bool outlining = any_selected && rect_max.x > rect_min.x && rect_max.y > rect_min.y;
     if (!hovering && !outlining) return;
-    if (!editor_overlay_target(g) || !g.image_resource("G_Visibility") || !g.image_resource("G_Depth") || !g.buffer_resource("MeshletRefs") || !g.buffer_resource("Instances")) return;
+    if (!overlay_target(g) || !g.image_resource("G_Visibility") || !g.image_resource("G_Depth") || !g.buffer_resource("MeshletRefs") || !g.buffer_resource("Instances")) return;
 
     const uint32_t slot = g.current_frame;
     drivers::DeviceDriverVulkan::Buffer& buf = mask_buffers[slot];

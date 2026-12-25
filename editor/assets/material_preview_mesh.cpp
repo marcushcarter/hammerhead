@@ -1,11 +1,11 @@
-#include <core/rendering/trace_mesh.h>
+#include <editor/assets/material_preview_mesh.h>
 #include <core/base/bvh.h>
 #include <fstream>
 #include <system_error>
 
 namespace hh {
 
-void TraceMesh::build()
+void MaterialPreviewMesh::build()
 {
     nodes.clear();
     const size_t count = triangles.size();
@@ -36,7 +36,7 @@ void TraceMesh::build()
     attributes = std::move(sorted_attributes);
 }
 
-bool TraceMesh::save(const std::filesystem::path& p_path) const
+bool MaterialPreviewMesh::save(const std::filesystem::path& p_path) const
 {
     std::error_code ec;
     std::filesystem::create_directories(p_path.parent_path(), ec);
@@ -57,7 +57,7 @@ bool TraceMesh::save(const std::filesystem::path& p_path) const
     return !ec;
 }
 
-bool TraceMesh::load(const std::filesystem::path& p_path)
+bool MaterialPreviewMesh::load(const std::filesystem::path& p_path)
 {
     *this = {};
     std::ifstream f(p_path, std::ios::binary);

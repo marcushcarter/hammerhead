@@ -44,8 +44,6 @@ static std::unique_ptr<hh::Application> _create_application(const hh::LaunchArgs
     auto game = std::make_unique<hh::GameApplication>();
     game->project_root = p_args.project;
     game->world_path = p_args.world;
-    game->show_splash = !p_args.pie;
-    game->splash_title = info.window_title;
     return game;
 }
 

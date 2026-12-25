@@ -1,8 +1,6 @@
 #include <core/rendering/features/debug/debug_lines_feature.h>
 #include <core/rendering/view/render_view.h>
-#include <core/rendering/features/editor/editor_overlay.h>
 #include <core/base/debug_draw.h>
-#include <core/io/embedded_resource.h>
 #include <algorithm>
 #include <cstring>
 
@@ -38,13 +36,13 @@ void DebugLinesFeature::_create_lines_pass()
     lines_pass.name = "DebugLines";
     lines_pass.category = PASS_CATEGORY_EDITOR;
     lines_pass.setup = [](RenderGraph::Builder& b) {
-        const char* target = editor_overlay_target(*b.graph);
+        const char* target = overlay_target(*b.graph);
         b.read_image("G_Depth", VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
         b.read_buffer("Camera", VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT, VK_ACCESS_2_UNIFORM_READ_BIT);
         b.color_attachment(target ? target : "Viewport", VK_ATTACHMENT_LOAD_OP_LOAD);
     };
     lines_pass.execute = [this](RenderGraph::CommandList& cl) {
-        const char* target = editor_overlay_target(*cl.graph);
+        const char* target = overlay_target(*cl.graph);
         auto* out = target ? cl.graph->image(target) : nullptr;
         auto* depth = cl.graph->image("G_Depth");
         auto* camera = cl.graph->buffer("Camera");
@@ -103,10 +101,8 @@ Error DebugLinesFeature::create_pipelines()
     ctx->view->graph.declare_image_format("Viewport", VK_FORMAT_R16G16B16A16_SFLOAT);
     VkRenderPass rp = ctx->view->graph.acquire_render_pass(lines_pass);
 
-    EmbeddedResource::Blob vs_blob = EmbeddedResource::load(L"SHADERS_DEBUG_LINES_VERT");
-    EmbeddedResource::Blob fs_blob = EmbeddedResource::load(L"SHADERS_DEBUG_LINES_FRAG");
-    VkShaderModule vs = ctx->dd->shader_create({ .stage = drivers::DeviceDriverVulkan::ShaderStage::VERTEX, .glsl = (const char*)vs_blob.data, .glsl_size = vs_blob.size, .name = "debug/lines.vert" });
-    VkShaderModule fs = ctx->dd->shader_create({ .stage = drivers::DeviceDriverVulkan::ShaderStage::FRAGMENT, .glsl = (const char*)fs_blob.data, .glsl_size = fs_blob.size, .name = "debug/lines.frag" });
+    VkShaderModule vs = _shader(L"SHADERS_DEBUG_LINES_VERT", "debug/lines.vert");
+    VkShaderModule fs = _shader(L"SHADERS_DEBUG_LINES_FRAG", "debug/lines.frag");
 
     drivers::DeviceDriverVulkan::GraphicsPipelineCreateInfo ci{};
     ci.vertex_shader = vs;
@@ -137,7 +133,7 @@ void DebugLinesFeature::destroy_resources()
 void DebugLinesFeature::build(RenderGraph& g)
 {
     if (mask == 0 || line_buffers.empty()) return;
-    if (!editor_overlay_target(g) || !g.image_resource("G_Depth")) return;
+    if (!overlay_target(g) || !g.image_resource("G_Depth")) return;
     g.add(&lines_pass);
 }
 

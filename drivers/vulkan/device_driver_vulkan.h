@@ -1,13 +1,11 @@
 #pragma once
 #include <drivers/vulkan/context_driver_vulkan.h>
 #include <drivers/vulkan/vulkan.h>
-#include <shaderc/shaderc.hpp>
 #include <vma/vk_mem_alloc.h>
 #include <initializer_list>
 #include <memory>
 #include <string>
 
-namespace shaderc { class Compiler; }
 
 namespace hh::drivers {
 
@@ -465,22 +463,12 @@ struct DeviceDriverVulkan
 
     // ----- SHADER -----
 
-    enum class ShaderStage : uint8_t { VERTEX, FRAGMENT, COMPUTE };
-
     struct ShaderCreateInfo {
-        ShaderStage stage = ShaderStage::VERTEX;
-        const char* glsl = nullptr;
-        size_t glsl_size = 0;
-        const uint32_t* spirv = nullptr;
+        const void* spirv = nullptr;
         size_t spirv_size = 0;
         const char* name = nullptr;
     };
 
-    std::string shader_cache_dir;
-    std::unique_ptr<shaderc::Compiler> shader_compiler;
-
-    shaderc_shader_kind _shaderc_kind(ShaderStage p_stage);
-    uint64_t _shader_cache_key(const void* p_source, size_t p_len, ShaderStage p_stage);
     VkShaderModule shader_create(const ShaderCreateInfo& p_ci);
     void shader_free(VkShaderModule& r_shader);
 

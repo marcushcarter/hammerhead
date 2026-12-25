@@ -1,6 +1,6 @@
 #include <game/application/dev_menu.h>
 #include <core/application/frame_stats.h>
-#include <core/rendering/features/editor/debug_view.h>
+#include <core/rendering/features/editor/debug_view_list.h>
 #include <core/rendering/features/editor/debug_view_menu.h>
 #include <core/settings/settings_ui.h>
 #include <core/base/error.h>

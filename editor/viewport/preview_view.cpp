@@ -1,7 +1,6 @@
 #include <editor/viewport/preview_view.h>
 #include <core/rendering/renderer.h>
-#include <core/rendering/features/editor/debug_view.h>
-#include <core/rendering/features/editor/editor_overlay.h>
+#include <core/rendering/features/editor/debug_view_list.h>
 #include <core/rendering/render_path/preview_render_path.h>
 #include <core/settings/settings_apply.h>
 #include <core/settings/user_settings.h>
@@ -92,7 +91,7 @@ void PreviewView::draw(EditorContext& ctx, const Scene& p_scene, const Camera& p
     lines.consume(view.debug_lines, ImGui::GetIO().DeltaTime);
     if (ctx.renderer->view_render(view, p_scene) != Error::OK) return;
 
-    const char* image = editor_overlay_target(view.graph);
+    const char* image = Feature::overlay_target(view.graph);
     RenderGraph::ImageResource* res = image ? view.graph.image_resource(image) : nullptr;
     if (!res || !res->image || res->image->state.layout != VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) return;
     if (const VkDescriptorSet set = ctx.imgui->texture_cache.get(res->image->image_view)) dl->AddImage((ImTextureID)set, p_min, p_max, ImVec2(0.0f, 1.0f), ImVec2(1.0f, 0.0f));

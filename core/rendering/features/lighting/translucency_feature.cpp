@@ -4,7 +4,6 @@
 #include <core/rendering/features/lighting/sun_shadow_feature.h>
 #include <core/rendering/resources/geometry_pool.h>
 #include <core/rendering/resources/mesh_slot_cache.h>
-#include <core/io/embedded_resource.h>
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
@@ -368,16 +367,12 @@ Error TranslucencyFeature::create_pipelines()
     expand_pipe = _compute_pipeline(L"SHADERS_TRANSLUCENCY_EXPAND_COMP", "translucency/expand.comp");
 
     using Driver = drivers::DeviceDriverVulkan;
-    auto shader = [&](const wchar_t* p_resource, Driver::ShaderStage p_stage, const char* p_name) {
-        EmbeddedResource::Blob blob = EmbeddedResource::load(p_resource);
-        return ctx->dd->shader_create({ .stage = p_stage, .glsl = (const char*)blob.data, .glsl_size = blob.size, .name = p_name });
-    };
-    VkShaderModule vs = shader(L"SHADERS_TRANSLUCENCY_DRAW_VERT", Driver::ShaderStage::VERTEX, "translucency/draw.vert");
-    VkShaderModule seed_vs = shader(L"SHADERS_TRANSLUCENCY_SEED_VERT", Driver::ShaderStage::VERTEX, "translucency/seed.vert");
-    VkShaderModule seed_fs = shader(L"SHADERS_TRANSLUCENCY_SEED_FRAG", Driver::ShaderStage::FRAGMENT, "translucency/seed.frag");
-    VkShaderModule prime_vs = shader(L"SHADERS_TRANSLUCENCY_PRIME_VERT", Driver::ShaderStage::VERTEX, "translucency/prime.vert");
-    VkShaderModule prime = shader(L"SHADERS_TRANSLUCENCY_PRIME_FRAG", Driver::ShaderStage::FRAGMENT, "translucency/prime.frag");
-    VkShaderModule shade = shader(L"SHADERS_TRANSLUCENCY_SHADE_FRAG", Driver::ShaderStage::FRAGMENT, "translucency/shade.frag");
+    VkShaderModule vs = _shader(L"SHADERS_TRANSLUCENCY_DRAW_VERT", "translucency/draw.vert");
+    VkShaderModule seed_vs = _shader(L"SHADERS_TRANSLUCENCY_SEED_VERT", "translucency/seed.vert");
+    VkShaderModule seed_fs = _shader(L"SHADERS_TRANSLUCENCY_SEED_FRAG", "translucency/seed.frag");
+    VkShaderModule prime_vs = _shader(L"SHADERS_TRANSLUCENCY_PRIME_VERT", "translucency/prime.vert");
+    VkShaderModule prime = _shader(L"SHADERS_TRANSLUCENCY_PRIME_FRAG", "translucency/prime.frag");
+    VkShaderModule shade = _shader(L"SHADERS_TRANSLUCENCY_SHADE_FRAG", "translucency/shade.frag");
 
     Driver::GraphicsPipelineCreateInfo ci{};
     ci.render_pass = ctx->view->graph.acquire_render_pass(draw_pass);

@@ -1,8 +1,6 @@
 #pragma once
 #include <core/application/application.h>
-#include <core/application/boot_splash.h>
 #include <core/rendering/render_path/editor_render_path.h>
-#include <core/rendering/render_path/project_manager_render_path.h>
 #include <drivers/git/git_driver.h>
 #include <drivers/toml/toml_helpers.h>
 #include <editor/application/editor_context.h>
@@ -41,6 +39,7 @@ struct EditorApplication : Application
     ProjectManager project_manager;
     AssetImportTracker imports;
     static constexpr float EDITOR_RENDER_SCALE = 1.0f;
+    static constexpr uint32_t PREVIEW_START_SIZE = 64;
 
     AssetRegistry assets;
     EditorSelection selection;
@@ -54,9 +53,6 @@ struct EditorApplication : Application
     std::filesystem::path reopen_root;
     std::filesystem::path session_project;
     bool loading_marker = false;
-    BootSplash splash;
-    bool shaders_checked = false;
-    bool shaders_cold = false;
     size_t imports_notified = 0;
 
     struct SavedDocument {
@@ -76,14 +72,13 @@ struct EditorApplication : Application
 
     EditorContext& _context();
 
-    void on_boot_status(const char* p_status, float p_from, float p_to) override;
-    void on_boot_finished() override;
     Error on_init() override;
     void on_shutdown() override;
     void on_update(float p_dt) override;
     void on_background_tick() override;
 
     void _tick_imports();
+    void _create_previews();
     Error open_project(const std::filesystem::path& p_root);
     bool close_project();
     bool _confirm_cancel_imports(const wchar_t* p_action);
@@ -132,7 +127,7 @@ struct EditorApplication : Application
     VsyncMode vsync_mode() const override;
     float fps_cap() const override { return (float)settings.fps_cap; }
     BackgroundPolicy background_policy() const override { return { .render_unfocused = false, .housekeeping_ms = 1000 }; }
-    RenderPath* create_render_path() override { return new ProjectManagerRenderPath(); }
+    RenderPath* create_render_path() override { return new EditorRenderPath(); }
 };
 
 }

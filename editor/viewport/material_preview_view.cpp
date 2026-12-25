@@ -1,7 +1,7 @@
-#include <editor/viewport/path_trace_view.h>
+#include <editor/viewport/material_preview_view.h>
 #include <core/rendering/renderer.h>
-#include <core/rendering/render_path/path_trace_render_path.h>
-#include <core/rendering/trace_mesh.h>
+#include <core/rendering/render_path/material_preview_render_path.h>
+#include <editor/assets/material_preview_mesh.h>
 #include <drivers/imgui/imgui_driver.h>
 #include <editor/application/editor_context.h>
 #include <editor/ui/ui_style.h>
@@ -12,17 +12,17 @@ namespace hh {
 
 static constexpr uint32_t GRAPH_SIZE = 16;
 
-Error PathTraceView::set_mesh(EditorContext& ctx, PreviewShape p_shape, const TraceMesh& p_mesh)
+Error MaterialPreviewView::set_mesh(EditorContext& ctx, PreviewShape p_shape, const MaterialPreviewMesh& p_mesh)
 {
     using enum Error;
     if (p_mesh.empty()) return FAILED;
-    const VkDeviceSize nodes = p_mesh.nodes.size() * sizeof(TraceMesh::Node);
-    const VkDeviceSize triangles = p_mesh.triangles.size() * sizeof(TraceMesh::Triangle);
-    const VkDeviceSize attributes = p_mesh.attributes.size() * sizeof(TraceMesh::Attributes);
+    const VkDeviceSize nodes = p_mesh.nodes.size() * sizeof(MaterialPreviewMesh::Node);
+    const VkDeviceSize triangles = p_mesh.triangles.size() * sizeof(MaterialPreviewMesh::Triangle);
+    const VkDeviceSize attributes = p_mesh.attributes.size() * sizeof(MaterialPreviewMesh::Attributes);
     drivers::DeviceDriverVulkan::BufferCreateInfo ci{};
     ci.size = nodes + triangles + attributes;
     ci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-    ci.name = "path_trace_mesh";
+    ci.name = "material_preview_mesh";
     drivers::DeviceDriverVulkan& dd = *ctx.renderer->dd;
     drivers::DeviceDriverVulkan::Buffer buffer = dd.buffer_create(ci);
     ERR_FAIL_COND_V(!buffer.buffer, FAILED);
@@ -43,33 +43,33 @@ Error PathTraceView::set_mesh(EditorContext& ctx, PreviewShape p_shape, const Tr
     return OK;
 }
 
-Error PathTraceView::_ensure(EditorContext& ctx)
+Error MaterialPreviewView::_ensure(EditorContext& ctx)
 {
     using enum Error;
     if (path) return OK;
     Renderer& r = *ctx.renderer;
     Error err = r.view_create(view, GRAPH_SIZE, GRAPH_SIZE);
     ERR_FAIL_COND_V(err != OK, err);
-    path = new PathTraceRenderPath();
+    path = new MaterialPreviewRenderPath();
     path->ctx = r.make_context(view);
     err = path->create_resources();
     if (err != OK) {
         delete path;
         path = nullptr;
         r.view_destroy(view);
-        log_write("PathTraceView: render path creation failed.");
+        log_write("MaterialPreviewView: render path creation failed.");
         return err;
     }
     view.path = path;
     return OK;
 }
 
-bool PathTraceView::Input::operator==(const Input& p_other) const
+bool MaterialPreviewView::Input::operator==(const Input& p_other) const
 {
     return shape == p_other.shape && width == p_other.width && height == p_other.height && textures == p_other.textures && std::memcmp(&material, &p_other.material, sizeof(material)) == 0;
 }
 
-void PathTraceView::_retire_image(EditorContext& ctx)
+void MaterialPreviewView::_retire_image(EditorContext& ctx)
 {
     if (!image.image) return;
     ctx.imgui->texture_cache.retire(image.image_view, ctx.renderer->frame_number, ctx.renderer->frame_count);
@@ -77,7 +77,7 @@ void PathTraceView::_retire_image(EditorContext& ctx)
     image = {};
 }
 
-void PathTraceView::_collect(EditorContext& ctx, bool p_all)
+void MaterialPreviewView::_collect(EditorContext& ctx, bool p_all)
 {
     std::erase_if(_retired, [&](Retired& r_retired) {
         if (!p_all && ctx.renderer->frame_number < r_retired.frame + ctx.renderer->frame_count) return false;
@@ -87,38 +87,38 @@ void PathTraceView::_collect(EditorContext& ctx, bool p_all)
     });
 }
 
-Error PathTraceView::_resize(EditorContext& ctx, uint32_t p_width, uint32_t p_height)
+Error MaterialPreviewView::_resize(EditorContext& ctx, uint32_t p_width, uint32_t p_height)
 {
     using enum Error;
     if (image.image && image.extent.width == p_width && image.extent.height == p_height) return OK;
     _retire_image(ctx);
     drivers::DeviceDriverVulkan::ImageCreateInfo ci{};
-    ci.name = "path_trace_output";
+    ci.name = "material_preview_output";
     ci.format = VK_FORMAT_R16G16B16A16_SFLOAT;
     ci.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
     image = ctx.renderer->dd->image_create_dedicated(ci, { p_width, p_height });
     return image.image ? OK : FAILED;
 }
 
-Error PathTraceView::_render(EditorContext& ctx, const Input& p_input)
+Error MaterialPreviewView::_render(EditorContext& ctx, const Input& p_input)
 {
     using enum Error;
     Error err = _resize(ctx, p_input.width, p_input.height);
     if (err != OK) return err;
     const size_t i = (size_t)p_input.shape;
-    PathTraceFeature& tracer = path->tracer;
-    tracer.output = &image;
-    tracer.geometry.nodes = meshes[i].device_address;
-    tracer.geometry.triangles = tracer.geometry.nodes + (VkDeviceSize)_node_counts[i] * sizeof(TraceMesh::Node);
-    tracer.geometry.attributes = tracer.geometry.triangles + (VkDeviceSize)_triangle_counts[i] * sizeof(TraceMesh::Triangle);
-    tracer.material = p_input.material;
-    tracer.sample_count = ctx.renderer->dd->physical_device_properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? SAMPLES_DISCRETE : SAMPLES;
+    MaterialPreviewFeature& preview = path->preview;
+    preview.output = &image;
+    preview.mesh.nodes = meshes[i].device_address;
+    preview.mesh.triangles = preview.mesh.nodes + (VkDeviceSize)_node_counts[i] * sizeof(MaterialPreviewMesh::Node);
+    preview.mesh.attributes = preview.mesh.triangles + (VkDeviceSize)_triangle_counts[i] * sizeof(MaterialPreviewMesh::Triangle);
+    preview.material = p_input.material;
+    preview.sample_count = ctx.renderer->dd->physical_device_properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU ? SAMPLES_DISCRETE : SAMPLES;
     err = ctx.renderer->view_render(view, scene);
     if (err != OK) _retire_image(ctx);
     return err;
 }
 
-void PathTraceView::draw(EditorContext& ctx, Guid p_material, PreviewShape p_shape, ImVec2 p_min, ImVec2 p_max)
+void MaterialPreviewView::draw(EditorContext& ctx, Guid p_material, PreviewShape p_shape, ImVec2 p_min, ImVec2 p_max)
 {
     const UiStyle& ui = ui_style();
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -152,7 +152,7 @@ void PathTraceView::draw(EditorContext& ctx, Guid p_material, PreviewShape p_sha
     dl->AddImageRounded((ImTextureID)set, ImVec2(p_min.x + inset, p_min.y), ImVec2(p_min.x + inset + shown_width, p_max.y), ImVec2(crop, 0.0f), ImVec2(1.0f - crop, 1.0f), IM_COL32_WHITE, ui.radius.md);
 }
 
-void PathTraceView::destroy(EditorContext& ctx)
+void MaterialPreviewView::destroy(EditorContext& ctx)
 {
     if (path) {
         path->destroy_resources();

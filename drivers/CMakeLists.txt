@@ -17,7 +17,6 @@ target_link_libraries(app_drivers
 PUBLIC
     compiler_options
     Vulkan::Vulkan
-    Vulkan::shaderc_combined
     imgui
     IconFontCppHeaders
     toml

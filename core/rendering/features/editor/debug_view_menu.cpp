@@ -1,5 +1,5 @@
 #include <core/rendering/features/editor/debug_view_menu.h>
-#include <core/rendering/features/editor/debug_view.h>
+#include <core/rendering/features/editor/debug_view_list.h>
 #include <imgui.h>
 
 namespace hh {

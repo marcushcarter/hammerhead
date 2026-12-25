@@ -2,7 +2,6 @@
 #include <core/rendering/view/render_view.h>
 #include <drivers/vulkan/device_driver_vulkan.h>
 #include <core/rendering/features/post/post_process_feature.h>
-#include <core/io/embedded_resource.h>
 
 namespace hh {
 
@@ -52,10 +51,8 @@ void PresentFeature::_create_blit_pipeline()
 {
     VkRenderPass rp = ctx->view->graph.acquire_render_pass(present_pass);
     blit_format = ctx->dd->swapchain.format;
-    EmbeddedResource::Blob vs_blob = EmbeddedResource::load(L"SHADERS_PRESENT_BLIT_VERT");
-    EmbeddedResource::Blob fs_blob = EmbeddedResource::load(L"SHADERS_PRESENT_BLIT_FRAG");
-    VkShaderModule vs = ctx->dd->shader_create({ .stage = drivers::DeviceDriverVulkan::ShaderStage::VERTEX, .glsl = (const char*)vs_blob.data, .glsl_size = vs_blob.size, .name = "present/blit.vert" });
-    VkShaderModule fs = ctx->dd->shader_create({ .stage = drivers::DeviceDriverVulkan::ShaderStage::FRAGMENT, .glsl = (const char*)fs_blob.data, .glsl_size = fs_blob.size, .name = "present/blit.frag" });
+    VkShaderModule vs = _shader(L"SHADERS_PRESENT_BLIT_VERT", "present/blit.vert");
+    VkShaderModule fs = _shader(L"SHADERS_PRESENT_BLIT_FRAG", "present/blit.frag");
     drivers::DeviceDriverVulkan::GraphicsPipelineCreateInfo pipeline_ci{};
     pipeline_ci.vertex_shader = vs;
     pipeline_ci.fragment_shader = fs;

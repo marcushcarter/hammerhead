@@ -2,12 +2,11 @@
 #include <core/rendering/view/render_view.h>
 #include <core/rendering/features/lighting/sun_shadow_feature.h>
 #include <core/rendering/features/geometry/sdf_feature.h>
-#include <core/rendering/features/editor/debug_view.h>
+#include <core/rendering/features/editor/debug_view_list.h>
 #include <core/rendering/features/post/post_process_feature.h>
 #include <string_view>
 #include <core/rendering/gpu/material.h>
 #include <core/rendering/resources/geometry_pool.h>
-#include <core/io/embedded_resource.h>
 #include <cmath>
 #include <cstring>
 
@@ -304,10 +303,8 @@ Error DebugViewFeature::create_pipelines()
 
     {
     VkRenderPass rp = ctx->view->graph.acquire_render_pass(overdraw_raster_pass);
-    EmbeddedResource::Blob vs_blob = EmbeddedResource::load(L"SHADERS_RASTER_VISBUFFER_COMPACT_VERT");
-    EmbeddedResource::Blob fs_blob = EmbeddedResource::load(L"SHADERS_EDITOR_OVERDRAW_FRAG");
-    VkShaderModule vs = ctx->dd->shader_create({ .stage = drivers::DeviceDriverVulkan::ShaderStage::VERTEX, .glsl = (const char*)vs_blob.data, .glsl_size = vs_blob.size, .name = "raster/visbuffer_compact.vert" });
-    VkShaderModule fs = ctx->dd->shader_create({ .stage = drivers::DeviceDriverVulkan::ShaderStage::FRAGMENT, .glsl = (const char*)fs_blob.data, .glsl_size = fs_blob.size, .name = "editor/overdraw.frag" });
+    VkShaderModule vs = _shader(L"SHADERS_RASTER_VISBUFFER_COMPACT_VERT", "raster/visbuffer_compact.vert");
+    VkShaderModule fs = _shader(L"SHADERS_EDITOR_OVERDRAW_FRAG", "editor/overdraw.frag");
     drivers::DeviceDriverVulkan::GraphicsPipelineCreateInfo pipeline_ci{};
     pipeline_ci.vertex_shader = vs; pipeline_ci.fragment_shader = fs; pipeline_ci.render_pass = rp;
     pipeline_ci.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;

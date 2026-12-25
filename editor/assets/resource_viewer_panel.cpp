@@ -5,7 +5,7 @@
 #include <core/rendering/renderer.h>
 #include <drivers/imgui/imgui_driver.h>
 #include <editor/documents/animation/animation_document.h>
-#include <core/rendering/features/editor/debug_view.h>
+#include <core/rendering/features/editor/debug_view_list.h>
 #include <editor/assets/asset_field.h>
 #include <editor/documents/document_manager.h>
 #include <editor/documents/mesh/mesh_document.h>

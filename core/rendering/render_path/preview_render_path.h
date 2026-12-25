@@ -1,10 +1,9 @@
 #pragma once
 #include <core/rendering/render_path/scene_render_path.h>
 #include <core/rendering/features/editor/debug_view_feature.h>
-#include <core/rendering/features/editor/debug_view.h>
+#include <core/rendering/features/editor/debug_view_list.h>
 #include <core/rendering/features/editor/grid_feature.h>
 #include <core/rendering/features/editor/outline_feature.h>
-#include <core/rendering/features/editor/editor_overlay.h>
 
 namespace hh {
 
@@ -29,7 +28,7 @@ struct PreviewRenderPath : SceneRenderPath
     }
 
     void _export_images(RenderGraph& g) override {
-        if (const char* image = editor_overlay_target(g)) g.export_image(image);
+        if (const char* image = Feature::overlay_target(g)) g.export_image(image);
     }
 };
 

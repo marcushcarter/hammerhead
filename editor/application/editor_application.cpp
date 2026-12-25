@@ -2,8 +2,7 @@
 #include <editor/application/editor_application.h>
 #include <editor/viewport/viewport_windows.h>
 #include <core/settings/settings_apply.h>
-#include <core/rendering/features/editor/debug_view.h>
-#include <core/rendering/shader_warmup.h>
+#include <core/rendering/features/editor/debug_view_list.h>
 #include <core/io/embedded_resource.h>
 #include <core/io/file_io.h>
 #include <core/base/hash.h>
@@ -11,7 +10,6 @@
 #include <core/version.h>
 #include <editor/assets/content_cooker.h>
 #include <editor/assets/import/icon_cooker.h>
-#include <editor/assets/import/splash_cooker.h>
 #include <editor/documents/material/material_document.h>
 #include <editor/tools/settings/editor_settings_tool.h>
 #include <editor/tools/settings/project_settings_tool.h>
@@ -39,29 +37,6 @@ namespace hh {
 static constexpr float SCENE_CAMERA_MIN_DISTANCE = 0.05f;
 static constexpr float SCENE_CAMERA_MAX_DISTANCE = 20000.0f;
 static constexpr float SCENE_CAMERA_DISTANCE = 5.0f;
-static constexpr float SHADER_WARMUP_FROM = 0.75f;
-
-void EditorApplication::on_boot_status(const char* p_status, float p_from, float p_to)
-{
-    if (dd.device && !shaders_checked) {
-        shaders_checked = true;
-        shaders_cold = !ShaderWarmup::done(dd);
-        if (shaders_cold) splash.show(win32, "Hammerhead Editor", nullptr, 0, 0);
-    }
-    if (!splash.visible()) return;
-    if (splash.close_requested()) {
-        splash.close();
-        TerminateProcess(GetCurrentProcess(), 0);
-    }
-    splash.set_status(p_status);
-    splash.set_progress(p_from, p_to);
-}
-
-void EditorApplication::on_boot_finished()
-{
-    if (splash.close_requested()) TerminateProcess(GetCurrentProcess(), 0);
-    splash.close();
-}
 
 Error EditorApplication::on_init()
 {
@@ -206,10 +181,13 @@ Error EditorApplication::on_init()
     _load_state();
     _apply_theme();
 
-    if (shaders_cold) {
-        on_boot_status("Compiling shaders", SHADER_WARMUP_FROM, 1.0f);
-        if (ShaderWarmup::run(renderer) != OK) log_write("Editor: shader warmup failed, remaining shaders compile on first use.");
+    if (!reopen_root.empty()) {
+        const std::filesystem::path root = std::move(reopen_root);
+        reopen_root.clear();
+        open_project(root);
     }
+    if (!project.loaded()) _create_previews();
+    dd.pipeline_cache_save();
     return OK;
 }
 
@@ -365,7 +343,6 @@ void EditorApplication::_tick_imports()
                 renderer.resources.textures.unload(c.guid);
                 renderer.resources.textures.load(c.guid, c.content_bin);
                 if (c.guid == project.settings.window_icon) IconCooker::cook_icon(project);
-                if (c.guid == project.settings.splash_image) SplashCooker::cook_splash(project);
                 break;
             case AssetType::MESH:
                 renderer.resources.geometry.unload(c.guid);
@@ -422,6 +399,14 @@ static void _migrate_extensions(const std::filesystem::path& p_root)
     if (renamed) log_write("Project: renamed %u files to the new extensions.", renamed);
 }
 
+void EditorApplication::_create_previews()
+{
+    EditorContext& ctx = _context();
+    thumbnails._ensure_view(ctx);
+    workspace.material_editor.preview._ensure(ctx);
+    workspace.resource_viewer.preview._ensure(ctx, PREVIEW_START_SIZE, PREVIEW_START_SIZE);
+}
+
 Error EditorApplication::open_project(const std::filesystem::path& p_root)
 {
     using enum Error;
@@ -440,7 +425,6 @@ Error EditorApplication::open_project(const std::filesystem::path& p_root)
     AssetImportTracker::clear_staging(project);
     assets.open(project.assets_dir);
     selection.clear();
-    render_path_request(new EditorRenderPath());
     project_manager.add_recent(project.root, project.name);
     if (!run.is_running_for(p_root)) {
         run.pending_root.clear();
@@ -449,6 +433,7 @@ Error EditorApplication::open_project(const std::filesystem::path& p_root)
     EditorContext& ctx = _context();
     documents.clear(ctx);
     workspace.reset(ctx);
+    _create_previews();
     _load_project_state();
     _restore_documents();
     _documents_signature = _documents_hash();
@@ -457,9 +442,6 @@ Error EditorApplication::open_project(const std::filesystem::path& p_root)
 
     if (project.settings.window_icon.valid() && IconCooker::stale(project.content_path(project.settings.window_icon), project.icon_path())) {
         IconCooker::cook_icon(project);
-    }
-    if (project.settings.splash_image.valid() && IconCooker::stale(project.content_path(project.settings.splash_image), project.splash_path())) {
-        SplashCooker::cook_splash(project);
     }
 
     return OK;
@@ -505,7 +487,7 @@ bool EditorApplication::close_project()
         template_library().clear();
         project_unload();
     };
-    render_path_request(new ProjectManagerRenderPath());
+    render_path_request(new EditorRenderPath());
     return true;
 }
 

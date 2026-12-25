@@ -8,7 +8,7 @@ namespace hh {
 
 using namespace glm;
 
-struct TraceMesh
+struct MaterialPreviewMesh
 {
     static constexpr uint32_t MAGIC = 0x4352544Cu;
     static constexpr uint32_t VERSION = 1;
@@ -49,8 +49,8 @@ struct TraceMesh
     bool load(const std::filesystem::path& p_path);
 };
 
-static_assert(sizeof(TraceMesh::Node) == 32, "must match the Node layout in path_trace.comp");
-static_assert(sizeof(TraceMesh::Triangle) == 36, "must match the Triangle layout in path_trace.comp");
-static_assert(sizeof(TraceMesh::Attributes) == 64, "must match the Attributes layout in path_trace.comp");
+static_assert(sizeof(MaterialPreviewMesh::Node) == 32, "must match the Node layout in material_preview.comp");
+static_assert(sizeof(MaterialPreviewMesh::Triangle) == 36, "must match the Triangle layout in material_preview.comp");
+static_assert(sizeof(MaterialPreviewMesh::Attributes) == 64, "must match the Attributes layout in material_preview.comp");
 
 }

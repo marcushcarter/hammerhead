@@ -1,7 +1,6 @@
 #pragma once
 #include <core/application/application.h>
 #include <core/rendering/render_path/game_render_path.h>
-#include <core/application/boot_splash.h>
 #include <game/application/dev_menu.h>
 #include <core/game/game_session.h>
 #include <core/game/physics_system.h>
@@ -19,16 +18,10 @@ namespace hh {
 
 struct GameApplication : Application
 {
-    static constexpr DWORD SPLASH_FINISH_MS = 200;
-
     std::filesystem::path project_root;
     std::filesystem::path world_path;
     float title_frame_avg = 0.0f;
     
-    bool show_splash = false;
-    std::string splash_title;
-    BootSplash splash;
-
     Camera orbit_camera;
     GameSession session;
     PhysicsSystem physics_system;
@@ -47,11 +40,7 @@ struct GameApplication : Application
     void _apply_render_settings();
 
     Error _resolve_project_root();
-    void _check_splash_close();
-    void _open_splash();
     Error on_init() override;
-    void on_boot_status(const char* p_status, float p_from, float p_to) override;
-    void on_boot_finished() override;
     void on_update(float p_dt) override;
     void on_shutdown() override;
 

@@ -5,7 +5,6 @@
 #include <core/project/project.h>
 #include <editor/assets/content_cooker.h>
 #include <editor/assets/import/icon_cooker.h>
-#include <editor/assets/import/splash_cooker.h>
 #include <drivers/windows/dialogs_win32.h>
 #include <drivers/upscalers/upscaler_sdks.h>
 #include <cstring>
@@ -109,9 +108,6 @@ Error ProjectExporter::run(const Project& p_project, const std::filesystem::path
     if (ContentCooker::cook(p_project).failed) {
         log_write("Export: cooking failed, see the log above.");
         return FAILED;
-    }
-    if (p_project.settings.splash_image.valid() && IconCooker::stale(p_project.content_path(p_project.settings.splash_image), p_project.splash_path()) && SplashCooker::cook_splash(p_project) != OK) {
-        log_write("Export: the splash image couldn't be cooked, exporting without it.");
     }
 
     std::error_code ec;

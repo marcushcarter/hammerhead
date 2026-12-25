@@ -16,14 +16,9 @@ Error Application::_initialize(const ApplicationCreateInfo& p_create_info)
 {
     using enum Error;
 
-    static constexpr float BOOT_GRAPHICS = 0.05f;
-    static constexpr float BOOT_SHADERS = 0.15f;
-    static constexpr float BOOT_ASSETS = 0.7f;
 
     Error err = win32.initialize();
     ERR_FAIL_COND_V(err != OK, err);
-    on_boot_status("Starting", 0.0f, BOOT_GRAPHICS);
-
     drivers::WindowDriverWin32::WindowCreateInfo window_ci;
     window_ci.title = p_create_info.window_title;
     window_ci.width = p_create_info.width;
@@ -35,7 +30,6 @@ Error Application::_initialize(const ApplicationCreateInfo& p_create_info)
     ERR_FAIL_COND_V(err != OK, err);
     // win32.window_set_minimum_size(main_window, 900, 600);
 
-    on_boot_status("Initializing graphics", BOOT_GRAPHICS, BOOT_SHADERS);
     debug = p_create_info.debug;
     cd.validation = debug;
     err = cd.full_initialize_windows(main_window.hwnd);
@@ -44,7 +38,6 @@ Error Application::_initialize(const ApplicationCreateInfo& p_create_info)
     err = dd.initialize(cd, cd.optimal_device_index, 3);
     ERR_FAIL_COND_V(err != OK, err);
 
-    on_boot_status("Compiling shaders", BOOT_SHADERS, BOOT_ASSETS);
     err = renderer.initialize(dd, profiling);
     ERR_FAIL_COND_V(err != OK, err);
     renderer.main_view.graph.breadcrumbs = debug;
@@ -73,7 +66,6 @@ Error Application::_initialize(const ApplicationCreateInfo& p_create_info)
     err = render_path->create_resources();
     ERR_FAIL_COND_V(err != OK, err);
 
-    on_boot_status("Loading assets", BOOT_ASSETS, 1.0f);
     err = on_init();
     ERR_FAIL_COND_V(err != OK, err);
 
@@ -81,8 +73,15 @@ Error Application::_initialize(const ApplicationCreateInfo& p_create_info)
     err = frame_limiter.initialize();
     ERR_FAIL_COND_V(err != OK, err);
 
-    on_boot_finished();
+    win32.window_set_cloaked(main_window, true);
     win32.window_show(main_window);
+    last_time = std::chrono::steady_clock::now();
+    for (uint32_t i = 0; i < REDRAW_FRAMES; i++) {
+        win32.poll_events();
+        err = _frame();
+        ERR_FAIL_COND_V(err != OK, err);
+    }
+    win32.window_set_cloaked(main_window, false);
     return OK;
 }
 
@@ -247,12 +246,14 @@ void Application::_update_window_state()
     const bool regained = (focused && !window_focused) || (visible && !window_visible) || (focus_gained && focused);
 
     if (regained) last_time = std::chrono::steady_clock::now();
+    if (win32.window_consume_resized(main_window)) redraw_frames = REDRAW_FRAMES;
     if (focused != window_focused) {
         window_focused = focused;
         on_focus_changed(focused);
     }
     if (visible != window_visible) {
         window_visible = visible;
+        if (visible) redraw_frames = REDRAW_FRAMES;
         on_visibility_changed(visible);
     }
 }
@@ -300,7 +301,7 @@ Error Application::run()
             }
             continue;
         }
-        win32.window_consume_resized(main_window);
+        if (redraw_frames > 0) redraw_frames--;
 
         err = _frame();
         if (err != OK) break;

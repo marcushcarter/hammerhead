@@ -1,7 +1,7 @@
 #pragma once
 #include <core/rendering/render_path/scene_render_path.h>
 #include <core/rendering/features/editor/debug_view_feature.h>
-#include <core/rendering/features/editor/debug_view.h>
+#include <core/rendering/features/editor/debug_view_list.h>
 #include <core/rendering/features/editor/grid_feature.h>
 #include <core/rendering/features/editor/pick_feature.h>
 #include <core/rendering/features/editor/outline_feature.h>

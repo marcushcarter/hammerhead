@@ -3,7 +3,7 @@
 #include <editor/ui/ui_widgets.h>
 #include <core/rendering/renderer.h>
 #include <core/rendering/render_path/editor_render_path.h>
-#include <core/rendering/features/editor/debug_view.h>
+#include <core/rendering/features/editor/debug_view_list.h>
 #include <core/base/cpu_profiler.h>
 #include <core/base/profiling.h>
 #include <core/base/strings.h>

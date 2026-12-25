@@ -37,6 +37,8 @@ struct BackgroundPolicy
 
 struct Application
 {
+    static constexpr uint32_t REDRAW_FRAMES = 3;
+
     drivers::WindowDriverWin32 win32;
     drivers::WindowDriverWin32::Window main_window;
     drivers::ContextDriverVulkan cd;
@@ -45,6 +47,7 @@ struct Application
 
     bool window_focused = true;
     bool window_visible = true;
+    uint32_t redraw_frames = 0;
 
     Renderer renderer;
     ProfilingSettings profiling;
@@ -80,11 +83,9 @@ struct Application
     void render_path_request(RenderPath* p_next);
     void screenshot_request();
 
-    bool _should_render(const BackgroundPolicy& p_policy) const { return window_visible && (window_focused || p_policy.render_unfocused); }
+    bool _should_render(const BackgroundPolicy& p_policy) const { return window_visible && (window_focused || p_policy.render_unfocused || redraw_frames > 0); }
 
     virtual Error on_init() = 0;
-    virtual void on_boot_status(const char* p_status, float p_from, float p_to) { (void)p_status; (void)p_from; (void)p_to; }
-    virtual void on_boot_finished() {}
     virtual void on_update(float p_dt) = 0;
     virtual void on_shutdown() = 0;
     virtual bool on_close_requested() { return true; }

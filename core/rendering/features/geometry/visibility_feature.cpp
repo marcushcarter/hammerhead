@@ -5,7 +5,6 @@
 #include <core/rendering/resources/geometry_pool.h>
 #include <core/rendering/resources/terrain_cache.h>
 #include <core/base/profiling.h>
-#include <core/io/embedded_resource.h>
 #include <drivers/vulkan/device_driver_vulkan.h>
 #include <glm/glm.hpp>
 #include <cstring>
@@ -1212,10 +1211,8 @@ Error VisibilityFeature::create_pipelines()
     ctx->view->graph.declare_image_format("G_Visibility", VK_FORMAT_R32_UINT);
     ctx->view->graph.declare_image_format("G_Depth", VK_FORMAT_D32_SFLOAT);
 
-    EmbeddedResource::Blob vs_blob = EmbeddedResource::load(L"SHADERS_RASTER_PARTICLE_VERT");
-    EmbeddedResource::Blob fs_blob = EmbeddedResource::load(L"SHADERS_RASTER_PARTICLE_FRAG");
-    VkShaderModule particle_vs = ctx->dd->shader_create({ .stage = drivers::DeviceDriverVulkan::ShaderStage::VERTEX, .glsl = (const char*)vs_blob.data, .glsl_size = vs_blob.size, .name = "raster/particle.vert" });
-    VkShaderModule particle_fs = ctx->dd->shader_create({ .stage = drivers::DeviceDriverVulkan::ShaderStage::FRAGMENT, .glsl = (const char*)fs_blob.data, .glsl_size = fs_blob.size, .name = "raster/particle.frag" });
+    VkShaderModule particle_vs = _shader(L"SHADERS_RASTER_PARTICLE_VERT", "raster/particle.vert");
+    VkShaderModule particle_fs = _shader(L"SHADERS_RASTER_PARTICLE_FRAG", "raster/particle.frag");
 
     drivers::DeviceDriverVulkan::GraphicsPipelineCreateInfo ci{};
     ci.vertex_shader = particle_vs;
@@ -1237,20 +1234,15 @@ Error VisibilityFeature::create_pipelines()
 
     {
     VkRenderPass rp = ctx->view->graph.acquire_render_pass(visbuffer_compact_pass);
-    auto shader = [&](const wchar_t* p_resource, drivers::DeviceDriverVulkan::ShaderStage p_stage, const char* p_name) {
-        EmbeddedResource::Blob blob = EmbeddedResource::load(p_resource);
-        return ctx->dd->shader_create({ .stage = p_stage, .glsl = (const char*)blob.data, .glsl_size = blob.size, .name = p_name });
-    };
-    using Stage = drivers::DeviceDriverVulkan::ShaderStage;
     VkShaderModule shaders[8] = {
-        shader(L"SHADERS_RASTER_VISBUFFER_COMPACT_VERT", Stage::VERTEX, "raster/visbuffer_compact.vert"),
-        shader(L"SHADERS_RASTER_VISBUFFER_COMPACT_FRAG", Stage::FRAGMENT, "raster/visbuffer_compact.frag"),
-        shader(L"SHADERS_RASTER_VISBUFFER_COMPACT_MASKED_VERT", Stage::VERTEX, "raster/visbuffer_compact_masked.vert"),
-        shader(L"SHADERS_RASTER_VISBUFFER_COMPACT_MASKED_FRAG", Stage::FRAGMENT, "raster/visbuffer_compact_masked.frag"),
-        shader(L"SHADERS_RASTER_VISBUFFER_SPILL_VERT", Stage::VERTEX, "raster/visbuffer_spill.vert"),
-        shader(L"SHADERS_RASTER_VISBUFFER_SPILL_FRAG", Stage::FRAGMENT, "raster/visbuffer_spill.frag"),
-        shader(L"SHADERS_RASTER_VISBUFFER_SPILL_MASKED_VERT", Stage::VERTEX, "raster/visbuffer_spill_masked.vert"),
-        shader(L"SHADERS_RASTER_VISBUFFER_SPILL_MASKED_FRAG", Stage::FRAGMENT, "raster/visbuffer_spill_masked.frag"),
+        _shader(L"SHADERS_RASTER_VISBUFFER_COMPACT_VERT", "raster/visbuffer_compact.vert"),
+        _shader(L"SHADERS_RASTER_VISBUFFER_COMPACT_FRAG", "raster/visbuffer_compact.frag"),
+        _shader(L"SHADERS_RASTER_VISBUFFER_COMPACT_MASKED_VERT", "raster/visbuffer_compact_masked.vert"),
+        _shader(L"SHADERS_RASTER_VISBUFFER_COMPACT_MASKED_FRAG", "raster/visbuffer_compact_masked.frag"),
+        _shader(L"SHADERS_RASTER_VISBUFFER_SPILL_VERT", "raster/visbuffer_spill.vert"),
+        _shader(L"SHADERS_RASTER_VISBUFFER_SPILL_FRAG", "raster/visbuffer_spill.frag"),
+        _shader(L"SHADERS_RASTER_VISBUFFER_SPILL_MASKED_VERT", "raster/visbuffer_spill_masked.vert"),
+        _shader(L"SHADERS_RASTER_VISBUFFER_SPILL_MASKED_FRAG", "raster/visbuffer_spill_masked.frag"),
     };
     static const char* COMPACT_NAMES[RASTER_BIN_COUNT] = { "raster/visbuffer_opaque", "raster/visbuffer_two_sided", "raster/visbuffer_masked", "raster/visbuffer_masked_two_sided" };
     static const char* SPILL_NAMES[RASTER_BIN_COUNT] = { "raster/visbuffer_spill_opaque", "raster/visbuffer_spill_two_sided", "raster/visbuffer_spill_masked", "raster/visbuffer_spill_masked_two_sided" };
@@ -1287,8 +1279,8 @@ Error VisibilityFeature::create_pipelines()
     }
     for (VkShaderModule m : shaders) ctx->dd->shader_free(m);
 
-    VkShaderModule terrain_vs = shader(L"SHADERS_RASTER_TERRAIN_VERT", Stage::VERTEX, "raster/terrain.vert");
-    VkShaderModule terrain_fs = shader(L"SHADERS_RASTER_TERRAIN_FRAG", Stage::FRAGMENT, "raster/terrain.frag");
+    VkShaderModule terrain_vs = _shader(L"SHADERS_RASTER_TERRAIN_VERT", "raster/terrain.vert");
+    VkShaderModule terrain_fs = _shader(L"SHADERS_RASTER_TERRAIN_FRAG", "raster/terrain.frag");
     pipeline_ci.cull_mode = VK_CULL_MODE_FRONT_BIT;
     pipeline_ci.vertex_shader = terrain_vs;
     pipeline_ci.fragment_shader = terrain_fs;

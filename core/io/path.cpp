@@ -28,7 +28,6 @@ std::filesystem::path Paths::local_data(std::wstring_view p_subpath) { return _k
 std::filesystem::path Paths::local_low_data(std::wstring_view p_subpath) { return _known_folder(FOLDERID_LocalAppDataLow, p_subpath); }
 std::filesystem::path Paths::roaming_data(std::wstring_view p_subpath) { return _known_folder(FOLDERID_RoamingAppData, p_subpath); }
 
-std::filesystem::path Paths::shader_cache() { return local_data(L"shader_cache"); }
 std::filesystem::path Paths::pipeline_cache() { return local_data(L"pipeline_cache"); }
 std::filesystem::path Paths::screenshots() { return roaming_data(L"screenshots"); }
 std::filesystem::path Paths::logs() { return roaming_data(L"logs"); }

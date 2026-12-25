@@ -15,10 +15,22 @@ drivers::DeviceDriverVulkan::ImageCreateInfo Feature::_storage_image_info(const 
     return ci;
 }
 
+const char* Feature::overlay_target(RenderGraph& r_graph)
+{
+    if (r_graph.image_resource("Viewport")) return "Viewport";
+    if (r_graph.image_resource("DisplayColor")) return "DisplayColor";
+    return nullptr;
+}
+
+VkShaderModule Feature::_shader(const wchar_t* p_resource, const char* p_name)
+{
+    const EmbeddedResource::Blob blob = EmbeddedResource::load(p_resource);
+    return ctx->dd->shader_create({ .spirv = blob.data, .spirv_size = blob.size, .name = p_name });
+}
+
 drivers::DeviceDriverVulkan::Pipeline Feature::_compute_pipeline(const wchar_t* p_resource, const char* p_name, const VkSpecializationInfo* p_spec)
 {
-    EmbeddedResource::Blob blob = EmbeddedResource::load(p_resource);
-    VkShaderModule cs = ctx->dd->shader_create({ .stage = drivers::DeviceDriverVulkan::ShaderStage::COMPUTE, .glsl = (const char*)blob.data, .glsl_size = blob.size, .name = p_name });
+    VkShaderModule cs = _shader(p_resource, p_name);
     drivers::DeviceDriverVulkan::Pipeline pipe = ctx->dd->compute_pipeline_create({ .compute_shader = cs, .name = p_name, .specialization = p_spec });
     ctx->dd->shader_free(cs);
     return pipe;

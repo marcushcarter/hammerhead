@@ -201,6 +201,13 @@ void WindowDriverWin32::window_hide(Window& r_window)
     if (r_window.hwnd) ShowWindow(r_window.hwnd, SW_HIDE);
 }
 
+void WindowDriverWin32::window_set_cloaked(Window& r_window, bool p_cloaked)
+{
+    if (!r_window.hwnd) return;
+    const BOOL cloak = p_cloaked;
+    DwmSetWindowAttribute(r_window.hwnd, DWMWA_CLOAK, &cloak, sizeof(cloak));
+}
+
 void WindowDriverWin32::window_focus(Window& r_window)
 {
     if (!r_window.hwnd) return;

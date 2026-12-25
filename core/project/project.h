@@ -19,7 +19,6 @@ struct Project
     static constexpr const char* FILE_NAME = "Data/project.config";
     static constexpr const char* FILE_ASSETDB = "Data/assetdb.bin";
     static constexpr const char* FILE_ICON = "Data/Content/icon.ico";
-    static constexpr const char* FILE_SPLASH = "Data/Content/splash.png";
     static constexpr const char* FILE_PLAY_SCENE = "Data/Editor/play_scene.scene";
 
     static constexpr const char* DIR_DATA = "Data";
@@ -42,7 +41,6 @@ struct Project
     static bool is_source(const std::filesystem::path& p_path);
     void remove_content(Guid p_guid) const;
     std::filesystem::path icon_path() const { return root / FILE_ICON; }
-    std::filesystem::path splash_path() const { return root / FILE_SPLASH; }
 
     /***************/
     /**** STATE ****/

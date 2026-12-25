@@ -12,10 +12,10 @@
 namespace hh {
 
 struct EditorContext;
-struct TraceMesh;
-struct PathTraceRenderPath;
+struct MaterialPreviewMesh;
+struct MaterialPreviewRenderPath;
 
-struct PathTraceView
+struct MaterialPreviewView
 {
     static constexpr uint32_t SAMPLES = 6;
     static constexpr uint32_t SAMPLES_DISCRETE = 12;
@@ -39,7 +39,7 @@ struct PathTraceView
     };
 
     RenderView view;
-    PathTraceRenderPath* path = nullptr;
+    MaterialPreviewRenderPath* path = nullptr;
     Scene scene;
     std::array<drivers::DeviceDriverVulkan::Buffer, (size_t)PreviewShape::COUNT> meshes;
     drivers::DeviceDriverVulkan::Image image;
@@ -52,7 +52,7 @@ struct PathTraceView
     double _changed_at = 0.0;
 
     bool has_mesh(PreviewShape p_shape) const { return meshes[(size_t)p_shape].buffer != VK_NULL_HANDLE; }
-    Error set_mesh(EditorContext& ctx, PreviewShape p_shape, const TraceMesh& p_mesh);
+    Error set_mesh(EditorContext& ctx, PreviewShape p_shape, const MaterialPreviewMesh& p_mesh);
     void draw(EditorContext& ctx, Guid p_material, PreviewShape p_shape, ImVec2 p_min, ImVec2 p_max);
     void destroy(EditorContext& ctx);
 

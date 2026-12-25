@@ -3,7 +3,7 @@
 #include <core/base/error.h>
 #include <editor/application/editor_context.h>
 #include <editor/assets/preview_shapes.h>
-#include <editor/viewport/path_trace_view.h>
+#include <editor/viewport/material_preview_view.h>
 #include <editor/viewport/preview_view.h>
 #include <array>
 #include <cstdint>
@@ -35,8 +35,8 @@ struct MaterialEditor
     std::unique_ptr<MaterialDocument> document;
     std::vector<std::unique_ptr<MaterialDocument>> parked;
     std::unordered_map<Guid, PreviewShape> choices;
-    std::array<std::future<TraceMesh>, (size_t)PreviewShape::COUNT> _cooking;
-    PathTraceView preview;
+    std::array<std::future<MaterialPreviewMesh>, (size_t)PreviewShape::COUNT> _cooking;
+    MaterialPreviewView preview;
     bool viewing_mesh = false;
 
     Guid _pending;

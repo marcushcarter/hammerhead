@@ -1,6 +1,4 @@
 #include <drivers/vulkan/device_driver_vulkan.h>
-#include <core/base/hash.h>
-#include <core/io/embedded_resource.h>
 #include <core/io/path.h>
 #include <vulkan/vulkan.hpp>
 #include <algorithm>
@@ -8,7 +6,6 @@
 #include <fstream>
 #include <filesystem>
 #include <memory>
-#include <cctype>
 #include <cstring>
 #include <string_view>
 
@@ -687,9 +684,6 @@ Error DeviceDriverVulkan::initialize(ContextDriverVulkan& r_cd, uint32_t p_devic
     physical_device = cd->physical_device_get(device_index);
     frame_count = p_frame_count;
 
-    shader_cache_dir = Paths::shader_cache().string();
-    shader_compiler = std::make_unique<shaderc::Compiler>();
-
     Error err = _initialize_device_extensions();
     ERR_FAIL_COND_V(err != OK, err);
 
@@ -754,7 +748,6 @@ void DeviceDriverVulkan::shutdown()
     bindless_heap_free();
     swapchain_free();
     pipeline_cache_free();
-    shader_compiler.reset();
     allocator_free();
 
     if (cd) cd->upscalers.device_destroying();
@@ -2821,169 +2814,13 @@ void DeviceDriverVulkan::pipeline_cache_free()
     }
 }
 
-shaderc_shader_kind DeviceDriverVulkan::_shaderc_kind(ShaderStage p_stage)
-{
-    switch (p_stage) {
-        case DeviceDriverVulkan::ShaderStage::VERTEX: return shaderc_vertex_shader;
-        case DeviceDriverVulkan::ShaderStage::FRAGMENT: return shaderc_fragment_shader;
-        case DeviceDriverVulkan::ShaderStage::COMPUTE: return shaderc_compute_shader;
-    }
-    return shaderc_vertex_shader;
-}
-
-uint64_t DeviceDriverVulkan::_shader_cache_key(const void* p_source, size_t p_len, ShaderStage p_stage)
-{
-    constexpr uint32_t CACHE_FORMAT = 1;
-
-    uint64_t h = HASH_FNV_OFFSET;
-    auto mix = [&](const void* p, size_t n) { h = hash_fnv(std::string_view(static_cast<const char*>(p), n), h); };
-    auto mix_u32 = [&](uint32_t v) { mix(&v, sizeof(v)); };
-
-    mix(p_source, p_len);
-    mix_u32(static_cast<uint32_t>(p_stage));
-    mix_u32(CACHE_FORMAT);
-    mix_u32(static_cast<uint32_t>(shaderc_env_version_vulkan_1_3));
-    mix_u32(static_cast<uint32_t>(shaderc_optimization_level_zero));
-    return h;
-}
-
-static std::wstring _shader_include_resource_name(const char* p_path)
-{
-    std::string s = "SHADERS_";
-    for (const char* c = p_path; *c; ++c) {
-        unsigned char ch = (unsigned char)*c;
-        bool alnum = (ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'Z') || (ch >= 'a' && ch <= 'z');
-        s += alnum ? (char)std::toupper(ch) : '_';
-    }
-    return std::wstring(s.begin(), s.end());
-}
-
-struct ShaderIncluder : shaderc::CompileOptions::IncluderInterface
-{
-    struct Result {
-        shaderc_include_result result{};
-        std::string name;
-        EmbeddedResource::Blob blob;
-    };
-
-    shaderc_include_result* GetInclude(const char* p_requested, shaderc_include_type, const char*, size_t) override {
-        Result* r = new Result();
-        r->name = p_requested;
-        r->blob = EmbeddedResource::load(_shader_include_resource_name(p_requested).c_str());
-        if (r->blob) {
-            r->result.source_name = r->name.c_str();
-            r->result.source_name_length = r->name.size();
-            r->result.content = (const char*)r->blob.data;
-            r->result.content_length = r->blob.size;
-        } else {
-            r->result.source_name = "";
-            r->result.source_name_length = 0;
-            r->result.content = "embedded shader include not found";
-            r->result.content_length = std::strlen(r->result.content);
-        }
-        r->result.user_data = r;
-        return &r->result;
-    }
-
-    void ReleaseInclude(shaderc_include_result* p_data) override {
-        delete static_cast<Result*>(p_data->user_data);
-    }
-};
-
-static void _shader_gather_sources(std::string_view p_src, std::string& r_out, std::vector<std::string>& r_seen)
-{
-    r_out.append(p_src.data(), p_src.size());
-    size_t pos = 0;
-    while ((pos = p_src.find("#include", pos)) != std::string_view::npos) {
-        const size_t eol = p_src.find('\n', pos);
-        const size_t open = p_src.find('"', pos);
-        pos += 8;
-        if (open == std::string_view::npos || (eol != std::string_view::npos && open > eol)) continue;
-        const size_t close = p_src.find('"', open + 1);
-        if (close == std::string_view::npos || (eol != std::string_view::npos && close > eol)) continue;
-
-        std::string name(p_src.substr(open + 1, close - open - 1));
-        if (std::find(r_seen.begin(), r_seen.end(), name) != r_seen.end()) continue;
-        r_seen.push_back(name);
-
-        EmbeddedResource::Blob blob = EmbeddedResource::load(_shader_include_resource_name(name.c_str()).c_str());
-        if (!blob) continue;
-        r_out += '\0';
-        r_out += name;
-        r_out += '\0';
-        _shader_gather_sources(std::string_view((const char*)blob.data, blob.size), r_out, r_seen);
-    }
-}
-
 VkShaderModule DeviceDriverVulkan::shader_create(const ShaderCreateInfo& p_ci)
 {
-    using enum Error;
-
-    std::vector<uint32_t> spirv_storage;
-    const uint32_t* code = p_ci.spirv;
-    size_t code_size = p_ci.spirv_size;
-
-    if (!code && p_ci.glsl) {
-        std::string sources;
-        std::vector<std::string> seen;
-        _shader_gather_sources(std::string_view(p_ci.glsl, p_ci.glsl_size), sources, seen);
-        const uint64_t key = _shader_cache_key(sources.data(), sources.size(), p_ci.stage) ^ 0x9E3779B97F4A7C15ull;
-
-        std::filesystem::path cache_file;
-        if (!shader_cache_dir.empty()) {
-            char name[32];
-            std::snprintf(name, sizeof(name), "%016llx.spv", static_cast<unsigned long long>(key));
-            cache_file = std::filesystem::path(shader_cache_dir) / name;
-        }
-
-        bool loaded = false;
-        if (!cache_file.empty()) {
-            std::ifstream f(cache_file, std::ios::binary | std::ios::ate);
-            if (f) {
-                const std::streamsize bytes = f.tellg();
-                if (bytes > 0 && (bytes % sizeof(uint32_t)) == 0) {
-                    f.seekg(0);
-                    spirv_storage.resize(static_cast<size_t>(bytes) / sizeof(uint32_t));
-                    if (f.read(reinterpret_cast<char*>(spirv_storage.data()), bytes)) {
-                        code = spirv_storage.data();
-                        code_size = static_cast<size_t>(bytes);
-                        loaded = true;
-                    }
-                }
-            }
-        }
-
-        if (!loaded) {
-            shaderc::CompileOptions options;
-            options.SetTargetEnvironment(shaderc_target_env_vulkan, shaderc_env_version_vulkan_1_3);
-            options.SetOptimizationLevel(shaderc_optimization_level_zero);
-            options.SetIncluder(std::make_unique<ShaderIncluder>());
-
-            shaderc::PreprocessedSourceCompilationResult pre = shader_compiler->PreprocessGlsl(p_ci.glsl, p_ci.glsl_size, _shaderc_kind(p_ci.stage), p_ci.name ? p_ci.name : "embedded_shader", options);
-            ERR_FAIL_COND_V_MSG(pre.GetCompilationStatus() != shaderc_compilation_status_success, VK_NULL_HANDLE, pre.GetErrorMessage().c_str());
-            const std::string flat(pre.cbegin(), pre.cend());
-
-            shaderc::SpvCompilationResult res = shader_compiler->CompileGlslToSpv(flat.c_str(), flat.size(), _shaderc_kind(p_ci.stage), p_ci.name ? p_ci.name : "embedded_shader", options);
-            ERR_FAIL_COND_V_MSG(res.GetCompilationStatus() != shaderc_compilation_status_success, VK_NULL_HANDLE, res.GetErrorMessage().c_str());
-
-            spirv_storage.assign(res.cbegin(), res.cend());
-            code = spirv_storage.data();
-            code_size = spirv_storage.size() * sizeof(uint32_t);
-
-            if (!cache_file.empty()) {
-                std::error_code ec;
-                std::filesystem::create_directories(shader_cache_dir, ec);
-                std::ofstream out(cache_file, std::ios::binary | std::ios::trunc);
-                if (out) out.write(reinterpret_cast<const char*>(spirv_storage.data()), static_cast<std::streamsize>(code_size));
-            }
-        }
-    }
-
-    ERR_FAIL_COND_V_MSG(!code || code_size == 0, VK_NULL_HANDLE, "No shader code provided.");
+    ERR_FAIL_COND_V_MSG(!p_ci.spirv || p_ci.spirv_size == 0 || p_ci.spirv_size % sizeof(uint32_t) != 0, VK_NULL_HANDLE, "No shader code provided.");
 
     VkShaderModuleCreateInfo shader_ci{ VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO };
-    shader_ci.codeSize = code_size;
-    shader_ci.pCode = code;
+    shader_ci.codeSize = p_ci.spirv_size;
+    shader_ci.pCode = static_cast<const uint32_t*>(p_ci.spirv);
 
     VkShaderModule module;
     VkResult err = vkCreateShaderModule(device, &shader_ci, nullptr, &module);

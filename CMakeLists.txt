@@ -28,6 +28,7 @@ string(REPLACE "/Ob0" "/Ob1" CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
 include(Platform)
 include(Dependencies)
 include(EmbedAssets)
+include(CompileShaders)
 
 add_subdirectory(thirdparty)
 add_subdirectory(drivers)
@@ -54,9 +55,11 @@ set(APP_CONSOLE_ICON_ICO ${APP_GENERATED_DIR}/hammerhead_console.ico)
 app_generate_icon(${APP_ICON_PNG} ${APP_ICON_ICO})
 app_generate_icon(${CMAKE_SOURCE_DIR}/assets/editor/branding/icon_console.png ${APP_CONSOLE_ICON_ICO})
 
+app_compile_shaders(${APP_GENERATED_DIR}/embedded_shaders.rc APP_SHADER_FILES ${CMAKE_SOURCE_DIR}/assets/shared/shaders)
+add_custom_target(app_shaders DEPENDS ${APP_SHADER_FILES})
+
 app_generate_asset_rc(
     ${APP_GENERATED_DIR}/embedded_assets_shared.rc
-    ${CMAKE_SOURCE_DIR}/assets/shared/shaders
     ${CMAKE_SOURCE_DIR}/assets/shared/images
 )
 
@@ -66,7 +69,8 @@ app_generate_asset_rc(
     FILES ${APP_ICON_PNG} ${CMAKE_SOURCE_DIR}/assets/editor/studio/glasshouse.bin ${CMAKE_SOURCE_DIR}/assets/editor/studio/shader_ball.glb
 )
 
-set(APP_SHARED_ASSETS ${APP_GENERATED_DIR}/embedded_assets_shared.rc)
+set(APP_SHADERS_RC ${APP_GENERATED_DIR}/embedded_shaders.rc)
+set(APP_SHARED_ASSETS ${APP_GENERATED_DIR}/embedded_assets_shared.rc ${APP_SHADERS_RC})
 set(APP_EDITOR_ASSETS ${APP_GENERATED_DIR}/embedded_assets_editor.rc)
 
 add_subdirectory(platform)

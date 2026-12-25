@@ -3,7 +3,6 @@
 #include <drivers/vulkan/device_driver_vulkan.h>
 #include <drivers/imgui/imgui_driver.h>
 #include <core/rendering/render_graph.h>
-#include <core/io/embedded_resource.h>
 #include <core/base/error.h>
 #include <imgui.h>
 #include <cstddef>
@@ -45,10 +44,8 @@ void ImGuiFeature::_create_hdr_pipeline()
 
     VkRenderPass rp = ctx->view->graph.acquire_render_pass(ui_pass);
     hdr_format = ctx->dd->swapchain.format;
-    EmbeddedResource::Blob vs_blob = EmbeddedResource::load(L"SHADERS_PRESENT_IMGUI_HDR_VERT");
-    EmbeddedResource::Blob fs_blob = EmbeddedResource::load(L"SHADERS_PRESENT_IMGUI_HDR_FRAG");
-    VkShaderModule vs = ctx->dd->shader_create({ .stage = drivers::DeviceDriverVulkan::ShaderStage::VERTEX, .glsl = (const char*)vs_blob.data, .glsl_size = vs_blob.size, .name = "present/imgui_hdr.vert" });
-    VkShaderModule fs = ctx->dd->shader_create({ .stage = drivers::DeviceDriverVulkan::ShaderStage::FRAGMENT, .glsl = (const char*)fs_blob.data, .glsl_size = fs_blob.size, .name = "present/imgui_hdr.frag" });
+    VkShaderModule vs = _shader(L"SHADERS_PRESENT_IMGUI_HDR_VERT", "present/imgui_hdr.vert");
+    VkShaderModule fs = _shader(L"SHADERS_PRESENT_IMGUI_HDR_FRAG", "present/imgui_hdr.frag");
     if (!vs || !fs || !rp) {
         if (vs) ctx->dd->shader_free(vs);
         if (fs) ctx->dd->shader_free(fs);

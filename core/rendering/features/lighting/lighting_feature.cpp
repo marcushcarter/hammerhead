@@ -2,7 +2,6 @@
 #include <core/rendering/view/render_view.h>
 #include <core/rendering/features/lighting/sun_shadow_feature.h>
 #include <core/rendering/features/lighting/subsurface_feature.h>
-#include <core/io/embedded_resource.h>
 
 namespace hh {
 
@@ -156,8 +155,7 @@ Error LightingFeature::create_resources()
 Error LightingFeature::create_pipelines()
 {
     static const char* NAMES[SHADING_TILE_TYPES] = { "lighting/deferred_lighting (sky)", "lighting/deferred_lighting (lit)", "lighting/deferred_lighting (mixed)" };
-    EmbeddedResource::Blob blob = EmbeddedResource::load(L"SHADERS_LIGHTING_DEFERRED_LIGHTING_COMP");
-    VkShaderModule cs = ctx->dd->shader_create({ .stage = drivers::DeviceDriverVulkan::ShaderStage::COMPUTE, .glsl = (const char*)blob.data, .glsl_size = blob.size, .name = "lighting/deferred_lighting.comp" });
+    VkShaderModule cs = _shader(L"SHADERS_LIGHTING_DEFERRED_LIGHTING_COMP", "lighting/deferred_lighting.comp");
     const auto create = [&](uint32_t p_tile, bool p_dev, bool p_studio, const char* p_name) {
         const VkSpecializationMapEntry entries[3] = { { 0, 0, 4 }, { 1, 4, 4 }, { 2, 8, 4 } };
         const uint32_t data[3] = { p_tile, p_dev, p_studio };

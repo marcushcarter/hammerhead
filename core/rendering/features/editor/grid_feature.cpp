@@ -1,6 +1,5 @@
 #include <core/rendering/features/editor/grid_feature.h>
 #include <core/rendering/view/render_view.h>
-#include <core/rendering/features/editor/editor_overlay.h>
 #include <core/rendering/gpu/camera.h>
 #include <algorithm>
 #include <cmath>
@@ -55,11 +54,11 @@ void GridFeature::_create_grid_pass()
     grid_pass.category = PASS_CATEGORY_EDITOR;
     grid_pass.setup = [](RenderGraph::Builder& b) {
         b.read_image("G_Depth", VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
-        b.write_image(editor_overlay_target(*b.graph), VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+        b.write_image(overlay_target(*b.graph), VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
     };
     grid_pass.execute = [this](RenderGraph::CommandList& cl) {
         auto* depth = cl.graph->image("G_Depth");
-        auto* out = cl.graph->image(editor_overlay_target(*cl.graph));
+        auto* out = cl.graph->image(overlay_target(*cl.graph));
         drivers::DeviceDriverVulkan::Buffer& buf = param_buffers[cl.graph->current_frame];
         if (!depth || !out || !buf.buffer) return;
 
@@ -120,7 +119,7 @@ void GridFeature::destroy_resources()
 void GridFeature::build(RenderGraph& g)
 {
     if (!show_grid && !show_axes) return;
-    if (param_buffers.empty() || !editor_overlay_target(g) || !g.image_resource("G_Depth")) return;
+    if (param_buffers.empty() || !overlay_target(g) || !g.image_resource("G_Depth")) return;
     g.add(&grid_pass);
 }
 

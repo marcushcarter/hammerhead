@@ -307,7 +307,7 @@ static void _fluid(Surface& r_out)
     r_out.smooth_normals();
 }
 
-static void _gather(const aiScene& p_scene, const aiNode& p_node, const aiMatrix4x4& p_parent, TraceMesh& r_out)
+static void _gather(const aiScene& p_scene, const aiNode& p_node, const aiMatrix4x4& p_parent, MaterialPreviewMesh& r_out)
 {
     const aiMatrix4x4 world = p_parent * p_node.mTransformation;
     aiMatrix3x3 normal_matrix(world);
@@ -319,7 +319,7 @@ static void _gather(const aiScene& p_scene, const aiNode& p_node, const aiMatrix
             const aiFace& face = mesh.mFaces[f];
             if (face.mNumIndices != 3) continue;
             vec3 corners[3];
-            TraceMesh::Attributes a{};
+            MaterialPreviewMesh::Attributes a{};
             a.slot = mesh.mMaterialIndex;
             for (int k = 0; k < 3; k++) {
                 const uint32_t v = face.mIndices[k];
@@ -340,10 +340,10 @@ static void _gather(const aiScene& p_scene, const aiNode& p_node, const aiMatrix
     for (uint32_t c = 0; c < p_node.mNumChildren; c++) _gather(p_scene, *p_node.mChildren[c], world, r_out);
 }
 
-static void _place(const ShapeInfo& p_info, TraceMesh& r_mesh)
+static void _place(const ShapeInfo& p_info, MaterialPreviewMesh& r_mesh)
 {
     vec3 lo(FLT_MAX), hi(-FLT_MAX);
-    for (const TraceMesh::Triangle& t : r_mesh.triangles) {
+    for (const MaterialPreviewMesh::Triangle& t : r_mesh.triangles) {
         for (const vec3& p : { t.origin, t.origin + t.edge1, t.origin + t.edge2 }) {
             lo = glm::min(lo, p);
             hi = glm::max(hi, p);
@@ -352,21 +352,21 @@ static void _place(const ShapeInfo& p_info, TraceMesh& r_mesh)
     const float scale = p_info.height / std::max(hi.y - lo.y, 0.001f);
     const vec3 middle = (lo + hi) * 0.5f;
     const mat3 rotation = mat3_cast(angleAxis(radians(p_info.turn_deg), vec3(0, 1, 0)) * angleAxis(radians(p_info.tilt_deg), vec3(1, 0, 0)));
-    for (TraceMesh::Triangle& t : r_mesh.triangles) {
+    for (MaterialPreviewMesh::Triangle& t : r_mesh.triangles) {
         t.origin = p_info.center + rotation * ((t.origin - middle) * scale);
         t.edge1 = rotation * t.edge1 * scale;
         t.edge2 = rotation * t.edge2 * scale;
     }
-    for (TraceMesh::Attributes& a : r_mesh.attributes) for (vec3& n : a.normals) n = rotation * n;
+    for (MaterialPreviewMesh::Attributes& a : r_mesh.attributes) for (vec3& n : a.normals) n = rotation * n;
 }
 
-TraceMesh preview_shape_load(PreviewShape p_shape)
+MaterialPreviewMesh preview_shape_load(PreviewShape p_shape)
 {
     const ShapeInfo& info = SHAPES[(size_t)p_shape];
     char file[64];
     std::snprintf(file, sizeof(file), "preview_%s_r%u.trace", info.name, REVISION);
     const std::filesystem::path path = Paths::local_data(L"builtin") / file;
-    TraceMesh mesh;
+    MaterialPreviewMesh mesh;
     if (mesh.load(path)) return mesh;
 
     Assimp::Importer importer;
@@ -391,7 +391,7 @@ TraceMesh preview_shape_load(PreviewShape p_shape)
         log_write("PreviewShapes: couldn't build %s (%s)", info.name, importer.GetErrorString());
         return mesh;
     }
-    if (p_shape != PreviewShape::SHADER_BALL) for (TraceMesh::Attributes& a : mesh.attributes) a.slot = 0;
+    if (p_shape != PreviewShape::SHADER_BALL) for (MaterialPreviewMesh::Attributes& a : mesh.attributes) a.slot = 0;
     _place(info, mesh);
     mesh.build();
     if (!mesh.save(path)) log_write("PreviewShapes: couldn't cache %s", info.name);
