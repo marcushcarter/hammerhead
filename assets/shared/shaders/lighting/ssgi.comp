@@ -11,11 +11,9 @@ layout(set = 0, binding = 0) uniform texture2D u_textures[];
 layout(set = 0, binding = 0) uniform utexture2D u_utextures[];
 layout(set = 0, binding = 1, rgba16f) uniform writeonly image2D u_storage_rgba16f[];
 layout(set = 0, binding = 1, r32ui) uniform writeonly uimage2D u_storage_r32ui[];
-layout(set = 0, binding = 1, rg32ui) uniform writeonly uimage2D u_storage_rg32ui[];
 layout(set = 0, binding = 2) uniform sampler u_samplers[];
 
 #include "lighting/ssgi_common.glsl"
-#include "lighting/gi_screen.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -30,7 +28,6 @@ layout(push_constant, scalar) uniform Push {
     uint prev_guide_index;
     uint out_slot;
     uint guide_slot;
-    uint mask_slot;
     uint frame;
     uint width;
     uint height;
@@ -49,6 +46,16 @@ const float FACING_SOFTNESS = 0.1;
 const float BLEND_MIN = 0.1;
 const float HISTORY_DEPTH_TOLERANCE = 0.05;
 const float HISTORY_NORMAL_MIN = 0.5;
+
+vec4 screen_radiance(uint p_color_index, uint p_motion_index, uint p_sampler_index, vec2 p_uv, ivec2 p_full, float p_scale, float p_max) {
+    if (p_color_index == SS_NONE || !ss_inside(p_uv, p_full)) return vec4(0.0, 0.0, 0.0, -1.0);
+    const ivec2 hp = min(ivec2(p_uv * vec2(p_full)), p_full - 1);
+    const vec2 prev_uv = p_uv - texelFetch(u_textures[nonuniformEXT(p_motion_index)], hp, 0).rg;
+    if (!ss_inside(prev_uv, p_full)) return vec4(0.0, 0.0, 0.0, -1.0);
+    const vec4 c = textureLod(sampler2D(u_textures[nonuniformEXT(p_color_index)], u_samplers[nonuniformEXT(p_sampler_index)]), prev_uv, 0.0);
+    if (!ss_finite(c)) return vec4(0.0, 0.0, 0.0, -1.0);
+    return vec4(ss_clamp_luminance(c.rgb * p_scale, p_max), 1.0);
+}
 
 float horizon_integral(float p_angle, float p_n) {
     return sign(p_angle) * 0.5 * (0.5 * (cos(p_n) - cos(2.0 * p_angle - p_n)) + p_angle * sin(p_n));
@@ -69,8 +76,7 @@ uint sector_bits(vec2 p_range, float p_noise) {
     return count >= SSGI_SECTORS ? 0xFFFFFFFFu : ((1u << count) - 1u) << s.x;
 }
 
-vec4 trace(SsgiView p_view, ivec2 p_half, ivec2 p_pixel, ivec2 p_full, vec3 p_position, float p_depth, vec3 p_n, out uvec2 r_mask) {
-    r_mask = uvec2(0u);
+vec4 trace(SsgiView p_view, ivec2 p_half, ivec2 p_pixel, ivec2 p_full, vec3 p_position, float p_depth, vec3 p_n) {
     const float radius_px = min(SSGI_RADIUS * 0.5 / (pc.camera.tan_half_fov_y * p_depth), RADIUS_SCREEN_MAX) * float(p_full.y);
     const float fade = smoothstep(FADE_END_PX, FADE_START_PX, radius_px);
     if (fade <= 0.0) return vec4(0.0, 0.0, 0.0, 1.0);
@@ -109,11 +115,10 @@ vec4 trace(SsgiView p_view, ivec2 p_half, ivec2 p_pixel, ivec2 p_full, vec3 p_po
                 const vec3 source_n = gbuffer_decode_normal(texelFetch(u_textures[pc.normal_index], q, 0).rg);
                 const float facing = smoothstep(-FACING_SOFTNESS, FACING_SOFTNESS, -dot(source_n, offset) * inversesqrt(d2));
                 if (facing <= 0.0) continue;
-                const vec4 source = gi_screen_radiance(pc.color_index, pc.motion_index, pc.sampler_index, (vec2(q) + 0.5) / vec2(p_full), p_full, pc.color_scale, radiance_max);
+                const vec4 source = screen_radiance(pc.color_index, pc.motion_index, pc.sampler_index, (vec2(q) + 0.5) / vec2(p_full), p_full, pc.color_scale, radiance_max);
                 if (source.a > 0.0) light += source.rgb * (weight * facing);
             }
         }
-        r_mask[i] = occupied;
         covered += min(slice_covered, slice_total);
         total += slice_total;
     }
@@ -158,7 +163,6 @@ void main() {
     const ivec2 full = ivec2(pc.width, pc.height);
     const ivec2 pixel = ssgi_full_pixel(half_pixel, full);
     vec4 value = vec4(0.0, 0.0, 0.0, 1.0);
-    uvec2 mask = uvec2(0u);
     uint guide = 0u;
     const float raw = texelFetch(u_textures[pc.depth_index], pixel, 0).r;
     if (raw != 0.0) {
@@ -166,7 +170,7 @@ void main() {
         const float depth = ss_linear_depth(raw, pc.camera.near_z, pc.camera.far_z);
         const vec3 position = ssgi_position(view, pixel, depth, full);
         const vec3 n = gbuffer_decode_normal(texelFetch(u_textures[pc.normal_index], pixel, 0).rg);
-        value = trace(view, half_pixel, pixel, full, position, depth, ssgi_normal(n, position), mask);
+        value = trace(view, half_pixel, pixel, full, position, depth, ssgi_normal(n, position));
         vec4 previous;
         const float age = history(pixel, full, size, position, n, previous);
         if (age > 0.0) value = mix(previous, value, max(1.0 / (age + 1.0), BLEND_MIN));
@@ -174,5 +178,4 @@ void main() {
     }
     imageStore(u_storage_rgba16f[pc.out_slot], half_pixel, value);
     imageStore(u_storage_r32ui[pc.guide_slot], half_pixel, uvec4(guide));
-    if (pc.mask_slot != SS_NONE) imageStore(u_storage_rg32ui[nonuniformEXT(pc.mask_slot)], half_pixel, uvec4(mask, 0u, 0u));
 }

@@ -27,9 +27,7 @@ struct UserSettings
     int model_quality = 2;
     int texture_quality = 0;
     int shadow_quality = 2;
-    int ray_tracing = 0;
     int lighting_quality = 2;
-    int gi_rays = 0;
     int reflection_quality = 0;
     int advanced_weather_effect = 0;
     int foliage_density = 0;
@@ -78,7 +76,6 @@ struct SettingsSupport {
     bool xess = false;
     bool hdr = false;
     bool reflex = false;
-    bool ray_tracing = false;
 };
 
 struct Setting {

@@ -1,5 +1,5 @@
 #include <core/rendering/features/post/upscale_feature.h>
-#include <core/rendering/frame_data.h>
+#include <core/rendering/render_view.h>
 #include <algorithm>
 
 namespace hh {
@@ -34,14 +34,14 @@ void UpscaleFeature::_create_sdk_pass()
         ci.format = VK_FORMAT_R16G16B16A16_SFLOAT;
         ci.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
         ci.sizing = drivers::DeviceDriverVulkan::ImageCreateInfo::Sizing::FIXED;
-        ci.fixed_width = ctx->frame->output_width;
-        ci.fixed_height = ctx->frame->output_height;
+        ci.fixed_width = ctx->view->frame.output_width;
+        ci.fixed_height = ctx->view->frame.output_height;
         b.create_image(OUTPUT, ci);
         _read_inputs(b);
         b.write_image(OUTPUT, VK_IMAGE_LAYOUT_GENERAL, COMPUTE, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
     };
     sdk_pass.execute = [this](RenderGraph::CommandList& cl) {
-        const FrameData& frame = *ctx->frame;
+        const FrameData& frame = ctx->view->frame;
         auto* color = cl.graph->image("SceneColor");
         auto* depth = cl.graph->image("G_Depth");
         auto* motion = cl.graph->image("G_Motion");
@@ -84,7 +84,7 @@ void UpscaleFeature::_create_taa_pass()
         b.write_image(OUTPUT, VK_IMAGE_LAYOUT_GENERAL, COMPUTE, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
     };
     taa_pass.execute = [this](RenderGraph::CommandList& cl) {
-        const FrameData& frame = *ctx->frame;
+        const FrameData& frame = ctx->view->frame;
         auto* color = cl.graph->image("SceneColor");
         auto* depth = cl.graph->image("G_Depth");
         auto* motion = cl.graph->image("G_Motion");
@@ -154,7 +154,7 @@ void UpscaleFeature::_history_fit(RenderGraph& g, uint32_t p_width, uint32_t p_h
 void UpscaleFeature::_collect(uint64_t p_epoch, bool p_all)
 {
     for (size_t i = 0; i < retired.size();) {
-        if (p_all || p_epoch >= retired[i].first + ctx->graph->frame_count) {
+        if (p_all || p_epoch >= retired[i].first + ctx->view->graph.frame_count) {
             ctx->dd->image_free(retired[i].second);
             retired[i] = std::move(retired.back());
             retired.pop_back();
@@ -213,22 +213,22 @@ void UpscaleFeature::build(RenderGraph& g)
     if (last_time.time_since_epoch().count() != 0) frame_dt_ms = std::clamp(std::chrono::duration<float, std::milli>(now - last_time).count(), 0.1f, 1000.0f);
     last_time = now;
 
-    const FrameData* f = ctx->frame;
-    const bool ready = f && f->upscaler != drivers::Upscaler::OFF && f->output_width && f->output_height
+    const FrameData& f = ctx->view->frame;
+    const bool ready = f.upscaler != drivers::Upscaler::OFF && f.output_width && f.output_height
         && g.image_resource("SceneColor") && g.image_resource("G_Depth") && g.image_resource("G_Motion");
     if (!ready) {
         history_written = false;
         return;
     }
 
-    if (f->upscaler != drivers::Upscaler::TAA && f->upscaler != failed) {
+    if (f.upscaler != drivers::Upscaler::TAA && f.upscaler != failed) {
         history_written = false;
         g.add(&sdk_pass);
         return;
     }
 
     _collect(g.epoch, false);
-    _history_fit(g, f->output_width, f->output_height);
+    _history_fit(g, f.output_width, f.output_height);
     if (!history[0].image || !history[1].image || !taa_pipe.pipeline || !taa_native_pipe.pipeline) {
         history_written = false;
         return;

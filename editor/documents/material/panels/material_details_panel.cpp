@@ -9,7 +9,7 @@ namespace hh {
 
 static bool _is_color(EditorContext& ctx, Guid p_texture)
 {
-    const Texture* texture = p_texture.valid() && ctx.renderer ? ctx.renderer->textures.get(p_texture) : nullptr;
+    const Texture* texture = p_texture.valid() && ctx.renderer ? ctx.renderer->resources.textures.get(p_texture) : nullptr;
     return texture && texture->image.format == VK_FORMAT_BC7_SRGB_BLOCK;
 }
 
@@ -191,7 +191,7 @@ void MaterialDetailsPanel::draw_contents(EditorContext& ctx)
     _draw_warnings(ctx);
     ui_field_pop_style();
 
-    if (changed && ctx.renderer) ctx.renderer->materials.set(m);
+    if (changed && ctx.renderer) ctx.renderer->resources.materials.set(m);
 }
 
 }

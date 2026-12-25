@@ -28,29 +28,12 @@ struct DirectLight
     vec3 direction;
     float angular_radius;
     vec3 illuminance;
-    uint32_t sky_sampler = UINT32_MAX;
+    float light_scale = 1.0f;
     mat4 cascade_view_proj[SUN_CASCADE_COUNT] = { mat4(1.0f), mat4(1.0f), mat4(1.0f), mat4(1.0f), mat4(1.0f), mat4(1.0f) };
     vec4 cascade_params[SUN_CASCADE_COUNT] = {};
     vec4 cascade_planes[SUN_CASCADE_COUNT][SUN_CASCADE_MAX_PLANES] = {};
     uint32_t cascade_plane_count[SUN_CASCADE_COUNT] = {};
     uint32_t _pad_planes[2] = {};
-    vec3 sun_toa = vec3(0.0f);
-    float camera_radius = 0.0f;
-    uint32_t transmittance_lut = UINT32_MAX;
-    uint32_t multi_scatter_lut = UINT32_MAX;
-    uint32_t sky_view_lut = UINT32_MAX;
-    uint32_t aerial_lut = UINT32_MAX;
-    uint32_t ambient_lut = UINT32_MAX;
-    float haze = 1.0f;
-    uint32_t sky_specular_lut = UINT32_MAX;
-    float _pad_sky = 0.0f;
-    vec3 sky_sun_direction = vec3(0.0f, -1.0f, 0.0f);
-    float sun_disk_radius = 0.0f;
-    vec3 moon_direction = vec3(0.0f, -1.0f, 0.0f);
-    float moon_disk_radius = 0.0f;
-    vec3 moon_toa = vec3(0.0f);
-    float light_scale = 1.0f;
-    vec4 star_frame[3] = { vec4(1.0f, 0.0f, 0.0f, 0.0f), vec4(0.0f, 1.0f, 0.0f, 0.0f), vec4(0.0f, 0.0f, 1.0f, 0.0f) };
     uint32_t studio = 0;
     uint32_t studio_background = UINT32_MAX;
     uint32_t studio_specular = UINT32_MAX;
@@ -62,7 +45,7 @@ struct DirectLight
     vec4 studio_harmonics[STUDIO_HARMONICS] = {};
 };
 
-static_assert(sizeof(DirectLight) == 2416, "DirectLight layout changed");
+static_assert(sizeof(DirectLight) == 2272, "DirectLight layout changed");
 
 struct SunShadowMapsGpu
 {

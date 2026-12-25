@@ -1,5 +1,5 @@
 #include <editor/documents/mesh/mesh_document.h>
-#include <core/rendering/debug_draw.h>
+#include <core/base/debug_draw.h>
 #include <core/assets/asset_common.h>
 #include <core/io/file_io.h>
 #include <core/project/project.h>
@@ -35,7 +35,7 @@ Error MeshDocument::create(EditorContext& ctx)
     mesh_asset_materials(path, asset_guid, saved_materials, &slot_names);
     materials = saved_materials;
     _preview_materials = materials;
-    ctx.renderer->mesh_slots.set(_preview_model, guid, _preview_materials);
+    ctx.renderer->resources.mesh_slots.set(_preview_model, guid, _preview_materials);
 
     orbit.update();
     return OK;
@@ -51,7 +51,7 @@ Error MeshDocument::save(EditorContext& ctx)
             return FAILED;
         }
         saved_materials = materials;
-        if (ctx.renderer) ctx.renderer->mesh_slots.set(guid, guid, materials);
+        if (ctx.renderer) ctx.renderer->resources.mesh_slots.set(guid, guid, materials);
     }
     _refresh_title();
     return OK;
@@ -67,7 +67,7 @@ void MeshDocument::tick(EditorContext& ctx, float)
     }
     if (ctx.renderer && materials != _preview_materials) {
         _preview_materials = materials;
-        ctx.renderer->mesh_slots.set(_preview_model, guid, _preview_materials);
+        ctx.renderer->resources.mesh_slots.set(_preview_model, guid, _preview_materials);
     }
     rig_preview.refresh(ctx, guid);
     if (rig_preview.version != _applied_version) {
@@ -157,7 +157,7 @@ void MeshDocument::_frame(EditorContext& ctx)
     if ((_framed && _framed_version == rig_preview.version) || !ctx.renderer) return;
     vec3 center;
     float radius;
-    if (!rig_preview.bounds(ctx.renderer->geometry, guid, center, radius)) return;
+    if (!rig_preview.bounds(ctx.renderer->resources.geometry, guid, center, radius)) return;
     orbit.frame(center, radius);
     _framed = true;
     _framed_version = rig_preview.version;

@@ -1,6 +1,7 @@
 #include <editor/viewport/preview_view.h>
 #include <core/rendering/renderer.h>
 #include <core/rendering/features/editor/debug_view.h>
+#include <core/rendering/features/editor/editor_overlay.h>
 #include <core/rendering/render_path/preview_render_path.h>
 #include <core/settings/settings_apply.h>
 #include <core/settings/user_settings.h>

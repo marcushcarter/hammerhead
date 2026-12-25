@@ -24,7 +24,7 @@ Error MaterialDocument::create(EditorContext& ctx)
 
 void MaterialDocument::destroy(EditorContext& ctx)
 {
-    if (ctx.renderer && dirty()) ctx.renderer->materials.set(saved);
+    if (ctx.renderer && dirty()) ctx.renderer->resources.materials.set(saved);
     AssetDocument::destroy(ctx);
 }
 

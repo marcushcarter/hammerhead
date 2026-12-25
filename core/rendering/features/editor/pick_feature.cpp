@@ -1,4 +1,5 @@
 #include <core/rendering/features/editor/pick_feature.h>
+#include <core/rendering/render_view.h>
 #include <core/io/embedded_resource.h>
 #include <algorithm>
 
@@ -75,7 +76,7 @@ Error PickFeature::create_resources()
 {
     using enum Error;
 
-    const uint32_t count = ctx->graph->frame_count;
+    const uint32_t count = ctx->view->graph.frame_count;
     readback.resize(count);
     slot_serial.assign(count, 0);
     for (uint32_t i = 0; i < count; i++) {

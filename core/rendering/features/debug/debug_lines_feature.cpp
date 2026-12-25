@@ -1,7 +1,7 @@
 #include <core/rendering/features/debug/debug_lines_feature.h>
+#include <core/rendering/render_view.h>
 #include <core/rendering/features/editor/editor_overlay.h>
-#include <core/rendering/debug_draw.h>
-#include <core/rendering/frame_data.h>
+#include <core/base/debug_draw.h>
 #include <core/io/embedded_resource.h>
 #include <algorithm>
 #include <cstring>
@@ -13,7 +13,7 @@ static constexpr uint32_t ALL_CATEGORIES = (uint32_t)DebugCategory::GENERAL | (u
 
 uint32_t DebugLinesFeature::_upload(drivers::DeviceDriverVulkan::Buffer& r_buffer)
 {
-    const std::vector<DebugLine>& src = ctx->frame->debug_lines;
+    const std::vector<DebugLine>& src = ctx->view->frame.debug_lines;
     if (src.empty()) return 0;
 
     const uint32_t count = std::min((uint32_t)src.size(), DebugDraw::MAX_LINES);
@@ -84,7 +84,7 @@ void DebugLinesFeature::_create_lines_pass()
 
 Error DebugLinesFeature::create_resources()
 {
-    line_buffers.resize(ctx->graph->frame_count);
+    line_buffers.resize(ctx->view->graph.frame_count);
     for (drivers::DeviceDriverVulkan::Buffer& b : line_buffers) {
         drivers::DeviceDriverVulkan::BufferCreateInfo ci{};
         ci.size = INITIAL_LINES * sizeof(DebugLine);
@@ -101,8 +101,8 @@ Error DebugLinesFeature::create_resources()
 
 Error DebugLinesFeature::create_pipelines()
 {
-    ctx->graph->declare_image_format(LINES_FALLBACK_TARGET, VK_FORMAT_R16G16B16A16_SFLOAT);
-    VkRenderPass rp = ctx->graph->acquire_render_pass(lines_pass);
+    ctx->view->graph.declare_image_format(LINES_FALLBACK_TARGET, VK_FORMAT_R16G16B16A16_SFLOAT);
+    VkRenderPass rp = ctx->view->graph.acquire_render_pass(lines_pass);
 
     EmbeddedResource::Blob vs_blob = EmbeddedResource::load(L"SHADERS_DEBUG_LINES_VERT");
     EmbeddedResource::Blob fs_blob = EmbeddedResource::load(L"SHADERS_DEBUG_LINES_FRAG");

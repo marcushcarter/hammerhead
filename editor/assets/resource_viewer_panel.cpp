@@ -381,7 +381,7 @@ void ResourceViewerPanel::_draw_texture_info(EditorContext& ctx)
 
 const Texture* ResourceViewerPanel::texture(EditorContext& ctx) const
 {
-    return kind == ViewerKind::TEXTURE && ctx.renderer ? ctx.renderer->textures.get(guid) : nullptr;
+    return kind == ViewerKind::TEXTURE && ctx.renderer ? ctx.renderer->resources.textures.get(guid) : nullptr;
 }
 
 uint8_t ResourceViewerPanel::visible_channels(EditorContext& ctx) const

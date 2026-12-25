@@ -136,7 +136,7 @@ void SceneDocument::_migrate_terrain(EditorContext& ctx, Guid p_legacy)
         world.terrain.height_min = source.header.height_min;
         world.terrain.height_max = source.header.height_max;
     }
-    if (ctx.renderer) ctx.renderer->terrain.reload(guid, bin);
+    if (ctx.renderer) ctx.renderer->resources.terrain.reload(guid, bin);
     world.terrain.revision++;
 }
 

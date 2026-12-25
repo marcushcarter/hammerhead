@@ -1,7 +1,7 @@
 #include <core/rendering/features/post/post_process_feature.h>
+#include <core/rendering/render_view.h>
 #include <core/rendering/features/post/upscale_feature.h>
 #include <core/rendering/features/post/motion_blur_feature.h>
-#include <core/rendering/frame_data.h>
 #include <core/io/embedded_resource.h>
 #include <algorithm>
 #include <cmath>
@@ -60,10 +60,10 @@ void PostProcessFeature::_create_composite_pass()
         ci.name = "DisplayColor";
         ci.format = VK_FORMAT_R16G16B16A16_SFLOAT;
         ci.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
-        if (ctx->frame->output_width && ctx->frame->output_height && !ctx->frame->dev) {
+        if (ctx->view->frame.output_width && ctx->view->frame.output_height && !ctx->view->frame.dev) {
             ci.sizing = drivers::DeviceDriverVulkan::ImageCreateInfo::Sizing::FIXED;
-            ci.fixed_width = ctx->frame->output_width;
-            ci.fixed_height = ctx->frame->output_height;
+            ci.fixed_width = ctx->view->frame.output_width;
+            ci.fixed_height = ctx->view->frame.output_height;
         }
         b.create_image("DisplayColor", ci);
         b.read_image(source, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
@@ -100,10 +100,10 @@ void PostProcessFeature::_create_composite_pass()
         pc.out_slot = out->bindless_storage;
         pc.width = out->extent.width;
         pc.height = out->extent.height;
-        pc.contrast = ctx->frame->contrast;
-        pc.night = ctx->frame->dev || ctx->frame->studio ? 0.0f : ctx->frame->night;
-        pc.studio = ctx->frame->studio ? 1u : 0u;
-        pc.hdr_peak = ctx->frame->hdr_peak;
+        pc.contrast = ctx->view->contrast;
+        pc.night = ctx->view->frame.dev || ctx->view->frame.studio ? 0.0f : ctx->view->frame.night;
+        pc.studio = ctx->view->frame.studio ? 1u : 0u;
+        pc.hdr_peak = ctx->view->frame.hdr_peak;
         auto* tiles = blur ? cl.graph->image(MotionBlurFeature::NEIGHBORS) : nullptr;
         auto* packed = blur ? cl.graph->image(MotionBlurFeature::PACKED) : nullptr;
         if (tiles && packed && motion_blur->tile) {
@@ -147,8 +147,8 @@ bool PostProcessFeature::_histogram_ev(const uint32_t* p_bins, float& r_ev) cons
 
 void PostProcessFeature::_exposure_update()
 {
-    FrameData& frame = *ctx->frame;
-    const uint32_t slot = ctx->graph->current_frame;
+    FrameData& frame = ctx->view->frame;
+    const uint32_t slot = ctx->view->graph.current_frame;
     const auto now = std::chrono::steady_clock::now();
     const float dt = last_time.time_since_epoch().count() == 0 ? 0.0f : std::min(std::chrono::duration<float>(now - last_time).count(), 1.0f);
     last_time = now;
@@ -195,7 +195,7 @@ Error PostProcessFeature::create_resources()
     linear_sampler = ctx->dd->sampler_create(sci);
     ERR_FAIL_COND_V(linear_sampler.bindless_sampler == UINT32_MAX, FAILED);
 
-    const uint32_t count = ctx->graph->frame_count;
+    const uint32_t count = ctx->view->graph.frame_count;
     histogram_readback.resize(count);
     histogram_written.assign(count, 0);
     histogram_scale.assign(count, 1.0f);
@@ -240,15 +240,15 @@ void PostProcessFeature::destroy_resources()
 void PostProcessFeature::build(RenderGraph& g)
 {
     if (!g.image_resource("SceneColor") || g.image_resource("DisplayColor")) return;
-    const FrameData* f = ctx->frame;
-    if (f && !f->dev && !f->studio && f->lit && histogram_pipe.pipeline) {
+    const FrameData& f = ctx->view->frame;
+    if (!f.dev && !f.studio && f.lit && histogram_pipe.pipeline) {
         _exposure_update();
         const uint32_t slot = g.current_frame;
         if (slot < histogram_readback.size()) {
             g.import_buffer("ExposureHistogram", &histogram_readback[slot], VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_HOST_READ_BIT, true);
             g.add(&histogram_pass);
             histogram_written[slot] = 1;
-            histogram_scale[slot] = ctx->frame->direct_light.light_scale;
+            histogram_scale[slot] = ctx->view->frame.direct_light.light_scale;
         }
     }
     source = g.image_resource(UpscaleFeature::OUTPUT) ? UpscaleFeature::OUTPUT : "SceneColor";

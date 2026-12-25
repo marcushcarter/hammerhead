@@ -43,9 +43,9 @@ static const CollisionMeshCache::Entry* _model_collision(const Scene& p_scene, E
 {
     if (!p_source.meshes || !p_source.project) return nullptr;
     const MeshInstanceComponent* m = p_scene.try_get<MeshInstanceComponent>(p_entity);
-    const uint32_t mesh_index = m ? p_source.renderer.mesh_slots.mesh_index(m->mesh) : UINT32_MAX;
-    if (!p_source.renderer.geometry.get(mesh_index)) return nullptr;
-    const Guid mesh = p_source.renderer.geometry.mesh_guids[mesh_index];
+    const uint32_t mesh_index = m ? p_source.renderer.resources.mesh_slots.mesh_index(m->mesh) : UINT32_MAX;
+    if (!p_source.renderer.resources.geometry.get(mesh_index)) return nullptr;
+    const Guid mesh = p_source.renderer.resources.geometry.mesh_guids[mesh_index];
     return p_source.meshes->get(mesh, p_source.project->content_path(mesh));
 }
 

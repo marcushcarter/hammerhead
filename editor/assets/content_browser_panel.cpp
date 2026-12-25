@@ -857,7 +857,7 @@ void ContentBrowserPanel::_duplicate_selection(EditorContext& ctx)
             log_write("Asset Browser: failed to duplicate '%s'.", p.string().c_str());
             continue;
         }
-        if (ctx.renderer && dst.extension() == ".material") ctx.renderer->materials.load(dst);
+        if (ctx.renderer && dst.extension() == ".material") ctx.renderer->resources.materials.load(dst);
         if (ctx.project) _duplicate_content(*ctx.project, p, dst);
         created.push_back(dst);
     }
@@ -924,9 +924,9 @@ void ContentBrowserPanel::_delete_content(EditorContext& ctx, const std::filesys
     if (!info.valid()) return;
     if (ctx.renderer) {
         switch (info.type) {
-            case AssetType::TEXTURE: ctx.renderer->textures.unload(info.guid); break;
-            case AssetType::MESH: ctx.renderer->geometry.unload(info.guid); ctx.renderer->skeletons.unload(info.guid); ctx.renderer->mesh_slots.unload(info.guid); break;
-            case AssetType::MATERIAL: ctx.renderer->materials.unload(info.guid); break;
+            case AssetType::TEXTURE: ctx.renderer->resources.textures.unload(info.guid); break;
+            case AssetType::MESH: ctx.renderer->resources.geometry.unload(info.guid); ctx.renderer->resources.skeletons.unload(info.guid); ctx.renderer->resources.mesh_slots.unload(info.guid); break;
+            case AssetType::MATERIAL: ctx.renderer->resources.materials.unload(info.guid); break;
             default: break;
         }
     }
@@ -1091,7 +1091,7 @@ void ContentBrowserPanel::_create_asset(EditorContext& ctx, NewAsset p_kind)
         log_write("Asset Browser: failed to create '%s'.", path.string().c_str());
         return;
     }
-    if (ctx.renderer && p_kind == NewAsset::MATERIAL) ctx.renderer->materials.load(path);
+    if (ctx.renderer && p_kind == NewAsset::MATERIAL) ctx.renderer->resources.materials.load(path);
     _begin_new(path);
 }
 

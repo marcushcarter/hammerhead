@@ -1,5 +1,5 @@
 #pragma once
-#include <core/rendering/debug_draw.h>
+#include <core/base/debug_draw.h>
 #include <core/scene/scene.h>
 #include <vector>
 

@@ -1,6 +1,6 @@
 #include <core/rendering/features/geometry/material_feature.h>
+#include <core/rendering/render_view.h>
 #include <core/rendering/features/simulation/particle_feature.h>
-#include <core/rendering/frame_data.h>
 #include <core/rendering/gpu/material.h>
 #include <core/rendering/gpu/skin.h>
 #include <algorithm>
@@ -48,15 +48,6 @@ void MaterialFeature::_create_material_resolve_pass()
         motion_ci.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
         b.create_image("G_Motion", motion_ci);
 
-        drivers::DeviceDriverVulkan::ImageCreateInfo spec_ci{};
-        spec_ci.name = "G_SpecMask";
-        spec_ci.format = VK_FORMAT_R32_UINT;
-        spec_ci.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-        spec_ci.sizing = drivers::DeviceDriverVulkan::ImageCreateInfo::Sizing::FIXED;
-        spec_ci.fixed_width = std::max((b.graph->width + 3) / 4, 1u);
-        spec_ci.fixed_height = std::max((b.graph->height + 3) / 4, 1u);
-        b.create_image("G_SpecMask", spec_ci);
-
         drivers::DeviceDriverVulkan::BufferCreateInfo tiles_ci{};
         tiles_ci.size = SHADING_TILES_HEADER_SIZE + (VkDeviceSize)SHADING_TILE_LISTS * shading_tile_count(b.graph->width, b.graph->height) * sizeof(uint32_t);
         tiles_ci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
@@ -84,7 +75,6 @@ void MaterialFeature::_create_material_resolve_pass()
         b.write_image("G_Surface", VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
         b.write_image("G_Emissive", VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
         b.write_image("G_Motion", VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-        b.write_image("G_SpecMask", VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
     };
     material_resolve_pass.execute = [this](RenderGraph::CommandList& cl) {
         auto vis = cl.graph->image("G_Visibility");
@@ -93,7 +83,6 @@ void MaterialFeature::_create_material_resolve_pass()
         auto surface = cl.graph->image("G_Surface");
         auto emissive = cl.graph->image("G_Emissive");
         auto motion = cl.graph->image("G_Motion");
-        auto spec_mask = cl.graph->image("G_SpecMask");
         auto camera = cl.graph->buffer("Camera");
         auto geometry = cl.graph->buffer("Geometry");
         auto inst = cl.graph->buffer("Instances");
@@ -129,7 +118,6 @@ void MaterialFeature::_create_material_resolve_pass()
             uint32_t surface_slot;
             uint32_t emissive_slot;
             float mip_scale;
-            uint32_t spec_mask_slot;
         } pc;
         pc.camera_addr = camera->device_address;
         pc.geometry_addr = geometry->device_address;
@@ -139,12 +127,11 @@ void MaterialFeature::_create_material_resolve_pass()
         pc.shading_tiles_addr = tiles->device_address;
         pc.terrain_addr = terrain ? terrain->device_address : 0;
         pc.particles_addr = particle_frame ? particle_frame->device_address : 0;
-        pc.mip_scale = ctx->frame ? std::exp2(ctx->frame->mip_bias) : 1.0f;
+        pc.mip_scale = std::exp2(ctx->view->frame.mip_bias);
         pc.vis_index = vis->bindless_sampled;
         pc.depth_index = depth ? depth->bindless_sampled : 0u;
         pc.normal_slot = normal->bindless_storage;
         pc.motion_slot = motion->bindless_storage;
-        pc.spec_mask_slot = spec_mask->bindless_storage;
         pc.albedo_slot = albedo->bindless_storage;
         pc.surface_slot = surface->bindless_storage;
         pc.emissive_slot = emissive->bindless_storage;
@@ -152,7 +139,7 @@ void MaterialFeature::_create_material_resolve_pass()
         pc.height = vis->extent.height;
         const RenderGraph::ImageResource* motion_res = cl.graph->image_resource("G_Motion");
         pc.flags = motion_res && motion_res->read ? RESOLVE_WRITE_MOTION : 0u;
-        if (ctx->frame && ctx->frame->plain_materials) pc.flags |= RESOLVE_PLAIN;
+        if (ctx->view->frame.plain_materials) pc.flags |= RESOLVE_PLAIN;
         pc.sampler_index = material_sampler.bindless_sampler;
 
         cl.dd->command_render_set_viewport(cl.cmd, {{ {0,0}, vis->extent }});
@@ -168,8 +155,8 @@ void MaterialFeature::_create_material_resolve_pass()
         dep.pMemoryBarriers = &mb;
         vkCmdPipelineBarrier2(cl.cmd, &dep);
 
-        const std::vector<SkinInstance>& skins = ctx->frame->skins_scratch;
-        const bool uncached = ctx->frame->culling_frozen || std::any_of(skins.begin(), skins.end(), [](const SkinInstance& p_skin) { return p_skin.slot == SKIN_SLOT_NONE; });
+        const std::vector<SkinInstance>& skins = ctx->view->frame.skins_scratch;
+        const bool uncached = ctx->view->frame.culling_frozen || std::any_of(skins.begin(), skins.end(), [](const SkinInstance& p_skin) { return p_skin.slot == SKIN_SLOT_NONE; });
         cl.dd->command_bind_pipeline(cl.cmd, uncached ? material_resolve_skin_pipe : material_resolve_pipe);
         cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
         const uint32_t groups = gx * gy;
@@ -210,7 +197,7 @@ void MaterialFeature::destroy_resources()
 
 void MaterialFeature::build(RenderGraph& g)
 {
-    if (!enabled || ctx->frame->dev || !g.image_resource("G_Visibility")) return;
+    if (!enabled || ctx->view->frame.dev || !g.image_resource("G_Visibility")) return;
     g.add(&material_resolve_pass);
 }
 

@@ -2,16 +2,8 @@
 #include <drivers/vulkan/device_driver_vulkan.h>
 #include <core/rendering/render_graph.h>
 #include <core/rendering/render_view.h>
-#include <core/rendering/resources/texture_cache.h>
-#include <core/rendering/resources/geometry_pool.h>
-#include <core/rendering/resources/mesh_slot_cache.h>
-#include <core/rendering/resources/material_cache.h>
-#include <core/rendering/resources/studio_light.h>
-#include <core/rendering/resources/wind_noise.h>
-#include <core/rendering/resources/skeleton_cache.h>
-#include <core/rendering/resources/terrain_cache.h>
-#include <core/rendering/frame_data.h>
 #include <core/rendering/render_context.h>
+#include <core/rendering/resources/render_resources.h>
 #include <core/scene/camera.h>
 #include <core/base/error.h>
 
@@ -29,14 +21,7 @@ struct Renderer
     const ProfilingSettings* profiling = nullptr;
 
     RenderView main_view;
-    TextureCache textures;
-    GeometryPool geometry;
-    MeshSlotCache mesh_slots;
-    MaterialCache materials;
-    SkeletonCache skeletons;
-    TerrainCache terrain;
-    StudioLight studio;
-    WindNoise wind_noise;
+    RenderResources resources;
 
     uint32_t frame_count = 1;
     uint32_t current_frame = 0;

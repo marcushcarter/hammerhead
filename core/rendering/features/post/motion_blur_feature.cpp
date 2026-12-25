@@ -1,6 +1,6 @@
 #include <core/rendering/features/post/motion_blur_feature.h>
+#include <core/rendering/render_view.h>
 #include <core/rendering/features/post/upscale_feature.h>
-#include <core/rendering/frame_data.h>
 #include <algorithm>
 
 namespace hh {
@@ -66,10 +66,10 @@ void MotionBlurFeature::_create_tile_pass()
         pc.output_width = width;
         pc.output_height = height;
         pc.tile = tile;
-        pc.scale = ctx->frame->motion_blur * 0.5f;
+        pc.scale = ctx->view->frame.motion_blur * 0.5f;
         pc.max_radius = (float)tile;
-        pc.near_z = ctx->frame->camera.near_z;
-        pc.far_z = ctx->frame->camera.far_z;
+        pc.near_z = ctx->view->frame.camera.near_z;
+        pc.far_z = ctx->view->frame.camera.far_z;
 
         cl.dd->command_bind_pipeline(cl.cmd, tile_pipe);
         cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
@@ -144,14 +144,14 @@ void MotionBlurFeature::destroy_resources()
 void MotionBlurFeature::build(RenderGraph& g)
 {
     tile = 0;
-    const FrameData* f = ctx->frame;
-    if (!f || f->dev || !f->lit || f->motion_blur <= 0.0f || f->upscale_reset) return;
+    const FrameData& f = ctx->view->frame;
+    if (f.dev || !f.lit || f.motion_blur <= 0.0f || f.upscale_reset) return;
     if (!tile_pipe.pipeline || !neighbor_pipe.pipeline) return;
     if (!g.image_resource(UpscaleFeature::OUTPUT) || !g.image_resource("G_Depth") || !g.image_resource("G_Motion")) return;
-    if (!f->output_width || !f->output_height) return;
+    if (!f.output_width || !f.output_height) return;
 
-    width = f->output_width;
-    height = f->output_height;
+    width = f.output_width;
+    height = f.output_height;
     tile = std::max(MIN_TILE, height / TILE_DIVISOR);
     tiles_x = (width + tile - 1) / tile;
     tiles_y = (height + tile - 1) / tile;

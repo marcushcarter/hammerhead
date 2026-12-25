@@ -18,7 +18,6 @@ enum class DebugViewOp : uint32_t {
     DEPTH = 10,
     VELOCITY = 13,
     GI_RADIANCE = 14,
-    GI_HISTORY = 15,
     ROUGHNESS = 17,
     METALLIC = 18,
     SUN_SHADOW = 22,
@@ -28,11 +27,6 @@ enum class DebugViewOp : uint32_t {
     WORLD_REPRESENTATION = 36,
     SDF_STEPS = 37,
     GI_VISIBILITY = 38,
-    GI_SOURCE = 39,
-    RADIANCE_CACHE = 40,
-    RADIANCE_CACHE_CELLS = 41,
-    GI_SH = 42,
-    GI_SH_HISTORY = 43,
     AMBIENT_OCCLUSION = 44,
     SHADING_MODEL = 45,
     IRRADIANCE = 46,
@@ -49,7 +43,6 @@ enum class DebugViewInputs : uint32_t {
     GBUFFER = 1u << 7,
     SHADOWS = 1u << 13,
     SDF = 1u << 14,
-    CACHE = 1u << 15,
 };
 
 constexpr DebugViewInputs operator|(DebugViewInputs a, DebugViewInputs b) { return (DebugViewInputs)((uint32_t)a | (uint32_t)b); }
@@ -81,7 +74,6 @@ static constexpr DebugViewCategory DV_CAT_BUFFERS = { ICON_FA_LAYER_GROUP, "Buff
 static constexpr DebugViewCategory DV_CAT_LIGHTING = { ICON_FA_SUN, "Lighting" };
 static constexpr DebugViewCategory DV_CAT_SHADOWS = { ICON_FA_SUN, "Shadows", &DV_CAT_LIGHTING };
 static constexpr DebugViewCategory DV_CAT_GI = { ICON_FA_LIGHTBULB, "Global Illumination", &DV_CAT_LIGHTING };
-static constexpr DebugViewCategory DV_CAT_REFLECTIONS = { ICON_FA_MOON, "Reflections", &DV_CAT_LIGHTING };
 
 static constexpr DebugView DEBUG_VIEWS[] = {
     { ICON_FA_EYE, "Lit", nullptr, "DisplayColor", DebugViewOp::COPY, DebugViewInputs::SOURCE },
@@ -104,22 +96,6 @@ static constexpr DebugView DEBUG_VIEWS[] = {
 
     { nullptr, "Screen Ambient Occlusion", &DV_CAT_GI, "SSGI_Light", DebugViewOp::GI_VISIBILITY, DebugViewInputs::SOURCE | DebugViewInputs::LIT },
     { nullptr, "Near GI", &DV_CAT_GI, "SSGI_Light", DebugViewOp::GI_RADIANCE, DebugViewInputs::SOURCE | DebugViewInputs::LIT },
-    { nullptr, "Diffuse GI Samples", &DV_CAT_GI, "GI_DiffuseSample", DebugViewOp::GI_RADIANCE, DebugViewInputs::SOURCE | DebugViewInputs::LIT , true },
-    { nullptr, "Diffuse GI ReSTIR", &DV_CAT_GI, "GI_DiffuseRestir", DebugViewOp::GI_RADIANCE, DebugViewInputs::SOURCE | DebugViewInputs::LIT , true },
-    { nullptr, "Diffuse GI Resolve", &DV_CAT_GI, "GI_DiffuseCurrent", DebugViewOp::GI_SH, DebugViewInputs::SOURCE | DebugViewInputs::LIT | DebugViewInputs::DEPTH | DebugViewInputs::GBUFFER , true },
-    { nullptr, "Diffuse GI Temporal Filter", &DV_CAT_GI, "GI_DiffuseHistory", DebugViewOp::GI_SH, DebugViewInputs::SOURCE | DebugViewInputs::LIT | DebugViewInputs::DEPTH | DebugViewInputs::GBUFFER , true },
-    { nullptr, "Diffuse GI Spatial Filter", &DV_CAT_GI, "GI_Diffuse", DebugViewOp::GI_SH, DebugViewInputs::SOURCE | DebugViewInputs::LIT | DebugViewInputs::DEPTH | DebugViewInputs::GBUFFER , true },
-    { nullptr, "Diffuse GI Near", &DV_CAT_GI, "GI_DiffuseNear", DebugViewOp::GI_RADIANCE, DebugViewInputs::SOURCE | DebugViewInputs::LIT , true },
-    { nullptr, "Diffuse GI Near Visibility", &DV_CAT_GI, "GI_DiffuseNear", DebugViewOp::GI_VISIBILITY, DebugViewInputs::SOURCE | DebugViewInputs::LIT , true },
-    { nullptr, "Diffuse GI Far Source", &DV_CAT_GI, "GI_DiffuseSample", DebugViewOp::GI_SOURCE, DebugViewInputs::SOURCE | DebugViewInputs::LIT , true },
-    { nullptr, "Diffuse GI History Length", &DV_CAT_GI, "GI_DiffuseHistory", DebugViewOp::GI_SH_HISTORY, DebugViewInputs::SOURCE | DebugViewInputs::LIT | DebugViewInputs::DEPTH | DebugViewInputs::GBUFFER , true },
-    { nullptr, "Radiance Cache", &DV_CAT_GI, nullptr, DebugViewOp::RADIANCE_CACHE, DebugViewInputs::CACHE | DebugViewInputs::LIT | DebugViewInputs::DEPTH | DebugViewInputs::GBUFFER , true },
-    { nullptr, "Radiance Cache Cells", &DV_CAT_GI, nullptr, DebugViewOp::RADIANCE_CACHE_CELLS, DebugViewInputs::CACHE | DebugViewInputs::LIT | DebugViewInputs::DEPTH | DebugViewInputs::GBUFFER , true },
-
-    { nullptr, "Specular GI Samples", &DV_CAT_REFLECTIONS, "GI_SpecularSample", DebugViewOp::GI_RADIANCE, DebugViewInputs::SOURCE | DebugViewInputs::LIT , true },
-    { nullptr, "Specular GI Temporal Filter", &DV_CAT_REFLECTIONS, "GI_SpecularHistory", DebugViewOp::GI_RADIANCE, DebugViewInputs::SOURCE | DebugViewInputs::LIT , true },
-    { nullptr, "Specular GI Spatial Blur", &DV_CAT_REFLECTIONS, "GI_Specular", DebugViewOp::GI_RADIANCE, DebugViewInputs::SOURCE | DebugViewInputs::LIT , true },
-    { nullptr, "Specular GI History Length", &DV_CAT_REFLECTIONS, "GI_SpecularHistory", DebugViewOp::GI_HISTORY, DebugViewInputs::SOURCE | DebugViewInputs::LIT , true },
 
     { nullptr, "Triangles", &DV_CAT_GEOMETRY, nullptr, DebugViewOp::TRIANGLES, DebugViewInputs::VISBUF | DebugViewInputs::TERRAIN },
     { nullptr, "Meshlets", &DV_CAT_GEOMETRY, nullptr, DebugViewOp::MESHLETS, DebugViewInputs::VISBUF },

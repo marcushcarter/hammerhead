@@ -129,7 +129,7 @@ void PathTraceView::draw(EditorContext& ctx, Guid p_material, PreviewShape p_sha
     if (_ensure(ctx) != Error::OK) return;
 
     const Renderer& r = *ctx.renderer;
-    const Input input{ r.materials.materials[r.materials.index_of(p_material)], p_shape, (uint32_t)ImMin(size.x, (float)MAX_SIZE), (uint32_t)ImMin(size.y, (float)MAX_SIZE), r.textures.version };
+    const Input input{ r.resources.materials.materials[r.resources.materials.index_of(p_material)], p_shape, (uint32_t)ImMin(size.x, (float)MAX_SIZE), (uint32_t)ImMin(size.y, (float)MAX_SIZE), r.resources.textures.version };
     const double now = ImGui::GetTime();
     if (input != _latest) {
         _latest = input;

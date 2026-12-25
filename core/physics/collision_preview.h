@@ -1,7 +1,7 @@
 #pragma once
 #include <core/assets/guid.h>
 #include <core/assets/mesh.h>
-#include <core/rendering/debug_draw.h>
+#include <core/base/debug_draw.h>
 #include <core/scene/components.h>
 #include <core/physics/physics_types.h>
 #include <chrono>

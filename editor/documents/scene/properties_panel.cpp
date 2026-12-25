@@ -77,9 +77,9 @@ static const char* _mesh_collision_status(EditorContext& ctx, const Scene& p_wor
 {
     const MeshInstanceComponent* model = p_world.try_get<MeshInstanceComponent>(p_entity);
     if (!model || !ctx.renderer || !ctx.assets) return nullptr;
-    const uint32_t mesh_index = ctx.renderer->mesh_slots.mesh_index(model->mesh);
-    if (!ctx.renderer->geometry.get(mesh_index)) return nullptr;
-    const AssetRegistry::Entry* entry = ctx.assets->find(ctx.renderer->geometry.mesh_guids[mesh_index]);
+    const uint32_t mesh_index = ctx.renderer->resources.mesh_slots.mesh_index(model->mesh);
+    if (!ctx.renderer->resources.geometry.get(mesh_index)) return nullptr;
+    const AssetRegistry::Entry* entry = ctx.assets->find(ctx.renderer->resources.geometry.mesh_guids[mesh_index]);
     if (!entry) return nullptr;
     struct Cached { double time = -1.0e9; const char* status = nullptr; };
     static std::unordered_map<std::string, Cached> cache;

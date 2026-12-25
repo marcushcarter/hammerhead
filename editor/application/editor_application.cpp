@@ -352,28 +352,28 @@ void EditorApplication::_tick_imports()
         if (c.dst.extension() == ".mesh") {
             std::error_code mat_ec;
             for (auto it = std::filesystem::directory_iterator(c.dst.parent_path(), mat_ec); !mat_ec && it != std::filesystem::directory_iterator(); it.increment(mat_ec)) {
-                if (it->path().extension() == ".material") renderer.materials.load(it->path());
+                if (it->path().extension() == ".material") renderer.resources.materials.load(it->path());
             }
-            renderer.mesh_slots.load(c.dst);
+            renderer.resources.mesh_slots.load(c.dst);
         }
         if (c.keep_loaded) continue;
         AssetHeader ah{};
         if (!read_asset_header(c.content_bin, ah)) continue;
         switch (ah.type) {
             case AssetType::TEXTURE:
-                if (const Texture* old = renderer.textures.get(c.guid)) imgui.texture_cache.retire(old->image.image_view, renderer.frame_number, renderer.frame_count);
-                renderer.textures.unload(c.guid);
-                renderer.textures.load(c.guid, c.content_bin);
+                if (const Texture* old = renderer.resources.textures.get(c.guid)) imgui.texture_cache.retire(old->image.image_view, renderer.frame_number, renderer.frame_count);
+                renderer.resources.textures.unload(c.guid);
+                renderer.resources.textures.load(c.guid, c.content_bin);
                 if (c.guid == project.settings.window_icon) IconCooker::cook_icon(project);
                 if (c.guid == project.settings.splash_image) SplashCooker::cook_splash(project);
                 break;
             case AssetType::MESH:
-                renderer.geometry.unload(c.guid);
-                renderer.geometry.load(c.guid, c.content_bin);
-                renderer.skeletons.load_mesh(c.guid, c.content_bin);
+                renderer.resources.geometry.unload(c.guid);
+                renderer.resources.geometry.load(c.guid, c.content_bin);
+                renderer.resources.skeletons.load_mesh(c.guid, c.content_bin);
                 break;
             case AssetType::TERRAIN:
-                renderer.terrain.reload(c.guid, c.content_bin);
+                renderer.resources.terrain.reload(c.guid, c.content_bin);
                 if (scene.guid == c.guid) scene.terrain.revision++;
                 break;
             default:

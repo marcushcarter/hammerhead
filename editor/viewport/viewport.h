@@ -19,7 +19,7 @@ struct EditorPlay;
 struct RenderView;
 struct VisibilityFeature;
 
-enum class ViewOverlay : uint8_t { COLLISION, BONES, WIND, PARTICLES, COUNT };
+enum class ViewOverlay : uint8_t { COLLISION, BONES, PARTICLES, COUNT };
 enum class ViewAction : uint8_t { SELECT, MOVE, ROTATE, SCALE, ALL, COUNT };
 enum class SimTool : uint8_t { SELECT, SPAWN, GRAB, COUNT };
 

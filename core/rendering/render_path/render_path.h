@@ -17,6 +17,7 @@ struct RenderPath
     bool _registered = false;
 
     virtual void _register_features() {}
+    virtual void _export_images(RenderGraph&) {}
     virtual bool lit() const { return true; }
     virtual bool world_sdf() const { return false; }
     virtual bool irradiance() const { return false; }

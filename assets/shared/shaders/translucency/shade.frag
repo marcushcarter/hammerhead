@@ -87,11 +87,6 @@ void main() {
     }
 
     const float exposure = pc.camera.pre_exposure;
-    vec3 color = (body * alpha + gloss) * exposure;
-    if (pc.dev == 0u) {
-        const vec2 uv = gl_FragCoord.xy / vec2(textureSize(u_textures[pc.depth_index], 0));
-        const vec4 air = sky_aerial(pc.direct_light, uv, view_distance);
-        color = color * air.a + air.rgb * (exposure * alpha);
-    }
+    const vec3 color = (body * alpha + gloss) * exposure;
     o_color = vec4(min(color, vec3(HDR_MAX)) * fade, alpha * fade);
 }

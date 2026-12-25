@@ -50,19 +50,6 @@ struct EnvironmentSettings
 
     float _hour_angle() const { return (time_of_day - 12.0f) / 24.0f * TWO_PI; }
 
-    mat3 star_frame() const
-    {
-        const float lat = radians(latitude);
-        const float a = radians(sun_heading);
-        const vec3 east = vec3(-cos(a), 0.0f, sin(a));
-        const vec3 up = vec3(sin(a) * sin(lat), cos(lat), cos(a) * sin(lat));
-        const vec3 pole = normalize(cross(east, up));
-        const float h = _hour_angle();
-        const vec3 x = up * cos(h) + east * sin(h);
-        const vec3 y = cross(pole, x);
-        return transpose(mat3(x, y, pole));
-    }
-
     vec3 sun_direction() const { return _body_direction(_hour_angle()); }
     vec3 moon_direction() const { return _body_direction(_hour_angle() - moon_phase * TWO_PI); }
 

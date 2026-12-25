@@ -1,5 +1,5 @@
 #pragma once
-#include <core/rendering/frame_data.h>
+#include <core/rendering/render_view.h>
 #include <core/scene/scene.h>
 #include <editor/layout/document_layout.h>
 #include <editor/documents/editor_document.h>

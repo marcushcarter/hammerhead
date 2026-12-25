@@ -1,6 +1,5 @@
 #include <core/rendering/features/geometry/skinning_feature.h>
-#include <core/rendering/frame_data.h>
-#include <core/rendering/view_cache.h>
+#include <core/rendering/render_view.h>
 #include <core/rendering/gpu/skin.h>
 #include <algorithm>
 
@@ -24,13 +23,13 @@ void SkinningFeature::_create_skin_select_pass()
         b.write_buffer("SkinVerts", VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
     };
     skin_select_pass.execute = [this](RenderGraph::CommandList& cl) {
-        FrameData& frame = *ctx->frame;
+        FrameData& frame = ctx->view->frame;
         auto* work = cl.graph->buffer("SkinWork");
         auto* verts = cl.graph->buffer("SkinVerts");
         if (!work || !verts) return;
-        if (ctx->view_cache->skin_states_clear) {
+        if (ctx->view->cache.skin_states_clear) {
             cl.fill_buffer("Clear skin states", *verts, 0, SKIN_POSITIONS_BYTES + SKIN_NORMALS_BYTES, SKIN_STATES_BYTES);
-            ctx->view_cache->skin_states_clear = false;
+            ctx->view->cache.skin_states_clear = false;
         }
         cl.fill_buffer("Clear skin work", *work, 0, 0, 2 * sizeof(uint32_t));
         cl.fill_buffer("Clear skin work", *work, 1, 2 * sizeof(uint32_t), 2 * sizeof(uint32_t));
@@ -126,7 +125,7 @@ void SkinningFeature::destroy_resources()
 
 void SkinningFeature::build(RenderGraph& g)
 {
-    FrameData& frame = *ctx->frame;
+    FrameData& frame = ctx->view->frame;
     if (!enabled || frame.skins_scratch.empty() || !frame.skin_verts || !frame.skin_verts->buffer) return;
     skin_work_capacity = frame.skin_work_capacity;
     g.import_buffer("SkinVerts", frame.skin_verts, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT, true);

@@ -124,7 +124,7 @@ void AssetDocument::destroy(EditorContext& ctx)
 {
     viewport.release();
     layout.shutdown();
-    if (ctx.renderer && _preview_model.valid()) ctx.renderer->mesh_slots.unload(_preview_model);
+    if (ctx.renderer && _preview_model.valid()) ctx.renderer->resources.mesh_slots.unload(_preview_model);
     preview.shutdown();
 }
 

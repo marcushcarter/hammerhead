@@ -1,7 +1,7 @@
 #include <core/rendering/features/lighting/translucency_feature.h>
+#include <core/rendering/render_view.h>
+#include <core/rendering/resources/render_resources.h>
 #include <core/rendering/features/lighting/sun_shadow_feature.h>
-#include <core/rendering/frame_data.h>
-#include <core/rendering/view_cache.h>
 #include <core/rendering/resources/geometry_pool.h>
 #include <core/rendering/resources/mesh_slot_cache.h>
 #include <core/io/embedded_resource.h>
@@ -18,7 +18,7 @@ static constexpr VkPipelineStageFlags2 FRAGMENT = VK_PIPELINE_STAGE_2_FRAGMENT_S
 
 bool TranslucencyFeature::_screen_rect(const Mesh& p_mesh, const glm::mat4& p_model, VkRect2D& r_rect) const
 {
-    const glm::mat4 mvp = ctx->frame->camera.curr_view_proj * p_model;
+    const glm::mat4 mvp = ctx->view->frame.camera.curr_view_proj * p_model;
     glm::vec2 lo(1.0f);
     glm::vec2 hi(-1.0f);
     bool clipped = false;
@@ -30,7 +30,7 @@ bool TranslucencyFeature::_screen_rect(const Mesh& p_mesh, const glm::mat4& p_mo
         outside[1] += c.x > c.w;
         outside[2] += c.y < -c.w;
         outside[3] += c.y > c.w;
-        if (c.w <= ctx->frame->camera.near_z) {
+        if (c.w <= ctx->view->frame.camera.near_z) {
             clipped = true;
             continue;
         }
@@ -51,10 +51,10 @@ bool TranslucencyFeature::_screen_rect(const Mesh& p_mesh, const glm::mat4& p_mo
 
 void TranslucencyFeature::_add(const Mesh& p_mesh, const Item& p_item, uint32_t p_bins, bool p_cull)
 {
-    const FrameData& f = *ctx->frame;
+    const FrameData& f = ctx->view->frame;
     const glm::mat4& model = p_item.model;
     Entry e{};
-    e.rect = { { 0, 0 }, { ctx->graph->width, ctx->graph->height } };
+    e.rect = { { 0, 0 }, { ctx->view->graph.width, ctx->view->graph.height } };
     if (p_cull && !_screen_rect(p_mesh, model, e.rect)) return;
     const float scale = std::max({ glm::length(glm::vec3(model[0])), glm::length(glm::vec3(model[1])), glm::length(glm::vec3(model[2])) });
     const glm::vec3 center = glm::vec3(model * glm::vec4(p_mesh.pos_min + p_mesh.pos_extent * 0.5f, 1.0f));
@@ -74,18 +74,18 @@ void TranslucencyFeature::_gather()
     entries.clear();
     batches.clear();
     preview_drawn = false;
-    const FrameData& f = *ctx->frame;
-    const MeshSlotCache& slots = *ctx->mesh_slots;
+    const FrameData& f = ctx->view->frame;
+    const MeshSlotCache& slots = ctx->resources->mesh_slots;
 
     if (slots.any_translucent) {
-        const StaticInstances& st = ctx->view_cache->static_insts;
+        const StaticInstances& st = ctx->view->cache.static_insts;
         const uint32_t base = (uint32_t)st.instances.size();
         for (uint32_t i : f.candidates) {
             const bool fixed = i < base;
             const Instance& inst = fixed ? st.instances[i] : f.instances_scratch[i - base];
             const uint32_t bins = slots.bins_translucent(inst.slot_base);
             if (!bins) continue;
-            const Mesh* mesh = ctx->geometry->get(inst.mesh_id);
+            const Mesh* mesh = ctx->resources->geometry.get(inst.mesh_id);
             if (!mesh) continue;
             Item item{};
             item.model = fixed ? st.transforms[i].curr_mtx : f.transforms_scratch[i - base].curr_mtx;
@@ -101,8 +101,8 @@ void TranslucencyFeature::_gather()
     if (preview.active) {
         uint32_t mesh_index, slot_base;
         slots.lookup(preview.mesh, mesh_index, slot_base);
-        if (const Mesh* mesh = ctx->geometry->get(mesh_index)) {
-            ctx->geometry->require(mesh_index);
+        if (const Mesh* mesh = ctx->resources->geometry.get(mesh_index)) {
+            ctx->resources->geometry.require(mesh_index);
             Item item{};
             item.model = preview.model;
             item.mesh = mesh_index;
@@ -326,8 +326,8 @@ void TranslucencyFeature::_create_passes()
         pc.shadows = SunShadowFeature::address(cl);
         pc.sampler_index = sampler.bindless_sampler;
         pc.depth_index = depth->bindless_sampled;
-        pc.dev = ctx->frame->dev ? 1u : 0u;
-        pc.reflections = ctx->frame->reflections ? 1u : 0u;
+        pc.dev = ctx->view->frame.dev ? 1u : 0u;
+        pc.reflections = ctx->view->frame.reflections ? 1u : 0u;
 
         cl.dd->command_render_set_viewport(cl.cmd, {{ {0, 0}, color->extent }});
         cl.dd->command_render_set_scissor(cl.cmd, { bounds });
@@ -351,7 +351,7 @@ void TranslucencyFeature::_create_passes()
 
 Error TranslucencyFeature::create_resources()
 {
-    item_buffers.resize(ctx->graph->frame_count);
+    item_buffers.resize(ctx->view->graph.frame_count);
     for (drivers::DeviceDriverVulkan::Buffer& b : item_buffers) {
         b = ctx->dd->buffer_create({ .size = ITEMS_HEADER + (VkDeviceSize)MAX_ITEMS * sizeof(Item), .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, .device_local = false, .host_visible = true, .name = "translucency_items" });
         ERR_FAIL_COND_V(!b.buffer, Error::FAILED);
@@ -360,7 +360,7 @@ Error TranslucencyFeature::create_resources()
     sampler_ci.name = "translucency_material";
     sampler = ctx->dd->sampler_create(sampler_ci);
     ERR_FAIL_COND_V(!sampler.sampler, Error::FAILED);
-    ctx->graph->declare_image_format("SceneColor", VK_FORMAT_R16G16B16A16_SFLOAT);
+    ctx->view->graph.declare_image_format("SceneColor", VK_FORMAT_R16G16B16A16_SFLOAT);
     _create_passes();
     return Error::OK;
 }
@@ -384,7 +384,7 @@ Error TranslucencyFeature::create_pipelines()
     VkShaderModule shade = shader(L"SHADERS_TRANSLUCENCY_SHADE_FRAG", Driver::ShaderStage::FRAGMENT, "translucency/shade.frag");
 
     Driver::GraphicsPipelineCreateInfo ci{};
-    ci.render_pass = ctx->graph->acquire_render_pass(draw_pass);
+    ci.render_pass = ctx->view->graph.acquire_render_pass(draw_pass);
     ci.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
     ci.cull_mode = VK_CULL_MODE_NONE;
     ci.depth_test = true;
@@ -448,7 +448,7 @@ void TranslucencyFeature::destroy_resources()
 void TranslucencyFeature::build(RenderGraph& g)
 {
     preview_drawn = false;
-    if (item_buffers.empty() || !ctx->frame || !ctx->geometry || !ctx->mesh_slots) return;
+    if (item_buffers.empty()) return;
     if (!g.image_resource("SceneColor") || !g.image_resource("G_Depth") || !g.buffer_resource("Geometry") || !g.buffer_resource("Camera") || !g.buffer_resource("DirectLight")) {
         preview.active = false;
         return;

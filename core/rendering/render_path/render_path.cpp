@@ -1,5 +1,5 @@
 #include <core/rendering/render_path/render_path.h>
-#include <core/rendering/frame_data.h>
+#include <core/rendering/render_view.h>
 
 namespace hh {
 
@@ -27,9 +27,9 @@ Error RenderPath::create_resources()
         return e;
     }
 
-    ctx.graph->begin(0);
-    for (Feature* f : features) f->build(*ctx.graph);
-    ctx.graph->begin(0);
+    ctx.view->graph.begin(0);
+    for (Feature* f : features) f->build(ctx.view->graph);
+    ctx.view->graph.begin(0);
 
     const uint32_t failures_before = ctx.dd->pipeline_failures;
     for (uint32_t i = 0; i < created_count; ++i) {
@@ -55,16 +55,16 @@ void RenderPath::destroy_resources()
 
 void RenderPath::build(RenderGraph& g, bool p_scene)
 {
-    if (ctx.frame) {
-        ctx.frame->lit = lit();
-        ctx.frame->world_sdf = world_sdf();
-        ctx.frame->irradiance = irradiance();
-        ctx.frame->temporal = temporal();
-    }
+    FrameData& frame = ctx.view->frame;
+    frame.lit = lit();
+    frame.world_sdf = world_sdf();
+    frame.irradiance = irradiance();
+    frame.temporal = temporal();
     for (Feature* f : features) {
         if (f->enabled && (p_scene || !f->scene)) f->build(g);
     }
     screenshot.build(g);
+    _export_images(g);
 }
 
 }

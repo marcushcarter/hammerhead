@@ -1,6 +1,6 @@
 #include <core/rendering/features/editor/grid_feature.h>
+#include <core/rendering/render_view.h>
 #include <core/rendering/features/editor/editor_overlay.h>
-#include <core/rendering/frame_data.h>
 #include <core/rendering/gpu/camera.h>
 #include <algorithm>
 #include <cmath>
@@ -64,7 +64,7 @@ void GridFeature::_create_grid_pass()
         if (!depth || !out || !buf.buffer) return;
 
         Params params{};
-        _write_params(ctx->frame->camera, out->extent, depth->extent, params);
+        _write_params(ctx->view->frame.camera, out->extent, depth->extent, params);
         std::memcpy(buf.mapped, &params, sizeof(params));
         ctx->dd->buffer_flush(buf);
 
@@ -87,7 +87,7 @@ void GridFeature::_create_grid_pass()
 
 Error GridFeature::create_resources()
 {
-    param_buffers.resize(ctx->graph->frame_count);
+    param_buffers.resize(ctx->view->graph.frame_count);
     for (drivers::DeviceDriverVulkan::Buffer& b : param_buffers) {
         drivers::DeviceDriverVulkan::BufferCreateInfo ci{};
         ci.size = sizeof(Params);

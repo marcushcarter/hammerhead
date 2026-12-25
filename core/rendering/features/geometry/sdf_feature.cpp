@@ -1,6 +1,6 @@
 #include <core/rendering/features/geometry/sdf_feature.h>
-#include <core/rendering/frame_data.h>
-#include <core/rendering/view_cache.h>
+#include <core/rendering/render_view.h>
+#include <core/rendering/resources/render_resources.h>
 #include <core/rendering/resources/geometry_pool.h>
 #include <core/rendering/resources/material_cache.h>
 #include <core/rendering/resources/terrain_cache.h>
@@ -129,7 +129,7 @@ uint32_t SdfFeature::_instance_levels(const SdfInstance& p_s, bool p_dynamic) co
 bool SdfFeature::_make_instance(const Instance& p_inst, const mat4& p_model, SdfInstance& r_s) const
 {
     if (p_inst.skin_id != SKIN_NONE) return false;
-    const Mesh* mesh = ctx->geometry->get(p_inst.mesh_id);
+    const Mesh* mesh = ctx->resources->geometry.get(p_inst.mesh_id);
     if (!mesh || mesh->sdf == GeometryPool::SDF_NONE) return false;
     const float scale = std::min({ glm::length(vec3(p_model[0])), glm::length(vec3(p_model[1])), glm::length(vec3(p_model[2])) });
     if (!(scale > 0.0f)) return false;
@@ -151,15 +151,15 @@ bool SdfFeature::_make_instance(const Instance& p_inst, const mat4& p_model, Sdf
 
 void SdfFeature::_gather_static()
 {
-    const uint32_t count = std::min(ctx->view_cache->static_insts.count(), (uint32_t)ctx->view_cache->static_insts.transforms.size());
+    const uint32_t count = std::min(ctx->view->cache.static_insts.count(), (uint32_t)ctx->view->cache.static_insts.transforms.size());
     cpu_instances.clear();
     instance_levels.clear();
     static_to_cpu.assign(count, UINT32_MAX);
     _scratch_tracked.clear();
     for (uint32_t i = 0; i < count; i++) {
-        const Instance& inst = ctx->view_cache->static_insts.instances[i];
+        const Instance& inst = ctx->view->cache.static_insts.instances[i];
         SdfInstance s;
-        if (!_make_instance(inst, ctx->view_cache->static_insts.transforms[i].curr_mtx, s)) continue;
+        if (!_make_instance(inst, ctx->view->cache.static_insts.transforms[i].curr_mtx, s)) continue;
         const uint32_t mask = _instance_levels(s, false);
         static_to_cpu[i] = (uint32_t)cpu_instances.size();
         cpu_instances.push_back(s);
@@ -204,7 +204,7 @@ bool SdfFeature::_moved(const mat4& p_baked, const mat4& p_model, float p_voxel)
 
 void SdfFeature::_gather_dynamic()
 {
-    FrameData& f = *ctx->frame;
+    FrameData& f = ctx->view->frame;
     cpu_instances.resize(static_count);
     instance_levels.resize(static_count);
     dynamic_frame++;
@@ -329,7 +329,7 @@ void SdfFeature::_add_box(uint32_t p_level, glm::ivec3 p_min, glm::uvec3 p_size)
             vec4(0.0f, 0.0f, 1.0f, -lo.z), vec4(0.0f, 0.0f, -1.0f, hi.z),
         };
         _candidates.clear();
-        ctx->view_cache->static_insts.bvh.cull(planes, _candidates);
+        ctx->view->cache.static_insts.bvh.cull(planes, _candidates);
         for (uint32_t c : _candidates) {
             if (c < static_to_cpu.size() && static_to_cpu[c] != UINT32_MAX) test(static_to_cpu[c]);
         }
@@ -343,7 +343,7 @@ void SdfFeature::_schedule()
 {
     boxes.clear();
     list.clear();
-    const vec3 camera = vec3(ctx->frame->camera.position);
+    const vec3 camera = vec3(ctx->view->frame.camera.position);
     const int32_t n = (int32_t)SDF_CLIPMAP_RESOLUTION;
     uint32_t rebuilds = 0;
     bool rebuilt[SDF_CLIPMAP_LEVELS] = {};
@@ -575,16 +575,16 @@ void SdfFeature::destroy_resources()
 
 bool SdfFeature::wanted() const
 {
-    const FrameData* f = ctx->frame;
-    if (!enabled || !f || f->dev) return false;
-    return f->world_sdf || f->particle_sim.active || (gi && f->lit && f->ray_tracing);
+    const FrameData& f = ctx->view->frame;
+    if (!enabled || f.dev) return false;
+    return f.world_sdf || f.particle_sim.active;
 }
 
 void SdfFeature::build(RenderGraph& g)
 {
     active = false;
     if (!wanted()) return;
-    if (!update_pipe.pipeline || !ctx->geometry || !sampler.sampler) {
+    if (!update_pipe.pipeline || !sampler.sampler) {
         _invalidate();
         return;
     }
@@ -592,14 +592,14 @@ void SdfFeature::build(RenderGraph& g)
         _invalidate();
         return;
     }
-    if (ctx->view_cache->static_insts.version != static_version || ctx->geometry->version != geometry_version) {
-        static_version = ctx->view_cache->static_insts.version;
-        geometry_version = ctx->geometry->version;
+    if (ctx->view->cache.static_insts.version != static_version || ctx->resources->geometry.version != geometry_version) {
+        static_version = ctx->view->cache.static_insts.version;
+        geometry_version = ctx->resources->geometry.version;
         _gather_static();
     }
     _gather_dynamic();
     _ensure_instances((uint32_t)cpu_instances.size());
-    const uint64_t terrain = ctx->terrain ? ctx->terrain->signature : 0;
+    const uint64_t terrain = ctx->resources->terrain.signature;
     if (terrain != terrain_signature) {
         terrain_signature = terrain;
         for (Level& level : levels) level.dirty = true;
@@ -619,7 +619,7 @@ void SdfFeature::build(RenderGraph& g)
     }
     g.import_buffer(INSTANCES_NAME, &instances, COMPUTE, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
     g.add(&update_pass);
-    material_count = ctx->materials ? (uint32_t)ctx->materials->materials.size() : 0u;
+    material_count = (uint32_t)ctx->resources->materials.materials.size();
     if (material_count) g.add(&material_pass);
     active = true;
 }

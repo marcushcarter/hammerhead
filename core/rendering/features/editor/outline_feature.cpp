@@ -1,7 +1,7 @@
 #include <core/rendering/features/editor/outline_feature.h>
+#include <core/rendering/render_view.h>
+#include <core/rendering/resources/render_resources.h>
 #include <core/rendering/features/editor/editor_overlay.h>
-#include <core/rendering/frame_data.h>
-#include <core/rendering/view_cache.h>
 #include <core/rendering/resources/geometry_pool.h>
 #include <core/io/embedded_resource.h>
 #include <algorithm>
@@ -31,13 +31,13 @@ void OutlineFeature::_gather_mask(MaskSlot& r_slot)
 {
     mask_count = 0;
     mask_max_nodes = 0;
-    const FrameData& f = *ctx->frame;
+    const FrameData& f = ctx->view->frame;
     MaskInstance* out = reinterpret_cast<MaskInstance*>(static_cast<uint8_t*>(r_slot.instances.mapped) + MASK_INSTANCES_HEADER);
     const glm::vec3 cam = glm::vec3(f.camera.position);
     const float ppu = f.px_per_unit * MASK_SCALE;
     const auto add = [&](const Instance& p_instance, uint32_t p_index, const glm::mat4& p_model) {
         if (mask_count >= MASK_MAX_INSTANCES) return;
-        const Mesh* mesh = ctx->geometry->get(p_instance.mesh_id);
+        const Mesh* mesh = ctx->resources->geometry.get(p_instance.mesh_id);
         if (!mesh) return;
         const float scale = std::max(glm::length(glm::vec3(p_model[0])), std::max(glm::length(glm::vec3(p_model[1])), glm::length(glm::vec3(p_model[2]))));
         const glm::vec3 center = glm::vec3(p_model * glm::vec4(mesh->pos_min + mesh->pos_extent * 0.5f, 1.0f));
@@ -48,7 +48,7 @@ void OutlineFeature::_gather_mask(MaskSlot& r_slot)
         out[mask_count++] = { p_index, p_instance.mesh_id, p_instance.slot_base, density };
         mask_max_nodes = std::max(mask_max_nodes, mesh->page_count);
     };
-    const StaticInstances& st = ctx->view_cache->static_insts;
+    const StaticInstances& st = ctx->view->cache.static_insts;
     for (uint32_t i = 0; i < (uint32_t)st.instances.size(); i++) {
         if (_selected(st.instances[i].entity_id)) add(st.instances[i], i, st.transforms[i].curr_mtx);
     }
@@ -274,7 +274,7 @@ void OutlineFeature::_dispatch(RenderGraph::CommandList& cl, bool p_hover)
 
 Error OutlineFeature::create_resources()
 {
-    const uint32_t count = ctx->graph->frame_count;
+    const uint32_t count = ctx->view->graph.frame_count;
     mask_buffers.resize(count);
     slot_version.assign(count, UINT64_MAX);
     mask_slots.resize(count);
@@ -307,7 +307,7 @@ Error OutlineFeature::create_pipelines()
     VkShaderModule vs = shader(L"SHADERS_EDITOR_OUTLINE_MASK_VERT", Stage::VERTEX, "editor/outline_mask.vert");
     VkShaderModule fs = shader(L"SHADERS_EDITOR_OUTLINE_MASK_FRAG", Stage::FRAGMENT, "editor/outline_mask.frag");
     drivers::DeviceDriverVulkan::GraphicsPipelineCreateInfo ci{};
-    ci.render_pass = ctx->graph->acquire_render_pass(mask_draw_pass);
+    ci.render_pass = ctx->view->graph.acquire_render_pass(mask_draw_pass);
     ci.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
     ci.cull_mode = VK_CULL_MODE_NONE;
     ci.depth_test = true;
@@ -376,7 +376,7 @@ void OutlineFeature::build(RenderGraph& g)
     }
     pass_mask = false;
     pass_slot_filter = slot_filter;
-    if (outlining && !mask_slots.empty() && ctx->frame && ctx->geometry) {
+    if (outlining && !mask_slots.empty()) {
         MaskSlot& ms = mask_slots[slot % mask_slots.size()];
         _gather_mask(ms);
         if (mask_count != 0) {

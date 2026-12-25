@@ -17,12 +17,12 @@ void PoseSystem::clear()
 
 const PoseSystem::Binding* PoseSystem::_binding(const Renderer& p_renderer, uint32_t p_mesh_index)
 {
-    const MeshRig* rig = p_renderer.geometry.rig(p_mesh_index);
+    const MeshRig* rig = p_renderer.resources.geometry.rig(p_mesh_index);
     if (!rig) return nullptr;
-    const SkeletonCache::Entry* skeleton = p_renderer.skeletons.get(rig->skeleton);
+    const SkeletonCache::Entry* skeleton = p_renderer.resources.skeletons.get(rig->skeleton);
     if (!skeleton) return nullptr;
 
-    const uint64_t key = hash_combine(p_renderer.geometry.mesh_guids[p_mesh_index].value, rig->skeleton.value);
+    const uint64_t key = hash_combine(p_renderer.resources.geometry.mesh_guids[p_mesh_index].value, rig->skeleton.value);
     auto [it, added] = bindings.try_emplace(key);
     if (added) {
         rig_joint_map(skeleton->skeleton, *rig, it->second.map);
@@ -34,29 +34,29 @@ const PoseSystem::Binding* PoseSystem::_binding(const Renderer& p_renderer, uint
 void PoseSystem::update(Scene& r_world, const Renderer& p_renderer)
 {
     bool rebuilt = false;
-    if (geometry_version != p_renderer.geometry.version || skeleton_version != p_renderer.skeletons.version) {
+    if (geometry_version != p_renderer.resources.geometry.version || skeleton_version != p_renderer.resources.skeletons.version) {
         bindings.clear();
-        geometry_version = p_renderer.geometry.version;
-        skeleton_version = p_renderer.skeletons.version;
+        geometry_version = p_renderer.resources.geometry.version;
+        skeleton_version = p_renderer.resources.skeletons.version;
         rebuilt = true;
     }
 
     std::vector<Entity> posed;
     r_world.view<MeshInstanceComponent>(Exclude<PoseComponent, DisabledTag>{}, [&](Entity p_entity, const MeshInstanceComponent& p_model) {
         if (p_model.is_static) return;
-        if (p_renderer.geometry.rig(p_renderer.mesh_slots.mesh_index(p_model.mesh))) posed.push_back(p_entity);
+        if (p_renderer.resources.geometry.rig(p_renderer.resources.mesh_slots.mesh_index(p_model.mesh))) posed.push_back(p_entity);
     });
     for (Entity e : posed) r_world.add<PoseComponent>(e);
 
     _work.clear();
     r_world.view<MeshInstanceComponent, PoseComponent>(Exclude<DisabledTag>{}, [&](Entity, const MeshInstanceComponent& p_model, PoseComponent& r_pose) {
         if (p_model.is_static) return;
-        const uint32_t mesh_index = p_renderer.mesh_slots.mesh_index(p_model.mesh);
+        const uint32_t mesh_index = p_renderer.resources.mesh_slots.mesh_index(p_model.mesh);
         Work& w = _work.emplace_back();
         w.pose = &r_pose;
         w.binding = _binding(p_renderer, mesh_index);
-        w.rig = p_renderer.geometry.rig(mesh_index);
-        const SkeletonCache::Entry* entry = w.rig ? p_renderer.skeletons.get(w.rig->skeleton) : nullptr;
+        w.rig = p_renderer.resources.geometry.rig(mesh_index);
+        const SkeletonCache::Entry* entry = w.rig ? p_renderer.resources.skeletons.get(w.rig->skeleton) : nullptr;
         w.skeleton = entry ? &entry->skeleton : nullptr;
         w.skeleton_guid = w.rig ? w.rig->skeleton : Guid{};
     });

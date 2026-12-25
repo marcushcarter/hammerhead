@@ -220,6 +220,16 @@ void RenderGraph::create_image(std::string_view p_name, const drivers::DeviceDri
     _image_resource_map.set(id, idx);
 }
 
+void RenderGraph::export_image(std::string_view p_name)
+{
+    ImageResource* r = image_resource(p_name);
+    if (!r) return;
+    r->output = true;
+    r->final_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    r->final_stage = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+    r->final_access = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
+}
+
 uint64_t RenderGraph::_image_transient_key(const drivers::DeviceDriverVulkan::ImageCreateInfo& p_create_info, VkExtent2D p_extent)
 {
     uint64_t h = HASH_FNV_OFFSET;
@@ -1173,7 +1183,7 @@ Error RenderGraph::compile()
         for (ImageAccess& a : node.image_accesses) {
             if (a.resource_index < 0) continue;
             ImageResource& r = image_resources[a.resource_index];
-            if (r.kind != ResourceKind::TRANSIENT || !r.image) continue;
+            if (r.kind != ResourceKind::TRANSIENT || !r.image || r.output) continue;
             if (r.last_use != node_idx) continue;
             if (_img_released[a.resource_index]) continue;
             _img_released[a.resource_index] = 1;

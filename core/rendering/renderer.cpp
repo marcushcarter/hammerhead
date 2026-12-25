@@ -1,5 +1,4 @@
 #include <core/rendering/renderer.h>
-#include <core/rendering/atmosphere.h>
 #include <core/base/jobs.h>
 #include <core/rendering/render_path/render_path.h>
 #include <core/scene/scene.h>
@@ -113,18 +112,18 @@ Error Renderer::initialize(drivers::DeviceDriverVulkan& r_dd, const ProfilingSet
         for (uint32_t i = 0; i < frame_count; i++) gpu_time_pools[i] = dd->query_pool_create_timestamp(2);
     }
 
-    Error err = textures.initialize(r_dd);
+    Error err = resources.textures.initialize(r_dd);
     ERR_FAIL_COND_V(err != OK, err);
-    err = geometry.initialize(r_dd, frame_count);
+    err = resources.geometry.initialize(r_dd, frame_count);
     ERR_FAIL_COND_V(err != OK, err);
-    err = mesh_slots.initialize(r_dd, frame_count);
+    err = resources.mesh_slots.initialize(r_dd, frame_count);
     ERR_FAIL_COND_V(err != OK, err);
-    err = materials.initialize(r_dd, frame_count);
+    err = resources.materials.initialize(r_dd, frame_count);
     ERR_FAIL_COND_V(err != OK, err);
-    err = terrain.initialize(r_dd, frame_count);
+    err = resources.terrain.initialize(r_dd, frame_count);
     ERR_FAIL_COND_V(err != OK, err);
 
-    err = wind_noise.initialize(r_dd);
+    err = resources.wind_noise.initialize(r_dd);
     ERR_FAIL_COND_V(err != OK, err);
 
     err = main_view.graph.initialize(r_dd, frame_count);
@@ -144,13 +143,13 @@ Error Renderer::initialize(drivers::DeviceDriverVulkan& r_dd, const ProfilingSet
 void Renderer::shutdown()
 {
     unload();
-    materials.shutdown();
-    mesh_slots.shutdown();
-    terrain.shutdown();
-    geometry.shutdown();
-    textures.shutdown();
-    studio.shutdown(*dd);
-    wind_noise.shutdown(*dd);
+    resources.materials.shutdown();
+    resources.mesh_slots.shutdown();
+    resources.terrain.shutdown();
+    resources.geometry.shutdown();
+    resources.textures.shutdown();
+    resources.studio.shutdown(*dd);
+    resources.wind_noise.shutdown(*dd);
 
     while (!views.empty()) view_destroy(*views.back());
 
@@ -177,7 +176,7 @@ Error Renderer::load(const std::filesystem::path& p_content_dir, const std::file
 {
     using enum Error;
 
-    geometry.clear();
+    resources.geometry.clear();
     main_view.hiz_reset_pending = true;
     for (RenderView* v : views) v->hiz_reset_pending = true;
 
@@ -187,8 +186,8 @@ Error Renderer::load(const std::filesystem::path& p_content_dir, const std::file
         for (auto it = std::filesystem::recursive_directory_iterator(p_assets_dir, ec); !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
             if (!it->is_regular_file(ec)) continue;
             const std::filesystem::path ext = it->path().extension();
-            if (ext == ".mesh") mesh_slots.load(it->path());
-            else if (ext == ".material") materials.load(it->path());
+            if (ext == ".mesh") resources.mesh_slots.load(it->path());
+            else if (ext == ".material") resources.materials.load(it->path());
         }
     }
 
@@ -203,24 +202,24 @@ Error Renderer::load(const std::filesystem::path& p_content_dir, const std::file
         if (!read_asset_header(path, ah)) continue;
         switch (ah.type) {
             case AssetType::TEXTURE:
-                textures.load(ah.guid, path);
+                resources.textures.load(ah.guid, path);
                 break;
             case AssetType::MESH: {
-                geometry.load(ah.guid, path);
-                skeletons.load_mesh(ah.guid, path);
+                resources.geometry.load(ah.guid, path);
+                resources.skeletons.load_mesh(ah.guid, path);
                 if (authoring) break;
                 std::vector<Guid> slots;
                 mesh_read_materials(path, slots);
-                mesh_slots.set(ah.guid, ah.guid, slots);
+                resources.mesh_slots.set(ah.guid, ah.guid, slots);
                 break;
             }
             case AssetType::TERRAIN:
-                terrain.register_path(ah.guid, path);
+                resources.terrain.register_path(ah.guid, path);
                 break;
             case AssetType::MATERIAL: {
                 if (authoring) break;
                 Material material;
-                if (material.load_cooked(path) == OK) materials.set(material);
+                if (material.load_cooked(path) == OK) resources.materials.set(material);
                 break;
             }
             default:
@@ -233,12 +232,12 @@ Error Renderer::load(const std::filesystem::path& p_content_dir, const std::file
 
 void Renderer::unload()
 {
-    textures.clear();
-    mesh_slots.clear();
-    materials.clear();
-    skeletons.clear();
-    terrain.clear();
-    geometry.free();
+    resources.textures.clear();
+    resources.mesh_slots.clear();
+    resources.materials.clear();
+    resources.skeletons.clear();
+    resources.terrain.clear();
+    resources.geometry.free();
     _view_reset(main_view);
     for (RenderView* v : views) _view_reset(*v);
 }
@@ -543,10 +542,6 @@ static void _sun_near_field_fit(FrameData& r_frame)
 
 static void _sun_near_field(FrameData& r_frame)
 {
-    if (r_frame.near_field_only) {
-        _sun_near_field_fit(r_frame);
-        return;
-    }
     if (r_frame.player_instance == UINT32_MAX) return;
     const vec3 lo = r_frame.player_box_min;
     const vec3 hi = r_frame.player_box_max;
@@ -638,52 +633,56 @@ static void _sun_dynamic_store(const FrameData& p_frame, ViewCache& r_cache, uin
     c.valid = true;
 }
 
-static void _sun_cascade_fit(FrameData& r_frame, ViewCache& r_cache, const Camera& p_camera)
+static void _sun_cascade_fit(RenderView& r_view)
 {
-    DirectLight& light = r_frame.direct_light;
-    r_cache.sun_frame++;
+    FrameData& frame = r_view.frame;
+    ViewCache& cache = r_view.cache;
+    const Camera& camera = r_view.camera;
+    DirectLight& light = frame.direct_light;
+    cache.sun_frame++;
     bool enabled[SUN_CASCADE_COUNT];
     for (uint32_t c = 0; c < SUN_CASCADE_COUNT; c++) {
-        const bool on = r_frame.shadow.cascade_size[c] != 0;
+        const bool on = frame.shadow.cascade_size[c] != 0;
         enabled[c] = on;
-        if (!on) r_cache.sun_cascade_history[c] = false;
-        if (!on && c == SUN_DYNAMIC1) r_cache.sun_cache[c].valid = false;
-        r_frame.sun_cascade_render[c] = false;
+        if (!on) cache.sun_cascade_history[c] = false;
+        if (!on && c == SUN_DYNAMIC1) cache.sun_cache[c].valid = false;
+        frame.sun_cascade_render[c] = false;
         light.cascade_params[c] = vec4(0.0f);
         light.cascade_plane_count[c] = 0;
-        r_frame.sun_cascade_sphere[c] = vec4(0.0f);
+        frame.sun_cascade_sphere[c] = vec4(0.0f);
     }
-    r_frame.sun_contact = false;
-    if (!std::isfinite(p_camera.position.x + p_camera.position.y + p_camera.position.z)) return;
+    frame.sun_contact = false;
+    if (!std::isfinite(camera.position.x + camera.position.y + camera.position.z)) return;
 
     if (enabled[SUN_NEAR_FIELD]) {
-        _sun_near_field(r_frame);
-        r_frame.sun_cascade_render[SUN_NEAR_FIELD] = light.cascade_params[SUN_NEAR_FIELD].z != 0.0f;
+        if (r_view.near_field_only) _sun_near_field_fit(frame);
+        else _sun_near_field(frame);
+        frame.sun_cascade_render[SUN_NEAR_FIELD] = light.cascade_params[SUN_NEAR_FIELD].z != 0.0f;
     }
 
-    if (r_frame.studio) return;
+    if (frame.studio) return;
 
-    const float tan_y = std::tan(p_camera.fov_y * 0.5f);
-    const float k2 = tan_y * tan_y * (1.0f + r_frame.aspect * r_frame.aspect);
-    const vec3 forward = p_camera.forward();
+    const float tan_y = std::tan(camera.fov_y * 0.5f);
+    const float k2 = tan_y * tan_y * (1.0f + frame.aspect * frame.aspect);
+    const vec3 forward = camera.forward();
     for (uint32_t d = 0; d < SUN_DYNAMIC_COUNT; d++) {
         const uint32_t c = SUN_DYNAMIC0 + d;
         if (!enabled[c]) continue;
-        const float n = p_camera.near_z;
-        const float f = std::max(r_frame.shadow.dynamic_splits[d], n + 1.0f);
+        const float n = camera.near_z;
+        const float f = std::max(frame.shadow.dynamic_splits[d], n + 1.0f);
         const float z = std::min(0.5f * (n + f) * (1.0f + k2), f);
         float radius = std::sqrt(std::max((f - z) * (f - z) + f * f * k2, (z - n) * (z - n) + n * n * k2));
         radius = std::ceil(radius / SUN_CASCADE_RADIUS_STEP) * SUN_CASCADE_RADIUS_STEP;
         if (!std::isfinite(radius) || radius <= 0.0f) continue;
-        const vec3 center = p_camera.position + forward * z;
-        if (c == SUN_DYNAMIC1 && r_cache.sun_cascade_history[c] && _sun_dynamic_reuse(r_frame, r_cache, c, center, radius)) continue;
-        _sun_cascade_ortho(r_frame, c, center, radius, radius * SUN_CASCADE_BACK_SCALE, radius * SUN_CASCADE_FRONT_SCALE);
-        _sun_cascade_volume(light, c, p_camera, r_frame.aspect, n, z + radius * SUN_CASCADE_RECEIVER_REACH);
-        r_frame.sun_cascade_render[c] = true;
-        if (c == SUN_DYNAMIC1) _sun_dynamic_store(r_frame, r_cache, c);
+        const vec3 center = camera.position + forward * z;
+        if (c == SUN_DYNAMIC1 && cache.sun_cascade_history[c] && _sun_dynamic_reuse(frame, cache, c, center, radius)) continue;
+        _sun_cascade_ortho(frame, c, center, radius, radius * SUN_CASCADE_BACK_SCALE, radius * SUN_CASCADE_FRONT_SCALE);
+        _sun_cascade_volume(light, c, camera, frame.aspect, n, z + radius * SUN_CASCADE_RECEIVER_REACH);
+        frame.sun_cascade_render[c] = true;
+        if (c == SUN_DYNAMIC1) _sun_dynamic_store(frame, cache, c);
     }
 
-    _sun_static_cascades(r_frame, r_cache, p_camera, enabled);
+    _sun_static_cascades(frame, cache, camera, enabled);
 }
 
 static void _player_lod_fit(FrameData& r_frame)
@@ -866,6 +865,43 @@ static void _skin_write(FrameData& r_frame, ViewCache& r_view_cache, const Frame
     skin.box_extent = box_hi - box_lo;
 }
 
+static constexpr float AIR_BOTTOM = 6360.0f;
+static constexpr float AIR_TOP = 6460.0f;
+static constexpr vec3 AIR_RAYLEIGH = vec3(5.802e-3f, 13.558e-3f, 33.1e-3f);
+static constexpr float AIR_RAYLEIGH_HEIGHT = 8.0f;
+static constexpr float AIR_MIE = 4.44e-3f;
+static constexpr float AIR_MIE_HEIGHT = 1.2f;
+static constexpr vec3 AIR_OZONE = vec3(0.650e-3f, 1.881e-3f, 0.085e-3f);
+static constexpr float AIR_OZONE_CENTER = 25.0f;
+static constexpr float AIR_OZONE_WIDTH = 15.0f;
+static constexpr float AIR_MIN_ALTITUDE = 0.0002f;
+static constexpr float AIR_MAX_ALTITUDE = 90.0f;
+static constexpr uint32_t AIR_SUN_STEPS = 40;
+
+static vec3 _air_extinction(float p_radius, float p_haze)
+{
+    const float h = std::max(p_radius - AIR_BOTTOM, 0.0f);
+    const float ozone = std::max(0.0f, 1.0f - std::abs(h - AIR_OZONE_CENTER) / AIR_OZONE_WIDTH);
+    return AIR_RAYLEIGH * std::exp(-h / AIR_RAYLEIGH_HEIGHT) + vec3(AIR_MIE * std::exp(-h / AIR_MIE_HEIGHT) * p_haze) + AIR_OZONE * ozone;
+}
+
+static vec3 _sun_transmittance(float p_world_y, vec3 p_to_sun, float p_haze)
+{
+    const vec3 o = vec3(0.0f, AIR_BOTTOM + std::clamp(p_world_y * 0.001f, AIR_MIN_ALTITUDE, AIR_MAX_ALTITUDE), 0.0f);
+    const vec3 d = normalize(p_to_sun);
+    const float b = dot(o, d);
+    const float ground = b * b - (dot(o, o) - AIR_BOTTOM * AIR_BOTTOM);
+    if (ground >= 0.0f && -b - std::sqrt(ground) >= 0.0f) return vec3(0.0f);
+    const float top = b * b - (dot(o, o) - AIR_TOP * AIR_TOP);
+    if (top < 0.0f) return vec3(1.0f);
+    const float t_max = -b + std::sqrt(top);
+    if (t_max <= 0.0f) return vec3(1.0f);
+    const float dt = t_max / (float)AIR_SUN_STEPS;
+    vec3 depth = vec3(0.0f);
+    for (uint32_t i = 0; i < AIR_SUN_STEPS; i++) depth += _air_extinction(length(o + d * ((float)i + 0.5f) * dt), p_haze) * dt;
+    return exp(-depth);
+}
+
 void Renderer::_frame_build(RenderView& r_view, const Scene& p_world)
 {
     FrameData& frame = r_view.frame;
@@ -876,14 +912,14 @@ void Renderer::_frame_build(RenderView& r_view, const Scene& p_world)
     frame.reset();
 
     StaticInstances& static_insts = view_cache.static_insts;
-    if (static_insts.world_version != p_world.static_version || static_insts.geometry_version != geometry.version || static_insts.model_version != mesh_slots.version) {
+    if (static_insts.world_version != p_world.static_version || static_insts.geometry_version != resources.geometry.version || static_insts.model_version != resources.mesh_slots.version) {
         static_insts.clear();
         p_world.view<TransformComponent, MeshInstanceComponent>(Exclude<DisabledTag>{}, [&](Entity p_entity, const TransformComponent&, const MeshInstanceComponent& p_model) {
             if (!p_model.is_static) return;
             if (static_insts.instances.size() >= MAX_INSTANCES) return;
             uint32_t mesh_index, slot_base;
-            mesh_slots.lookup(p_model.mesh, mesh_index, slot_base);
-            const Mesh* mesh = geometry.get(mesh_index);
+            resources.mesh_slots.lookup(p_model.mesh, mesh_index, slot_base);
+            const Mesh* mesh = resources.geometry.get(mesh_index);
             if (!mesh) return;
             const mat4 model = p_world.world_matrix(p_entity);
             if (!_model_sane(model)) return;
@@ -891,8 +927,8 @@ void Renderer::_frame_build(RenderView& r_view, const Scene& p_world)
         });
         static_insts.bvh.build(static_insts.bounds_min, static_insts.bounds_max);
         static_insts.world_version = p_world.static_version;
-        static_insts.geometry_version = geometry.version;
-        static_insts.model_version = mesh_slots.version;
+        static_insts.geometry_version = resources.geometry.version;
+        static_insts.model_version = resources.mesh_slots.version;
         static_insts.version++;
     }
 
@@ -912,12 +948,12 @@ void Renderer::_frame_build(RenderView& r_view, const Scene& p_world)
             view_cache.joint_release(cache);
             cache = { mat4(1.0f), frame_number, p_entity.generation, GeometryPool::INVALID_MESH };
         }
-        if (cache.model != p_model.mesh || cache.model_version != mesh_slots.version) {
+        if (cache.model != p_model.mesh || cache.model_version != resources.mesh_slots.version) {
             cache.model = p_model.mesh;
-            cache.model_version = mesh_slots.version;
-            mesh_slots.lookup(p_model.mesh, cache.mesh_index, cache.slot_base);
+            cache.model_version = resources.mesh_slots.version;
+            resources.mesh_slots.lookup(p_model.mesh, cache.mesh_index, cache.slot_base);
         }
-        const Mesh* mesh = geometry.get(cache.mesh_index);
+        const Mesh* mesh = resources.geometry.get(cache.mesh_index);
         if (!mesh) return;
         const mat4 model = p_world.world_matrix(p_entity);
         if (!_model_sane(model)) return;
@@ -929,7 +965,7 @@ void Renderer::_frame_build(RenderView& r_view, const Scene& p_world)
         instance.tint = instance_tint(p_model.tint);
         if (p_model.terrain_mesh) instance.flags |= INSTANCE_FLAG_TERRAIN_MESH;
         const PoseComponent* pose = p_world.try_get<PoseComponent>(p_entity);
-        if (pose && frame.joint_target && geometry.joint_boxes(cache.mesh_index)) instance.skin_id = _skin_reserve(frame, view_cache, cache, p_entity.index, base + (uint32_t)frame.instances_scratch.size(), continuous, *pose, cache.mesh_index, geometry);
+        if (pose && frame.joint_target && resources.geometry.joint_boxes(cache.mesh_index)) instance.skin_id = _skin_reserve(frame, view_cache, cache, p_entity.index, base + (uint32_t)frame.instances_scratch.size(), continuous, *pose, cache.mesh_index, resources.geometry);
         if (character_is_player(p_world, p_entity)) {
             instance.flags |= INSTANCE_FLAG_PLAYER;
             if (frame.player_instance == UINT32_MAX) {
@@ -948,14 +984,13 @@ void Renderer::_frame_build(RenderView& r_view, const Scene& p_world)
     for (ViewCache::EntityCache& cache : view_cache.entity_cache) {
         if (cache.joint_base != UINT32_MAX && cache.frame != frame_number) view_cache.joint_release(cache);
     }
-    job_system().parallel_for((uint32_t)frame.skin_jobs.size(), 8, [&](uint32_t p_index) { _skin_write(frame, view_cache, frame.skin_jobs[p_index], geometry); }, JobPriority::HIGH, "Skins");
+    job_system().parallel_for((uint32_t)frame.skin_jobs.size(), 8, [&](uint32_t p_index) { _skin_write(frame, view_cache, frame.skin_jobs[p_index], resources.geometry); }, JobPriority::HIGH, "Skins");
     if (player_skin != SKIN_NONE) {
         const SkinInstance& skin = frame.skins_scratch[player_skin];
         _box_transform(skin.box_min, skin.box_extent, player_model, frame.player_box_min, frame.player_box_max);
     }
 
-    frame.near_field_only = r_view.near_field_only;
-    if (frame.near_field_only) _near_field_bounds(frame, static_insts, geometry);
+    if (r_view.near_field_only) _near_field_bounds(frame, static_insts, resources.geometry);
 
     frame.instance_count = base + (uint32_t)frame.instances_scratch.size();
 
@@ -989,7 +1024,6 @@ void Renderer::_frame_build(RenderView& r_view, const Scene& p_world)
         frame.output_height = out_h;
         const bool hdr_output = &r_view == &main_view && dd->swapchain.color_space == VK_COLOR_SPACE_HDR10_ST2084_EXT;
         frame.hdr_peak = hdr_output ? std::max(dd->cd->surface.display_peak_nits / FrameData::HDR_PAPER_NITS, 1.0f) : 0.0f;
-        frame.contrast = r_view.contrast;
         frame.motion_blur = &r_view == &main_view ? r_view.motion_blur : 0.0f;
         frame.shadow = r_view.shadow;
         frame.camera.position = vec4(camera.position, 1.0f);
@@ -1019,28 +1053,18 @@ void Renderer::_frame_build(RenderView& r_view, const Scene& p_world)
         frame.environment = env;
         DirectLight& light = frame.direct_light;
         const bool moon = env.moon_casts();
-        light.sky_sun_direction = env.sun_direction();
-        light.moon_direction = env.moon_direction();
-        light.sun_disk_radius = EnvironmentSettings::SUN_ANGULAR_RADIUS;
-        light.moon_disk_radius = EnvironmentSettings::MOON_ANGULAR_RADIUS;
         const float scale = r_view.dev || frame.light_reference <= 0.0f ? 1.0f : std::clamp(LIGHT_SCALE_REFERENCE / frame.light_reference, 1.0f, LIGHT_SCALE_MAX);
         light.light_scale = scale;
-        const mat3 stars = env.star_frame();
-        for (uint32_t i = 0; i < 3; i++) light.star_frame[i] = vec4(stars[0][i], stars[1][i], stars[2][i], 0.0f);
-        light.sun_toa = vec3(std::max(env.sun_intensity, 0.0f) * scale);
-        light.moon_toa = light.sun_toa * env.moon_illumination();
-        light.direction = moon ? light.moon_direction : light.sky_sun_direction;
+        light.direction = env.light_direction();
         light.angular_radius = moon ? EnvironmentSettings::MOON_ANGULAR_RADIUS : EnvironmentSettings::SUN_ANGULAR_RADIUS;
-        light.haze = std::max(env.haze, 0.0f);
-        light.camera_radius = Atmosphere::camera_radius(camera.position.y);
-        const vec3 toa = moon ? light.moon_toa : light.sun_toa;
-        light.illuminance = r_view.dev ? vec3(DEV_SUN_ILLUMINANCE) : toa * Atmosphere::sun_transmittance(light.camera_radius, -light.direction, light.haze);
+        const vec3 toa = vec3(std::max(env.sun_intensity, 0.0f) * scale) * (moon ? env.moon_illumination() : 1.0f);
+        light.illuminance = r_view.dev ? vec3(DEV_SUN_ILLUMINANCE) : toa * _sun_transmittance(camera.position.y, -light.direction, std::max(env.haze, 0.0f));
         frame.camera.pre_exposure = r_view.dev ? FrameData::DEFAULT_EXPOSURE : frame.exposure / scale;
         light.studio = 0;
         light.sky_hidden = r_view.hide_sky ? 1.0f : 0.0f;
-        frame.studio = r_view.studio && !r_view.dev && studio.ready(*dd);
+        frame.studio = r_view.studio && !r_view.dev && resources.studio.ready(*dd);
         if (frame.studio) {
-            studio.apply(light);
+            resources.studio.apply(light);
             frame.camera.pre_exposure = 1.0f;
         }
         frame.plain_materials = env.plain_materials || r_view.dev;
@@ -1052,28 +1076,26 @@ void Renderer::_frame_build(RenderView& r_view, const Scene& p_world)
         frame.wind.gust_max = 1.0f + gust;
         frame.wind.scroll = p_world.wind_scroll.offset;
         frame.wind.inv_tile = WindScroll::inv_tile(env);
-        frame.wind.noise_index = wind_noise.image.bindless_sampled;
-        frame.wind.sampler_index = wind_noise.sampler.bindless_sampler;
+        frame.wind.noise_index = resources.wind_noise.image.bindless_sampled;
+        frame.wind.sampler_index = resources.wind_noise.sampler.bindless_sampler;
     }
     frame.dev = r_view.dev;
-    frame.ray_tracing = r_view.ray_tracing;
-    frame.gi_dense = r_view.gi_dense;
     if (frame.dev) {
         for (uint32_t& size : frame.shadow.cascade_size) size = 0;
         frame.shadow.cascade_size[SUN_DYNAMIC0] = DEV_CASCADE_SIZE;
         frame.shadow.dynamic_splits[0] = DEV_CASCADE_SPLIT;
         frame.shadow.caster_lod_distance[SUN_DYNAMIC0] = DEV_CASTER_LOD_DISTANCE;
     }
-    if (frame.near_field_only) {
+    if (r_view.near_field_only) {
         for (uint32_t& size : frame.shadow.cascade_size) size = 0;
         frame.shadow.cascade_size[SUN_NEAR_FIELD] = frame.dev ? DEV_CASCADE_SIZE : r_view.shadow.cascade_size[SUN_NEAR_FIELD];
         if (frame.studio) frame.shadow.cascade_size[SUN_DYNAMIC0] = StudioLight::SHADOW_SIZE;
     }
     _player_lod_fit(frame);
-    _sun_cascade_fit(frame, view_cache, camera);
+    _sun_cascade_fit(r_view);
     if (&r_view == &main_view) {
-        terrain.update(p_world.guid, frame.camera, frame_number, current_frame);
-        terrain.owner = &frame;
+        resources.terrain.update(p_world.guid, frame.camera, frame_number, current_frame);
+        resources.terrain.owner = &r_view;
     }
 
     r_view.camera_cut_pending = false;
@@ -1220,13 +1242,13 @@ Error Renderer::begin_frame(const Scene& p_world, bool p_scene)
         ERR_FAIL_COND_V(!frame_acquired, FAILED);
     }
 
-    textures.begin_frame(frame_number, frame_count);
-    materials.begin_frame(frame_number);
-    materials.resolve(textures);
-    materials.upload(current_frame);
-    geometry.begin_frame(frame_number, current_frame, mesh_slots.slot_table_address(current_frame), materials.address(current_frame));
-    mesh_slots.resolve(geometry, materials);
-    mesh_slots.upload(current_frame);
+    resources.textures.begin_frame(frame_number, frame_count);
+    resources.materials.begin_frame(frame_number);
+    resources.materials.resolve(resources.textures);
+    resources.materials.upload(current_frame);
+    resources.geometry.begin_frame(frame_number, current_frame, resources.mesh_slots.slot_table_address(current_frame), resources.materials.address(current_frame));
+    resources.mesh_slots.resolve(resources.geometry, resources.materials);
+    resources.mesh_slots.upload(current_frame);
     _queued_views.clear();
 
     if (p_scene) {
@@ -1269,7 +1291,7 @@ void Renderer::_view_begin(RenderView& r_view, const Scene& p_world)
     graph.import_buffer("Camera", &r_view.camera_buffers[current_frame], VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, 0);
     graph.import_buffer("DirectLight", &r_view.direct_light_buffers[current_frame], VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, 0);
     graph.import_buffer("Wind", &r_view.wind_buffers[current_frame], VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, 0);
-    graph.import_buffer("Geometry", &geometry.address_buffer(current_frame), VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, 0);
+    graph.import_buffer("Geometry", &resources.geometry.address_buffer(current_frame), VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, 0);
     graph.import_buffer("Instances", &r_view.instance_buffers[current_frame], VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, 0);
     graph.import_buffer("InstanceCandidates", &r_view.candidate_buffers[current_frame], VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, 0);
     graph.import_buffer("Transforms", &r_view.transform_buffers[current_frame], VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, 0);
@@ -1361,7 +1383,7 @@ Error Renderer::record()
 
     dd->command_bind_graphics_uniform_sets(cmd, { dd->bindless_heap.set });
     dd->command_bind_compute_uniform_sets(cmd, { dd->bindless_heap.set });
-    geometry.record_begin(cmd);
+    resources.geometry.record_begin(cmd);
 
     main_view.graph.gpu_profiler.frame_number = frame_number;
     cpu_profiler().zone_begin("Graph Execute");
@@ -1369,7 +1391,7 @@ Error Renderer::record()
     main_view.graph.execute(cmd);
     _queued_views.clear();
     cpu_profiler().zone_end();
-    geometry.record_end(cmd);
+    resources.geometry.record_end(cmd);
 
     if (gpu_time) {
         dd->command_write_timestamp(cmd, gpu_time_pools[current_frame], VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, 1);
@@ -1443,14 +1465,8 @@ RenderContext Renderer::make_context(RenderView& r_view)
 {
     RenderContext ctx{};
     ctx.dd = dd;
-    ctx.graph = &r_view.graph;
-    ctx.textures = &textures;
-    ctx.geometry = &geometry;
-    ctx.terrain = &terrain;
-    ctx.frame = &r_view.frame;
-    ctx.view_cache = &r_view.cache;
-    ctx.materials = &materials;
-    ctx.mesh_slots = &mesh_slots;
+    ctx.view = &r_view;
+    ctx.resources = &resources;
     ctx.profiling = profiling;
     return ctx;
 }

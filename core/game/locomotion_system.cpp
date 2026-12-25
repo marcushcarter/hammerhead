@@ -1443,9 +1443,9 @@ void LocomotionSystem::update(GameSession& r_session, float p_dt)
     for (Entity e : entities) {
         const MeshInstanceComponent& mesh = *world.try_get<MeshInstanceComponent>(e);
         const CharacterComponent& character = *world.try_get<CharacterComponent>(e);
-        const MeshRig* rig = renderer->geometry.rig(renderer->mesh_slots.mesh_index(mesh.mesh));
+        const MeshRig* rig = renderer->resources.geometry.rig(renderer->resources.mesh_slots.mesh_index(mesh.mesh));
         if (!rig) continue;
-        const SkeletonCache::Entry* entry = renderer->skeletons.get(rig->skeleton);
+        const SkeletonCache::Entry* entry = renderer->resources.skeletons.get(rig->skeleton);
         if (!entry || entry->skeleton.joint_count() == 0) continue;
         const Skeleton& skeleton = entry->skeleton;
         Set* set = _set(character.set);

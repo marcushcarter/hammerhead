@@ -30,11 +30,11 @@ void ParticleDetailsPanel::_draw_atlas(EditorContext& ctx)
     int32_t& cell = tab->cell;
     const Material* material = nullptr;
     if (ctx.renderer) {
-        const auto it = ctx.renderer->materials.by_guid.find(a.material);
-        if (it != ctx.renderer->materials.by_guid.end()) material = &it->second.material;
+        const auto it = ctx.renderer->resources.materials.by_guid.find(a.material);
+        if (it != ctx.renderer->resources.materials.by_guid.end()) material = &it->second.material;
     }
     const Guid guid = !material ? Guid{} : material->base_color_texture.valid() ? material->base_color_texture : material->mask_texture;
-    const Texture* texture = guid.valid() ? ctx.renderer->textures.get(guid) : nullptr;
+    const Texture* texture = guid.valid() ? ctx.renderer->resources.textures.get(guid) : nullptr;
     const VkImageView view = texture && ctx.thumbnails ? ctx.thumbnails->get(ctx, guid, AssetType::TEXTURE) : VK_NULL_HANDLE;
     const VkDescriptorSet set = view && ctx.imgui ? ctx.imgui->texture_cache.get(view) : VK_NULL_HANDLE;
     if (!set || !texture->image.extent.width || !texture->image.extent.height) {
@@ -159,8 +159,8 @@ void ParticleDetailsPanel::_draw_warnings(EditorContext& ctx)
         return;
     }
     if (!ctx.renderer) return;
-    const auto it = ctx.renderer->materials.by_guid.find(a.material);
-    if (it == ctx.renderer->materials.by_guid.end()) {
+    const auto it = ctx.renderer->resources.materials.by_guid.find(a.material);
+    if (it == ctx.renderer->resources.materials.by_guid.end()) {
         ui_warning("This material isn't loaded");
         return;
     }

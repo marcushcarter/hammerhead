@@ -1,4 +1,5 @@
 #include <core/rendering/features/present/present_feature.h>
+#include <core/rendering/render_view.h>
 #include <drivers/vulkan/device_driver_vulkan.h>
 #include <core/rendering/features/post/post_process_feature.h>
 #include <core/io/embedded_resource.h>
@@ -49,7 +50,7 @@ Error PresentFeature::create_pipelines()
 
 void PresentFeature::_create_blit_pipeline()
 {
-    VkRenderPass rp = ctx->graph->acquire_render_pass(present_pass);
+    VkRenderPass rp = ctx->view->graph.acquire_render_pass(present_pass);
     blit_format = ctx->dd->swapchain.format;
     EmbeddedResource::Blob vs_blob = EmbeddedResource::load(L"SHADERS_PRESENT_BLIT_VERT");
     EmbeddedResource::Blob fs_blob = EmbeddedResource::load(L"SHADERS_PRESENT_BLIT_FRAG");

@@ -15,9 +15,6 @@
 #include <core/rendering/features/post/upscale_feature.h>
 #include <core/rendering/features/post/motion_blur_feature.h>
 #include <core/rendering/features/debug/debug_lines_feature.h>
-#include <core/rendering/features/lighting/diffuse_gi_feature.h>
-#include <core/rendering/features/lighting/specular_gi_feature.h>
-#include <core/rendering/features/lighting/radiance_cache_feature.h>
 
 namespace hh {
 
@@ -30,9 +27,6 @@ struct SceneRenderPath : RenderPath
     VisibilityFeature visibility;
     MaterialFeature material;
     SunShadowFeature sun_shadow;
-    RadianceCacheFeature radiance_cache;
-    DiffuseGIFeature diffuse_gi;
-    SpecularGIFeature specular_gi;
     SsgiFeature ssgi;
     LightingFeature lighting;
     SubsurfaceFeature subsurface;
@@ -58,9 +52,6 @@ struct SceneRenderPath : RenderPath
         features.push_back(&motion_blur);
         features.push_back(&post);
         post.motion_blur = &motion_blur;
-        specular_gi.diffuse = &diffuse_gi;
-        lighting.diffuse = &diffuse_gi;
-        diffuse_gi.cache = &radiance_cache;
     }
 };
 

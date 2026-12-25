@@ -20,7 +20,7 @@
 #include <editor/documents/scene/editor_spawn.h>
 #include <editor/documents/scene/template_document.h>
 #include <editor/play/editor_play.h>
-#include <core/rendering/debug_draw.h>
+#include <core/base/debug_draw.h>
 #include <core/animation/bone_debug.h>
 #include <IconsFontAwesome6.h>
 #include <imgui_internal.h>
@@ -32,7 +32,7 @@
 
 namespace hh {
 
-static constexpr const char* VIEW_OVERLAY_NAMES[] = { "Collision", "Bones", "Wind", "Particle State" };
+static constexpr const char* VIEW_OVERLAY_NAMES[] = { "Collision", "Bones", "Particle State" };
 static_assert(std::size(VIEW_OVERLAY_NAMES) == (size_t)ViewOverlay::COUNT);
 static constexpr uint32_t EDITOR_LINE_MASK = (uint32_t)DebugCategory::GENERAL | (uint32_t)DebugCategory::COLLISION | (uint32_t)DebugCategory::BONES;
 
@@ -86,11 +86,11 @@ static void _outline_rect(EditorContext& ctx, OutlineFeature& r_outline, const S
         if (!xf || world.has<DisabledTag>(e)) continue;
         const mat4 mvp = view_proj * world.world_matrix(e);
         if (const MeshInstanceComponent* m = world.try_get<MeshInstanceComponent>(e)) {
-            const uint32_t mesh_index = renderer.mesh_slots.mesh_index(m->mesh);
+            const uint32_t mesh_index = renderer.resources.mesh_slots.mesh_index(m->mesh);
             const PoseComponent* pose = m->is_static ? nullptr : world.try_get<PoseComponent>(e);
             vec3 box_min, box_max;
-            renderer.geometry.posed_box(mesh_index, pose ? pose->skin.data() : nullptr, pose ? (uint32_t)pose->skin.size() : 0u, box_min, box_max);
-            if (renderer.geometry.get(mesh_index)) add_box(mvp, box_min, box_max);
+            renderer.resources.geometry.posed_box(mesh_index, pose ? pose->skin.data() : nullptr, pose ? (uint32_t)pose->skin.size() : 0u, box_min, box_max);
+            if (renderer.resources.geometry.get(mesh_index)) add_box(mvp, box_min, box_max);
         }
         if (full) break;
     }
@@ -183,8 +183,8 @@ void Viewport::draw_stats(EditorContext& ctx, ImVec2 p_pos, const RenderView& p_
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const RenderView& v = p_view;
     const float ms = ctx.frame_stats ? ctx.frame_stats->frame_avg : 0.0f;
-    const TerrainCache& terrain = ctx.renderer->terrain;
-    const bool has_patches = p_visibility && terrain.owner == &v.frame && terrain.active();
+    const TerrainCache& terrain = ctx.renderer->resources.terrain;
+    const bool has_patches = p_visibility && terrain.owner == &v && terrain.active();
     const uint32_t patches = has_patches ? p_visibility->stats.terrain_visible[0] + p_visibility->stats.terrain_visible[1] : 0u;
     const uint64_t terrain_tris = (uint64_t)patches * TERRAIN_QUARTER_QUADS * TERRAIN_QUARTER_QUADS * 2u;
     uint64_t mesh_tris = 0;
@@ -302,7 +302,6 @@ void Viewport::_draw_image(EditorContext& ctx, ImVec2 p_pos, ImVec2 p_size)
         grid.axis_x_color = vec4(xc.x, xc.y, xc.z, xc.w);
         grid.axis_z_color = vec4(zc.x, zc.y, zc.z, zc.w);
         ctx.render_path->lines.mask = EDITOR_LINE_MASK;
-        ctx.render_path->wind_overlay.show = view.overlay(ViewOverlay::WIND);
         _submit_debug_draw(ctx, live);
     }
 
@@ -411,7 +410,7 @@ void Viewport::_draw_image(EditorContext& ctx, ImVec2 p_pos, ImVec2 p_size)
         ctx.render_path->visibility.freeze = view.culling_paused;
         ctx.render_path->visibility.collect_stats = view.stats;
         ctx.render_path->visibility.wireframe = view.wireframe;
-        ctx.renderer->terrain.freeze = view.culling_paused;
+        ctx.renderer->resources.terrain.freeze = view.culling_paused;
         ctx.render_path->debug.view = (uint32_t)std::clamp(view.debug_view, 0, DEBUG_VIEW_COUNT - 1);
     }
 }

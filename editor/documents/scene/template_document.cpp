@@ -119,9 +119,9 @@ bool TemplateDocument::frame(EditorContext& ctx)
     bool any = false;
     bool pending = false;
     scene.view<MeshInstanceComponent>([&](Entity p_entity, const MeshInstanceComponent& p_model) {
-        const MeshSlotCache::Entry* entry = ctx.renderer->mesh_slots.get(p_model.mesh);
+        const MeshSlotCache::Entry* entry = ctx.renderer->resources.mesh_slots.get(p_model.mesh);
         if (!entry || !entry->mesh.valid()) return;
-        const Mesh* mesh = ctx.renderer->geometry.get(ctx.renderer->geometry.find(entry->mesh));
+        const Mesh* mesh = ctx.renderer->resources.geometry.get(ctx.renderer->resources.geometry.find(entry->mesh));
         if (!mesh) {
             pending = true;
             return;

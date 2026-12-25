@@ -108,7 +108,7 @@ void MaterialEditor::refresh(EditorContext& ctx)
         if (disk.load(r_document.path) != Error::OK || disk.guid != r_document.guid) return;
         if (!r_document.dirty()) r_document.material = disk;
         r_document.saved = disk;
-        if (ctx.renderer) ctx.renderer->materials.set(r_document.material);
+        if (ctx.renderer) ctx.renderer->resources.materials.set(r_document.material);
     };
     if (document) reload(*document);
     for (auto& d : parked) reload(*d);
@@ -144,7 +144,7 @@ void MaterialEditor::revert(EditorContext& ctx)
 {
     if (!dirty()) return;
     document->material = document->saved;
-    if (ctx.renderer) ctx.renderer->materials.set(document->material);
+    if (ctx.renderer) ctx.renderer->resources.materials.set(document->material);
 }
 
 bool MaterialEditor::confirm_discard_all(EditorContext& ctx)
@@ -181,7 +181,7 @@ MaterialEditor::MeshContext MaterialEditor::_mesh_context(EditorContext& ctx) co
     if (!ctx.scene || !ctx.selection || !ctx.renderer) return out;
     const Entity selected = ctx.selection->primary();
     const MeshInstanceComponent* model = ctx.scene->valid(selected) ? ctx.scene->try_get<MeshInstanceComponent>(selected) : nullptr;
-    const MeshSlotCache::Entry* entry = model ? ctx.renderer->mesh_slots.get(model->mesh) : nullptr;
+    const MeshSlotCache::Entry* entry = model ? ctx.renderer->resources.mesh_slots.get(model->mesh) : nullptr;
     if (!entry) return out;
     out.mesh = entry->mesh;
     out.materials = entry->materials;

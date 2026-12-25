@@ -1,5 +1,5 @@
 #pragma once
-#include <core/rendering/debug_draw.h>
+#include <core/base/debug_draw.h>
 #include <editor/viewport/orbit_camera.h>
 #include <editor/application/editor_context.h>
 #include <editor/viewport/shape_gizmo.h>

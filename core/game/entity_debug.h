@@ -1,6 +1,6 @@
 #pragma once
 #include <core/physics/collision_preview.h>
-#include <core/rendering/debug_draw.h>
+#include <core/base/debug_draw.h>
 #include <core/scene/scene.h>
 #include <vector>
 

@@ -1,6 +1,6 @@
 #include <editor/documents/animation/animation_document.h>
 #include <core/game/entity_debug.h>
-#include <core/rendering/debug_draw.h>
+#include <core/base/debug_draw.h>
 #include <core/assets/asset_common.h>
 #include <core/io/file_io.h>
 #include <core/project/project.h>
@@ -106,7 +106,7 @@ void AnimationDocument::tick(EditorContext& ctx, float p_dt)
 
     vec3 center;
     float radius;
-    if (ctx.renderer && rig_preview.bounds(ctx.renderer->geometry, preview_mesh, center, radius)) {
+    if (ctx.renderer && rig_preview.bounds(ctx.renderer->resources.geometry, preview_mesh, center, radius)) {
         if (!_framed) {
             orbit.frame(center, radius);
             _framed = true;
@@ -141,7 +141,7 @@ void AnimationDocument::_sync_preview(EditorContext& ctx)
 {
     if (preview_mesh != _shown_mesh && ctx.renderer) {
         _shown_mesh = preview_mesh;
-        ctx.renderer->mesh_slots.set(_preview_model, preview_mesh, {});
+        ctx.renderer->resources.mesh_slots.set(_preview_model, preview_mesh, {});
         _framed = false;
     }
     rig_preview.refresh(ctx, preview_mesh);

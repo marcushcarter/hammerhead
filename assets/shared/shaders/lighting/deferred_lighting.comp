@@ -8,7 +8,7 @@
 layout(constant_id = 0) const uint TILE_TYPE = 2u;
 layout(constant_id = 1) const bool DEV = false;
 layout(constant_id = 2) const bool STUDIO = false;
-layout(constant_id = 3) const bool TRACED = false;
+layout(constant_id = 3) const bool CONTACT = false;
 
 #define SKY_STUDIO(p_light) STUDIO
 
@@ -46,72 +46,17 @@ layout(push_constant, scalar) uniform Push {
     uint albedo_index;
     uint surface_index;
     uint emissive_index;
-    uint diffuse_index;
-    uint specular_index;
-    uint guide_index;
-    uint diffuse_guide_index;
     uint subsurface_slot;
     uint ssgi_index;
     uint ssgi_guide_index;
     uint irradiance_slot;
 } pc;
 
-#include "lighting/gi_guide.glsl"
 #include "lighting/ssgi_common.glsl"
-#include "lighting/gi_sh.glsl"
 #include "lighting/contact_shadow.glsl"
 
-const float GI_UPSAMPLE_DEPTH_SIGMA = 0.05;
 const float SSGI_UPSAMPLE_DEPTH_SIGMA = 0.02;
 const float SSGI_UPSAMPLE_SETTLED = 0.1;
-
-bool gi_diffuse_sh(ivec2 p_pixel, out GiSh r_sh) {
-    r_sh = gi_sh_zero();
-    const uint g0 = texelFetch(u_utextures[pc.guide_index], p_pixel, 0).x;
-    if (g0 == 0u) return false;
-    const float depth = gi_guide_depth(g0);
-    const vec3 n = gi_guide_normal(g0);
-    const ivec2 size = textureSize(u_utextures[pc.diffuse_index], 0);
-    const ivec2 base = p_pixel >> 1;
-    const vec2 f = vec2(p_pixel & 1) * 0.5;
-    const float inv_depth = -1.0 / (depth * GI_UPSAMPLE_DEPTH_SIGMA);
-    float wsum = 0.0;
-    float best = -1.0;
-    GiSh fallback = gi_sh_zero();
-    for (int k = 0; k < 4; k++) {
-        const ivec2 o = ivec2(k & 1, k >> 1);
-        const ivec2 t = min(base + o, size - 1);
-        const uint g = texelFetch(u_utextures[pc.diffuse_guide_index], t, 0).x;
-        if (g == 0u) continue;
-        const GiSh s = gi_sh_unpack(texelFetch(u_utextures[pc.diffuse_index], t, 0));
-        if (s.c.w <= 0.0 || !gi_sh_finite(s)) continue;
-        const float c = max(dot(gi_guide_normal(g), n), 0.0);
-        const float c2 = c * c;
-        const float c4 = c2 * c2;
-        const float geo = exp(abs(gi_guide_depth(g) - depth) * inv_depth) * c4 * c4;
-        const vec2 b = mix(1.0 - f, f, vec2(o));
-        const float w = b.x * b.y * geo;
-        r_sh = gi_sh_add(r_sh, s, w);
-        wsum += w;
-        if (geo > best) {
-            best = geo;
-            fallback = s;
-        }
-    }
-    if (wsum > 1e-4) {
-        r_sh = gi_sh_scale(r_sh, 1.0 / wsum);
-        r_sh.c.w = 1.0;
-        return true;
-    }
-    r_sh = fallback;
-    return best >= 0.0;
-}
-
-bool gi_fetch(uint p_index, ivec2 p_pixel, bool p_specular, float p_roughness, out vec3 r_value) {
-    const vec4 v = gi_blur(p_index, pc.guide_index, p_pixel, ivec2(pc.width, pc.height), p_specular, p_roughness);
-    r_value = v.rgb;
-    return v.a > 0.0 && ss_finite(v);
-}
 
 struct ScreenLight {
     vec3 near;
@@ -339,7 +284,6 @@ void main() {
     const float view_distance = length(offset);
     const vec3 v = -offset / view_distance;
     const float exposure = pc.camera.pre_exposure;
-    const vec4 air = STUDIO ? vec4(0.0, 0.0, 0.0, 1.0) : sky_aerial(pc.direct_light, uv, view_distance);
 
     vec3 emissive = vec3(0.0);
     uint packed = 0u;
@@ -349,7 +293,7 @@ void main() {
 
     if (model == GB_MODEL_UNLIT) {
         store_irradiance(p, vec3(0.0));
-        imageStore(u_storage_rgba16f[pc.out_slot], p, vec4(min(((albedo + emissive) * air.a + air.rgb) * exposure, vec3(HDR_MAX)), 1.0));
+        imageStore(u_storage_rgba16f[pc.out_slot], p, vec4(min((albedo + emissive) * exposure, vec3(HDR_MAX)), 1.0));
         return;
     }
 
@@ -373,7 +317,7 @@ void main() {
     const float glow = STUDIO || !reflects ? 0.0 : smoothstep(BLOCKED_GLOW_START, BLOCKED_GLOW_END, dot(mirror, l));
     const float visibility = faces || glow > 0.0 ? sun_shadow_maps(world, skin ? body_n : (foliage && raw_l < 0.0 ? -n : n)) : 0.0;
     float shadow = faces ? visibility : 0.0;
-    if (TRACED && lit && raw_l > 0.0 && shadow > 0.0) shadow = min(shadow, contact_shadow(p, world, n, l));
+    if (CONTACT && lit && raw_l > 0.0 && shadow > 0.0) shadow = min(shadow, contact_shadow(p, world, n, l));
 
     const float rim_dot = dot(body_n, rim_l);
     vec3 rim = vec3(0.0);
@@ -445,17 +389,8 @@ void main() {
             radiance += env * reflection * (clear * value);
         } else {
             const vec3 diffuse = albedo * (1.0 - metallic);
-            vec3 bounce = ambient * screen.open + screen.near;
-            vec3 rough_light = ambient + screen.near;
-            GiSh sh;
-            if (TRACED && pc.diffuse_index != SS_NONE && gi_diffuse_sh(p, sh)) {
-                bounce = gi_sh_resolve(sh, n);
-                rough_light = gi_sh_resolve(sh, reflect(-v, n));
-            }
-            if (TRACED && pc.specular_index != SS_NONE && roughness < GI_SPEC_ROUGH_MAX) {
-                vec3 reflected;
-                if (gi_fetch(pc.specular_index, p, true, roughness, reflected)) rough_light = mix(reflected, rough_light, smoothstep(GI_SPEC_ROUGH_FADE, GI_SPEC_ROUGH_MAX, roughness));
-            }
+            const vec3 bounce = ambient * screen.open + screen.near;
+            const vec3 rough_light = ambient + screen.near;
             irradiance = bounce * ao + sun * (n_dot_l / PI) + rim / PI;
             radiance = (diffuse / PI + sharp) * sun * n_dot_l + (diffuse / PI + edge) * rim + diffuse * bounce * ao + emissive;
             if (foliage) radiance += through * (sun * foliage_transmit(raw_l, dot(v, l)) + rim_through + far_light(-n) * open);
@@ -463,9 +398,9 @@ void main() {
         }
     }
 
-    irradiance = min(irradiance * (exposure * air.a), vec3(HDR_MAX));
+    irradiance = min(irradiance * exposure, vec3(HDR_MAX));
     store_irradiance(p, irradiance);
-    vec3 color = (radiance * air.a + air.rgb) * exposure;
+    vec3 color = radiance * exposure;
     if (skin || eye) {
         if (pc.subsurface_slot != SS_NONE) imageStore(u_storage_rgba16f[nonuniformEXT(pc.subsurface_slot)], p, vec4(irradiance, scatter > 0.01 ? linear : 0.0));
         else color += irradiance * albedo;

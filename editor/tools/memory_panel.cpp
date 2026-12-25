@@ -285,7 +285,7 @@ void MemoryPanel::draw_contents(EditorContext& ctx)
     _draw_header();
     _draw_budgets(heaps, dd.memory_budget_enabled());
     ui_section_gap();
-    _draw_streaming(ctx.renderer->geometry);
+    _draw_streaming(ctx.renderer->resources.geometry);
     ui_section_gap();
 
     const ImVec2 avail = ImGui::GetContentRegionAvail();

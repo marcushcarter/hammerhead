@@ -5,8 +5,6 @@
 
 namespace hh {
 
-struct DiffuseGIFeature;
-
 struct LightingFeature : Feature
 {
     static constexpr const char* IRRADIANCE_NAME = "Irradiance";
@@ -14,13 +12,12 @@ struct LightingFeature : Feature
     RenderGraph::Pass lighting_pass;
     RenderGraph::Pass dev_pass;
     static constexpr uint32_t VARIANT_STUDIO = 1u << 0;
-    static constexpr uint32_t VARIANT_TRACED = 1u << 1;
+    static constexpr uint32_t VARIANT_CONTACT = 1u << 1;
     static constexpr uint32_t VARIANTS = 4;
 
     drivers::DeviceDriverVulkan::Pipeline lighting_pipes[VARIANTS][SHADING_TILE_TYPES];
     drivers::DeviceDriverVulkan::Pipeline dev_pipe;
     uint32_t frame = 0;
-    DiffuseGIFeature* diffuse = nullptr;
 
     void _create_lighting_pass();
     void _create_dev_pass();

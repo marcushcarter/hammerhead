@@ -1,5 +1,5 @@
 #include <core/rendering/features/editor/path_trace_feature.h>
-#include <core/rendering/frame_data.h>
+#include <core/rendering/render_view.h>
 
 namespace hh {
 
@@ -62,7 +62,7 @@ void PathTraceFeature::_execute(RenderGraph::CommandList& cl)
     pc.width = output->extent.width;
     pc.height = output->extent.height;
     pc.sample_count = sample_count;
-    pc.hdr_peak = ctx->frame->hdr_peak;
+    pc.hdr_peak = ctx->view->frame.hdr_peak;
     cl.dd->command_bind_pipeline(cl.cmd, pipe);
     cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
     cl.dispatch("PathTrace", (pc.width + 7) / 8, (pc.height + 7) / 8);

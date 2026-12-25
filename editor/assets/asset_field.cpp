@@ -75,7 +75,7 @@ void asset_tooltip(EditorContext& ctx, Guid p_guid, AssetType p_type)
     ImGui::TextUnformatted(asset_type_label(p_type));
     ImGui::PopStyleColor();
     if (p_type == AssetType::TEXTURE && ctx.renderer) {
-        if (const Texture* t = ctx.renderer->textures.get(p_guid)) ImGui::TextDisabled("%u x %u", t->image.extent.width, t->image.extent.height);
+        if (const Texture* t = ctx.renderer->resources.textures.get(p_guid)) ImGui::TextDisabled("%u x %u", t->image.extent.width, t->image.extent.height);
     }
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + (std::max)(size.x, ui.asset_tooltip.path_wrap_width));
     ImGui::TextDisabled("%s", asset->asset_path.c_str());

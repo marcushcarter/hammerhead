@@ -1,5 +1,5 @@
 #include <core/rendering/features/editor/thumbnail_capture_feature.h>
-#include <core/rendering/frame_data.h>
+#include <core/rendering/render_view.h>
 #include <core/rendering/features/lighting/translucency_feature.h>
 #include <core/rendering/features/post/post_process_feature.h>
 #include <core/io/embedded_resource.h>
@@ -24,7 +24,7 @@ bool ThumbnailCaptureFeature::collect(uint32_t p_slot, uint64_t& r_ticket, std::
 Error ThumbnailCaptureFeature::create_resources()
 {
     using enum Error;
-    const uint32_t slots = ctx->graph->frame_count;
+    const uint32_t slots = ctx->view->graph.frame_count;
     readback.resize(slots);
     tickets.assign(slots, 0);
     for (uint32_t i = 0; i < slots; ++i) {
@@ -115,7 +115,7 @@ Error ThumbnailCaptureFeature::create_resources()
         pc.coverage_height = std::min(depth->extent.height, SOURCE_SIZE);
         pc.coverage_stride = SOURCE_SIZE;
         pc.frames = frames;
-        pc.sky_hidden = ctx->frame->direct_light.sky_hidden != 0.0f ? 1u : 0u;
+        pc.sky_hidden = ctx->view->frame.direct_light.sky_hidden != 0.0f ? 1u : 0u;
         pc.out_addr = dst->device_address;
         pc.src_index = src->bindless_sampled;
         pc.src_width = src->extent.width;

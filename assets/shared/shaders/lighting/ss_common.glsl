@@ -1,8 +1,6 @@
 #ifndef SS_COMMON_GLSL
 #define SS_COMMON_GLSL
 
-#include "common/gi_params.glsl"
-
 const uint SS_NONE = 0xFFFFFFFFu;
 const float SS_TRACE_FIRST_PIXELS = 0.5;
 const float SS_DEPTH_SKY = 0.0;
@@ -14,60 +12,8 @@ const int SS_TRACE_MISS = 0;
 const int SS_TRACE_HIT = 1;
 const int SS_TRACE_OFFSCREEN = 2;
 
-const uint GI_TILE_CELLS = 16u;
-
-const uint GI_CELL_ORDER[16] = uint[16](0u, 10u, 2u, 8u, 5u, 15u, 7u, 13u, 1u, 11u, 3u, 9u, 4u, 14u, 6u, 12u);
-
 float ss_linear_depth(float p_raw, float p_near, float p_far) {
     return p_raw == 0.0 ? SS_DEPTH_SKY : p_near * p_far / (p_raw * (p_far - p_near) + p_near);
-}
-
-vec3 ss_camera_forward(mat4 p_inv_view_proj, vec3 p_camera) {
-    const vec4 c = p_inv_view_proj * vec4(0.0, 0.0, 0.5, 1.0);
-    return normalize(c.xyz / c.w - p_camera);
-}
-
-vec3 ss_world_position(mat4 p_inv_view_proj, vec3 p_camera, vec3 p_forward, ivec2 p_pixel, float p_linear, ivec2 p_full) {
-    const vec2 ndc = (vec2(p_pixel) + 0.5) * (2.0 / vec2(p_full)) - 1.0;
-    const vec4 h = p_inv_view_proj * vec4(ndc, 0.5, 1.0);
-    const vec3 dir = normalize(h.xyz / h.w - p_camera);
-    return p_camera + dir * (p_linear / max(dot(dir, p_forward), 1e-4));
-}
-
-ivec2 gi_cell_pixel(ivec2 p_tile, uint p_cell, ivec2 p_full) {
-    return min(p_tile * GI_TILE + ivec2(p_cell & 3u, p_cell >> 2u), p_full - 1);
-}
-
-layout(constant_id = 40) const int GI_DIFFUSE_TILE = 4;
-const uint GI_DENSE_ORDER[4] = uint[4](0u, 3u, 1u, 2u);
-
-uint gi_tile_cell(ivec2 p_tile, uint p_frame) {
-    return GI_CELL_ORDER[(p_frame + (uint(p_tile.x) * 73856093u ^ uint(p_tile.y) * 19349663u)) & 15u];
-}
-
-ivec2 gi_tile_pixel(ivec2 p_tile, uint p_frame, ivec2 p_full) {
-    return gi_cell_pixel(p_tile, gi_tile_cell(p_tile, p_frame), p_full);
-}
-
-ivec2 gi_diffuse_pixel(ivec2 p_tile, uint p_frame, ivec2 p_full) {
-    if (GI_DIFFUSE_TILE == GI_TILE) return gi_tile_pixel(p_tile, p_frame, p_full);
-    const uint c = GI_DENSE_ORDER[(p_frame + (uint(p_tile.x) * 73856093u ^ uint(p_tile.y) * 19349663u)) & 3u];
-    return min(p_tile * GI_DIFFUSE_TILE + ivec2(c & 1u, c >> 1u), p_full - 1);
-}
-
-const int GI_NEAR_BLOCK = 2;
-const float GI_NEAR_DISTANCE = 1.5;
-
-ivec2 gi_near_pixel(ivec2 p_block, uint p_frame, ivec2 p_full) {
-    const uint c = (p_frame + (uint(p_block.x) * 73856093u ^ uint(p_block.y) * 19349663u)) & 3u;
-    return min(p_block * GI_NEAR_BLOCK + ivec2(c & 1u, c >> 1u), p_full - 1);
-}
-
-ivec2 gi_masked_pixel(ivec2 p_tile, uint p_mask, uint p_frame, ivec2 p_full) {
-    uint k = (p_frame + (uint(p_tile.x) * 73856093u ^ uint(p_tile.y) * 19349663u)) % uint(bitCount(p_mask));
-    uint bits = p_mask;
-    for (uint i = 0u; i < k; i++) bits &= bits - 1u;
-    return gi_cell_pixel(p_tile, uint(findLSB(bits)), p_full);
 }
 
 bool ss_finite(vec4 p_v) {
@@ -86,15 +32,6 @@ vec3 ss_clamp_luminance(vec3 p_radiance, float p_max) {
     return l > p_max ? r * (p_max / l) : r;
 }
 
-uint ss_hash(uint p_x) {
-    p_x ^= p_x >> 16u;
-    p_x *= 0x7feb352du;
-    p_x ^= p_x >> 15u;
-    p_x *= 0x846ca68bu;
-    p_x ^= p_x >> 16u;
-    return p_x;
-}
-
 float ss_ign(vec2 p_pixel) {
     return fract(52.9829189 * fract(dot(p_pixel, vec2(0.06711056, 0.00583715))));
 }
@@ -105,19 +42,6 @@ vec2 ss_random(ivec2 p_pixel, uint p_frame, uint p_salt) {
     const float a = ss_ign(vec2(p_pixel) + salt + 5.588238 * f);
     const float b = ss_ign(vec2(p_pixel.yx) + salt.yx + 5.588238 * f + vec2(13.0, 7.0));
     return fract(vec2(a, b) + vec2(0.7548776662, 0.5698402910) * f);
-}
-
-vec3 ss_tangent_to_world(vec3 p_n, vec3 p_local) {
-    const vec3 up = abs(p_n.y) < 0.999 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
-    const vec3 t = normalize(cross(up, p_n));
-    const vec3 b = cross(p_n, t);
-    return normalize(t * p_local.x + b * p_local.y + p_n * p_local.z);
-}
-
-vec3 ss_cosine_direction(vec3 p_n, vec2 p_u) {
-    const float r = sqrt(p_u.x);
-    const float phi = 2.0 * SS_PI * p_u.y;
-    return ss_tangent_to_world(p_n, vec3(r * cos(phi), r * sin(phi), sqrt(max(1.0 - p_u.x, 0.0))));
 }
 
 vec4 ss_clip_to_near(vec4 p_start, vec4 p_end, float p_near) {

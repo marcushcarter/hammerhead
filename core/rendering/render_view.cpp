@@ -1,4 +1,4 @@
-#include <core/rendering/frame_data.h>
+#include <core/rendering/render_view.h>
 
 namespace hh {
 

@@ -1,10 +1,8 @@
 #include <core/rendering/features/lighting/lighting_feature.h>
+#include <core/rendering/render_view.h>
 #include <core/rendering/features/lighting/sun_shadow_feature.h>
 #include <core/rendering/features/lighting/subsurface_feature.h>
 #include <core/rendering/features/lighting/ssgi_feature.h>
-#include <core/rendering/features/lighting/diffuse_gi_feature.h>
-#include <core/rendering/features/lighting/specular_gi_feature.h>
-#include <core/rendering/frame_data.h>
 #include <core/io/embedded_resource.h>
 
 namespace hh {
@@ -25,10 +23,6 @@ struct LightingPush {
     uint32_t albedo_index;
     uint32_t surface_index;
     uint32_t emissive_index;
-    uint32_t diffuse_index;
-    uint32_t specular_index;
-    uint32_t guide_index;
-    uint32_t diffuse_guide_index;
     uint32_t subsurface_slot;
     uint32_t ssgi_index;
     uint32_t ssgi_guide_index;
@@ -57,7 +51,7 @@ void LightingFeature::_create_lighting_pass()
     lighting_pass.setup = [this](RenderGraph::Builder& b) {
         if (!b.graph->image_resource("SceneColor")) _create_scene_color(b);
         SubsurfaceFeature::create_light(b);
-        if (ctx->frame->irradiance) {
+        if (ctx->view->frame.irradiance) {
             drivers::DeviceDriverVulkan::ImageCreateInfo ci{};
             ci.name = IRRADIANCE_NAME;
             ci.format = VK_FORMAT_R16G16B16A16_SFLOAT;
@@ -76,12 +70,6 @@ void LightingFeature::_create_lighting_pass()
         for (const char* name : { SsgiFeature::LIGHT_NAMES[0], SsgiFeature::GUIDE_NAMES[0] }) {
             if (b.graph->image_resource(name)) _read_compute(b, name);
         }
-        if (b.graph->image_resource(DiffuseGIFeature::OUTPUT_NAME) && b.graph->image_resource(DiffuseGIFeature::GUIDE_NAMES[0])) {
-            _read_compute(b, DiffuseGIFeature::OUTPUT_NAME);
-            _read_compute(b, DiffuseGIFeature::GUIDE_NAMES[0]);
-            _read_compute(b, DiffuseGIFeature::HALF_GUIDE_NAMES[0]);
-            if (b.graph->image_resource(SpecularGIFeature::HISTORY_NAMES[0])) _read_compute(b, SpecularGIFeature::HISTORY_NAMES[0]);
-        }
         b.write_image("SceneColor", VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
     };
     lighting_pass.execute = [this](RenderGraph::CommandList& cl) {
@@ -94,14 +82,6 @@ void LightingFeature::_create_lighting_pass()
         auto* out = cl.graph->image("SceneColor");
         if (!depth || !normal || !albedo || !camera || !direct_light || !tiles || !out) return;
         LightingPush pc{};
-        auto* guide_img = cl.graph->image_resource(DiffuseGIFeature::GUIDE_NAMES[0]) ? cl.graph->image(DiffuseGIFeature::GUIDE_NAMES[0]) : nullptr;
-        auto* diffuse_guide = guide_img && cl.graph->image_resource(DiffuseGIFeature::HALF_GUIDE_NAMES[0]) ? cl.graph->image(DiffuseGIFeature::HALF_GUIDE_NAMES[0]) : nullptr;
-        auto* diffuse_img = diffuse_guide && cl.graph->image_resource(DiffuseGIFeature::OUTPUT_NAME) ? cl.graph->image(DiffuseGIFeature::OUTPUT_NAME) : nullptr;
-        auto* specular_img = diffuse_img && cl.graph->image_resource(SpecularGIFeature::HISTORY_NAMES[0]) ? cl.graph->image(SpecularGIFeature::HISTORY_NAMES[0]) : nullptr;
-        pc.guide_index = guide_img ? guide_img->bindless_sampled : UINT32_MAX;
-        pc.diffuse_index = diffuse_img ? diffuse_img->bindless_sampled : UINT32_MAX;
-        pc.diffuse_guide_index = diffuse_guide ? diffuse_guide->bindless_sampled : UINT32_MAX;
-        pc.specular_index = specular_img ? specular_img->bindless_sampled : UINT32_MAX;
         auto* surface = cl.graph->image("G_Surface");
         pc.surface_index = surface ? surface->bindless_sampled : UINT32_MAX;
         auto* emissive = cl.graph->image("G_Emissive");
@@ -123,13 +103,12 @@ void LightingFeature::_create_lighting_pass()
         auto* ssgi_guide = cl.graph->image_resource(SsgiFeature::GUIDE_NAMES[0]) ? cl.graph->image(SsgiFeature::GUIDE_NAMES[0]) : nullptr;
         pc.ssgi_index = ssgi_light && ssgi_guide ? ssgi_light->bindless_sampled : UINT32_MAX;
         pc.ssgi_guide_index = ssgi_guide ? ssgi_guide->bindless_sampled : UINT32_MAX;
-        auto* irradiance = ctx->frame->irradiance ? cl.graph->image(IRRADIANCE_NAME) : nullptr;
+        auto* irradiance = ctx->view->frame.irradiance ? cl.graph->image(IRRADIANCE_NAME) : nullptr;
         pc.irradiance_slot = irradiance ? irradiance->bindless_storage : UINT32_MAX;
-        pc.contact = ctx->frame->sun_contact ? 1u : 0u;
-        pc.reflections = ctx->frame->reflections ? 1u : 0u;
+        pc.contact = ctx->view->frame.sun_contact ? 1u : 0u;
+        pc.reflections = ctx->view->frame.reflections ? 1u : 0u;
         static const char* NAMES[SHADING_TILE_TYPES] = { "Deferred lighting (sky)", "Deferred lighting (lit)", "Deferred lighting (mixed)" };
-        const bool traced = pc.contact || pc.diffuse_index != UINT32_MAX || pc.specular_index != UINT32_MAX;
-        const uint32_t variant = (ctx->frame->studio ? VARIANT_STUDIO : 0u) | (traced ? VARIANT_TRACED : 0u);
+        const uint32_t variant = (ctx->view->frame.studio ? VARIANT_STUDIO : 0u) | (pc.contact ? VARIANT_CONTACT : 0u);
         for (uint32_t t = 0; t < SHADING_TILE_TYPES; t++) {
             cl.dd->command_bind_pipeline(cl.cmd, lighting_pipes[variant][t]);
             cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
@@ -185,7 +164,7 @@ void LightingFeature::_create_variant(uint32_t p_variant)
     VkShaderModule cs = ctx->dd->shader_create({ .stage = drivers::DeviceDriverVulkan::ShaderStage::COMPUTE, .glsl = (const char*)blob.data, .glsl_size = blob.size, .name = "lighting/deferred_lighting.comp" });
     const VkSpecializationMapEntry entries[4] = { { 0, 0, 4 }, { 1, 4, 4 }, { 2, 8, 4 }, { 3, 12, 4 } };
     for (uint32_t t = 0; t < SHADING_TILE_TYPES; t++) {
-        const uint32_t data[4] = { t, VK_FALSE, (p_variant & VARIANT_STUDIO) ? VK_TRUE : VK_FALSE, (p_variant & VARIANT_TRACED) ? VK_TRUE : VK_FALSE };
+        const uint32_t data[4] = { t, VK_FALSE, (p_variant & VARIANT_STUDIO) ? VK_TRUE : VK_FALSE, (p_variant & VARIANT_CONTACT) ? VK_TRUE : VK_FALSE };
         const VkSpecializationInfo spec{ 4, entries, sizeof(data), data };
         lighting_pipes[p_variant][t] = ctx->dd->compute_pipeline_create({ .compute_shader = cs, .name = NAMES[t], .specialization = &spec });
     }
@@ -217,9 +196,9 @@ void LightingFeature::destroy_resources()
 
 void LightingFeature::build(RenderGraph& g)
 {
-    if (!ctx->frame || !ctx->frame->lit) return;
+    if (!ctx->view->frame.lit) return;
     frame++;
-    if (ctx->frame->dev) {
+    if (ctx->view->frame.dev) {
         if (g.image_resource("G_Depth")) g.add(&dev_pass);
         return;
     }

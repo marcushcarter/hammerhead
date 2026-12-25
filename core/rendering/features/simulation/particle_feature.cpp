@@ -1,6 +1,7 @@
 #include <core/rendering/features/simulation/particle_feature.h>
+#include <core/rendering/render_view.h>
+#include <core/rendering/resources/render_resources.h>
 #include <core/rendering/features/geometry/sdf_feature.h>
-#include <core/rendering/frame_data.h>
 #include <core/rendering/resources/material_cache.h>
 #include <algorithm>
 #include <cstring>
@@ -16,12 +17,12 @@ static VkDeviceSize _align(VkDeviceSize p_size)
 
 bool ParticleFeature::_upload(uint32_t p_slot)
 {
-    ParticleDraws& frame_draws = ctx->frame->particle_draws;
+    ParticleDraws& frame_draws = ctx->view->frame.particle_draws;
     frame_draws = {};
     std::vector<ParticleDraw>& draws = frame_draws.draws;
     sim_active = false;
     if (p_slot >= buffers.size()) return false;
-    const ParticleSim& sim = ctx->frame->particle_sim;
+    const ParticleSim& sim = ctx->view->frame.particle_sim;
     const bool simulate = sim.active && _create_sim_buffers(p_slot);
 
     std::vector<GPUParticleType> types;
@@ -30,13 +31,13 @@ bool ParticleFeature::_upload(uint32_t p_slot)
     uint32_t total = 0;
     const auto add_type = [&](const ParticleBatch& p_batch) {
         const uint32_t segments = std::max(p_batch.segments, 1u);
-        types.push_back({ ctx->materials ? ctx->materials->index_of(p_batch.material) : MATERIAL_DEFAULT, segments, p_batch.flags, 0u });
+        types.push_back({ ctx->resources->materials.index_of(p_batch.material), segments, p_batch.flags, 0u });
         cell_base.push_back((uint32_t)cells.size());
         cells.insert(cells.end(), p_batch.cells.begin(), p_batch.cells.end());
         return segments * 6u;
     };
     if (simulate) sim_vertices = add_type(sim.batch);
-    for (const ParticleBatch& batch : ctx->frame->particles) {
+    for (const ParticleBatch& batch : ctx->view->frame.particles) {
         if (simulate) break;
         const uint32_t count = std::min<uint32_t>((uint32_t)batch.particles.size(), MAX_PARTICLES - total);
         if (count == 0) continue;
@@ -88,7 +89,7 @@ bool ParticleFeature::_upload(uint32_t p_slot)
     }
     uint8_t* out = bytes.data() + particles_offset;
     uint32_t type = 0;
-    for (const ParticleBatch& batch : ctx->frame->particles) {
+    for (const ParticleBatch& batch : ctx->view->frame.particles) {
         if (type >= draws.size()) break;
         if (batch.particles.empty()) continue;
         for (uint32_t i = 0; i < draws[type].count; ++i) {

@@ -1,6 +1,7 @@
 #include <core/rendering/features/geometry/visibility_feature.h>
+#include <core/rendering/render_view.h>
+#include <core/rendering/resources/render_resources.h>
 #include <core/rendering/features/simulation/particle_feature.h>
-#include <core/rendering/frame_data.h>
 #include <core/rendering/resources/geometry_pool.h>
 #include <core/rendering/resources/terrain_cache.h>
 #include <core/base/profiling.h>
@@ -17,14 +18,14 @@ using namespace glm;
 
 void VisibilityFeature::_compact_update(bool p_feedback, const uint64_t* p_demand)
 {
-    const uint64_t bound = std::min<uint64_t>((uint64_t)std::max(1u, ref_capacity) * std::max(1u, ctx->geometry->max_meshlet_tris), COMPACT_INDEX_LIMIT_TRIS);
+    const uint64_t bound = std::min<uint64_t>((uint64_t)std::max(1u, ref_capacity) * std::max(1u, ctx->resources->geometry.max_meshlet_tris), COMPACT_INDEX_LIMIT_TRIS);
     uint32_t target[RASTER_BIN_COUNT];
     uint64_t total = 0;
     bool changed = !compact_indices.buffer;
     for (uint32_t b = 0; b < RASTER_BIN_COUNT; b++) {
         const uint64_t capacity = compact_bin_capacity[b];
         uint64_t t = capacity;
-        if (t == 0) t = b == RASTER_BIN_OPAQUE ? (uint64_t)ctx->graph->width * ctx->graph->height : 0;
+        if (t == 0) t = b == RASTER_BIN_OPAQUE ? (uint64_t)ctx->view->graph.width * ctx->view->graph.height : 0;
 
         if (p_feedback) {
             const uint64_t demand = p_demand[b];
@@ -120,7 +121,7 @@ void VisibilityFeature::_create_clear_visible_pass()
     clear_visible_pass.category = PASS_CATEGORY_CULLING;
     clear_visible_pass.setup = [this](RenderGraph::Builder& b) {
         drivers::DeviceDriverVulkan::BufferCreateInfo visible_ci{};
-        visible_ci.size = (VkDeviceSize)(ctx->frame->instance_count + 1) * sizeof(uint32_t);
+        visible_ci.size = (VkDeviceSize)(ctx->view->frame.instance_count + 1) * sizeof(uint32_t);
         visible_ci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT;
         visible_ci.device_local = true;
         b.create_buffer("VisibleInstances", visible_ci);
@@ -193,8 +194,8 @@ void VisibilityFeature::_create_instance_cull_pass(RenderGraph::Pass& r_pass, bo
         pc.visible_addr = visible->device_address;
         pc.occluded_addr = occluded->device_address;
         pc.candidates_addr = cl.graph->buffer("InstanceCandidates")->device_address;
-        pc.instance_count = ctx->frame->candidate_count;
-        pc.px_per_unit = ctx->frame->screen_px_per_unit;
+        pc.instance_count = ctx->view->frame.candidate_count;
+        pc.px_per_unit = ctx->view->frame.screen_px_per_unit;
         pc.min_screen_radius_px = contribution_culling ? contribution_px : 0.0f;
         pc.hiz_index = hiz->bindless_sampled;
         pc.hiz_mips = hiz->mip_levels;
@@ -205,7 +206,7 @@ void VisibilityFeature::_create_instance_cull_pass(RenderGraph::Pass& r_pass, bo
 
         cl.dd->command_bind_pipeline(cl.cmd, instance_cull_pipe);
         cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
-        cl.dispatch(p_late ? "Instance cull 2" : "Instance cull", (ctx->frame->candidate_count + 63) / 64);
+        cl.dispatch(p_late ? "Instance cull 2" : "Instance cull", (ctx->view->frame.candidate_count + 63) / 64);
     };
 }
 
@@ -286,10 +287,10 @@ void VisibilityFeature::_create_expand_pass(RenderGraph::Pass& r_pass, bool p_la
         pc.visible_addr = cl.graph->buffer(p_late ? "VisibleInstances2" : "VisibleInstances")->device_address;
         pc.meshlet_refs_addr = cl.graph->buffer("MeshletRefs")->device_address;
         pc.meshlet_retest_addr = p_late ? cl.graph->buffer("MeshletRetest")->device_address : 0;
-        pc.px_per_unit = ctx->frame->px_per_unit;
+        pc.px_per_unit = ctx->view->frame.px_per_unit;
         pc.late = p_late ? 1u : 0u;
         pc.ref_capacity = ref_capacity;
-        pc.player_lod_density = ctx->frame->player_lod_density;
+        pc.player_lod_density = ctx->view->frame.player_lod_density;
 
         cl.dd->command_bind_pipeline(cl.cmd, expand_pipe);
         cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
@@ -635,7 +636,7 @@ void VisibilityFeature::_create_terrain_cull_pass(RenderGraph::Pass& r_pass, boo
         pc.terrain_addr = cl.graph->buffer("Terrain")->device_address;
         pc.visible_addr = visible->device_address;
         pc.retest_addr = retest->device_address;
-        pc.patch_count = ctx->terrain->patch_count;
+        pc.patch_count = ctx->resources->terrain.patch_count;
         pc.phase = p_late ? 1u : 0u;
         pc.hiz_index = hiz->bindless_sampled;
         pc.hiz_mips = hiz->mip_levels;
@@ -671,7 +672,7 @@ void VisibilityFeature::_create_particle_passes()
         b.write_buffer(ParticleFeature::ARGS, COMPUTE, READ | WRITE);
     };
     particle_cull_pass.execute = [this](RenderGraph::CommandList& cl) {
-        const ParticleDraws& particles = ctx->frame->particle_draws;
+        const ParticleDraws& particles = ctx->view->frame.particle_draws;
         ParticleFeature::SimPush pc{};
         pc.camera_addr = cl.graph->buffer("Camera")->device_address;
         pc.sim_addr = cl.graph->buffer(ParticleFeature::BUFFER)->device_address + particles.sim_offset;
@@ -682,7 +683,7 @@ void VisibilityFeature::_create_particle_passes()
         const auto* depth = cl.graph->image("G_Depth");
         pc.screen_size[0] = (float)depth->extent.width;
         pc.screen_size[1] = (float)depth->extent.height;
-        pc.px_per_unit = ctx->frame->screen_px_per_unit;
+        pc.px_per_unit = ctx->view->frame.screen_px_per_unit;
         pc.min_radius_px = contribution_culling ? particle_contribution_px : 0.0f;
         pc.hiz_index = hiz->bindless_sampled;
         pc.hiz_mips = hiz->mip_levels;
@@ -728,7 +729,7 @@ void VisibilityFeature::_draw_particles(RenderGraph::CommandList& cl)
     cl.dd->command_render_set_scissor(cl.cmd, {{ {0, 0}, vis->extent }});
     cl.dd->command_bind_pipeline(cl.cmd, wireframe ? particle_wire_pipe : particle_pipe);
     cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
-    const ParticleDraws& particles = ctx->frame->particle_draws;
+    const ParticleDraws& particles = ctx->view->frame.particle_draws;
     if (particles.simulated) {
         cl.draw_indirect("Particles", *cl.graph->buffer(ParticleFeature::ARGS), 0, 1, sizeof(VkDrawIndirectCommand));
         return;
@@ -915,7 +916,7 @@ void VisibilityFeature::_create_visbuffer_compact_pass(RenderGraph::Pass& r_pass
             } tp{ pc.camera_addr, cl.graph->buffer("Terrain")->device_address, patches->device_address, pc.phase, 0u };
             cl.dd->command_bind_pipeline(cl.cmd, wireframe ? terrain_wire_pipe : terrain_pipe);
             cl.dd->command_bind_push_constants(cl.cmd, sizeof(tp), &tp);
-            cl.dd->command_bind_index_buffer(cl.cmd, ctx->terrain->quarter_indices.buffer, 0, VK_INDEX_TYPE_UINT16);
+            cl.dd->command_bind_index_buffer(cl.cmd, ctx->resources->terrain.quarter_indices.buffer, 0, VK_INDEX_TYPE_UINT16);
             cl.draw_indexed_indirect(p_late ? "Terrain 2" : "Terrain", *patches, pc.phase * sizeof(VkDrawIndexedIndirectCommand), 1, sizeof(VkDrawIndexedIndirectCommand));
         }
 
@@ -1055,14 +1056,14 @@ bool VisibilityFeature::_frozen_allocate()
     frozen_visible2 = ctx->dd->buffer_create({ .size = list_size, .usage = usage, .device_local = true, .name = "frozen_visible_meshlets_2" });
     frozen_retest = ctx->dd->buffer_create({ .size = list_size, .usage = usage, .device_local = true, .name = "frozen_meshlet_retest" });
     if (terrain_frame) frozen_terrain = ctx->dd->buffer_create({ .size = TERRAIN_VISIBLE_SIZE, .usage = usage, .device_local = true, .name = "frozen_terrain_patches" });
-    frozen_terrain_patches = terrain_frame ? ctx->terrain->patch_count : 0u;
+    frozen_terrain_patches = terrain_frame ? ctx->resources->terrain.patch_count : 0u;
     bool ok = frozen_refs.buffer && frozen_visible.buffer && frozen_visible2.buffer && frozen_retest.buffer && (!terrain_frame || frozen_terrain.buffer);
     if (!ok) {
         _frozen_release();
         return false;
     }
-    frozen_instance_count = ctx->frame->instance_count;
-    frozen_camera = ctx->frame->camera;
+    frozen_instance_count = ctx->view->frame.instance_count;
+    frozen_camera = ctx->view->frame.camera;
     return true;
 }
 
@@ -1089,7 +1090,7 @@ void VisibilityFeature::_frozen_import(RenderGraph& g, bool p_capture)
 
 void VisibilityFeature::_ref_update(uint32_t p_slot)
 {
-    const uint32_t worst = std::max(1u, ctx->frame->meshlet_ref_capacity);
+    const uint32_t worst = std::max(1u, ctx->view->frame.meshlet_ref_capacity);
     if (p_slot < ref_feedback.size() && ref_feedback_written[p_slot]) {
         RefFeedback fb{};
         ctx->dd->buffer_invalidate(ref_feedback[p_slot], 0, sizeof(RefFeedback));
@@ -1245,8 +1246,8 @@ Error VisibilityFeature::create_pipelines()
     particle_cull_pipe = _compute_pipeline(L"SHADERS_SIMULATION_PARTICLES_CULL_COMP", "simulation/particles/cull.comp");
 
     {
-    ctx->graph->declare_image_format("G_Visibility", VK_FORMAT_R32_UINT);
-    ctx->graph->declare_image_format("G_Depth", VK_FORMAT_D32_SFLOAT);
+    ctx->view->graph.declare_image_format("G_Visibility", VK_FORMAT_R32_UINT);
+    ctx->view->graph.declare_image_format("G_Depth", VK_FORMAT_D32_SFLOAT);
 
     EmbeddedResource::Blob vs_blob = EmbeddedResource::load(L"SHADERS_RASTER_PARTICLE_VERT");
     EmbeddedResource::Blob fs_blob = EmbeddedResource::load(L"SHADERS_RASTER_PARTICLE_FRAG");
@@ -1256,7 +1257,7 @@ Error VisibilityFeature::create_pipelines()
     drivers::DeviceDriverVulkan::GraphicsPipelineCreateInfo ci{};
     ci.vertex_shader = particle_vs;
     ci.fragment_shader = particle_fs;
-    ci.render_pass = ctx->graph->acquire_render_pass(particle_draw_pass);
+    ci.render_pass = ctx->view->graph.acquire_render_pass(particle_draw_pass);
     ci.cull_mode = VK_CULL_MODE_NONE;
     ci.depth_test = true;
     ci.depth_write = true;
@@ -1272,7 +1273,7 @@ Error VisibilityFeature::create_pipelines()
     }
 
     {
-    VkRenderPass rp = ctx->graph->acquire_render_pass(visbuffer_compact_pass);
+    VkRenderPass rp = ctx->view->graph.acquire_render_pass(visbuffer_compact_pass);
     auto shader = [&](const wchar_t* p_resource, drivers::DeviceDriverVulkan::ShaderStage p_stage, const char* p_name) {
         EmbeddedResource::Blob blob = EmbeddedResource::load(p_resource);
         return ctx->dd->shader_create({ .stage = p_stage, .glsl = (const char*)blob.data, .glsl_size = blob.size, .name = p_name });
@@ -1393,24 +1394,24 @@ void VisibilityFeature::destroy_resources()
 
 void VisibilityFeature::build(RenderGraph& g)
 {
-    ctx->frame->culling_frozen = false;
+    ctx->view->frame.culling_frozen = false;
     if (!enabled) {
         hiz_history = false;
         return;
     }
 
-    const uint32_t slot = ctx->graph->current_frame;
-    terrain_frame = g.buffer_resource("TerrainHeights") && ctx->terrain->patch_count > 0;
+    const uint32_t slot = ctx->view->graph.current_frame;
+    terrain_frame = g.buffer_resource("TerrainHeights") && ctx->resources->terrain.patch_count > 0;
     constexpr bool MESH_PATH_READY = false;
     bool ms_active = MESH_PATH_READY && mesh_shading && ctx->dd->capabilities.mesh.mesh_shader;
     bool task_active = ms_active && task_shading && ctx->dd->capabilities.mesh.task_shader;
     compact_raster_frame = !ms_active;
 
-    const bool replay = freeze && frozen_ready && compact_raster_frame && ctx->frame->instance_count >= frozen_instance_count;
+    const bool replay = freeze && frozen_ready && compact_raster_frame && ctx->view->frame.instance_count >= frozen_instance_count;
     if (!replay && (frozen_ready || frozen_refs.buffer)) _frozen_release();
     frozen = replay;
-    ctx->frame->culling_frozen = frozen;
-    terrain_replay = frozen && terrain_frame && frozen_terrain.buffer && frozen_terrain_patches == ctx->terrain->patch_count;
+    ctx->view->frame.culling_frozen = frozen;
+    terrain_replay = frozen && terrain_frame && frozen_terrain.buffer && frozen_terrain_patches == ctx->resources->terrain.patch_count;
     if (!frozen) _ref_update(slot);
 
     const bool want_stats = collect_stats || (ctx->profiling && ctx->profiling->gpu_on());
@@ -1424,10 +1425,10 @@ void VisibilityFeature::build(RenderGraph& g)
 
     const drivers::DeviceDriverVulkan::Image* hiz = g.image("HiZ");
     hiz_ok = hiz && hiz->image && hiz->mip_levels >= HIZ_TILE_MIPS && hiz->mip_levels <= 16 && hiz->extent.width % HIZ_TILE == 0 && hiz->extent.height % HIZ_TILE == 0 && hiz->extent.width / HIZ_TILE <= HIZ_TAIL_MAX && hiz->extent.height / HIZ_TILE <= HIZ_TAIL_MAX;
-    const bool occluders = ctx->frame->candidate_count >= OCCLUSION_MIN_INSTANCES || ctx->frame->meshlet_ref_capacity >= OCCLUSION_MIN_MESHLETS || (terrain_frame && ctx->terrain->patch_count >= OCCLUSION_MIN_PATCHES) || ctx->frame->particle_draws.sim_count >= OCCLUSION_MIN_PARTICLES;
+    const bool occluders = ctx->view->frame.candidate_count >= OCCLUSION_MIN_INSTANCES || ctx->view->frame.meshlet_ref_capacity >= OCCLUSION_MIN_MESHLETS || (terrain_frame && ctx->resources->terrain.patch_count >= OCCLUSION_MIN_PATCHES) || ctx->view->frame.particle_draws.sim_count >= OCCLUSION_MIN_PARTICLES;
     occlusion_frame = occlusion && occluders && !frozen;
     const bool late = occlusion_frame || freeze;
-    hiz_use_prev = occlusion_frame && hiz_ok && hiz_history && ctx->frame->hiz_history_valid;
+    hiz_use_prev = occlusion_frame && hiz_ok && hiz_history && ctx->view->frame.hiz_history_valid;
     hiz_history = occlusion_frame && hiz_ok;
     hiz_build_frame = occlusion_frame && hiz_ok;
 
@@ -1514,7 +1515,7 @@ void VisibilityFeature::build(RenderGraph& g)
         g.add(&freeze_capture_pass);
         frozen_ready = true;
     }
-    const ParticleDraws& particles = ctx->frame->particle_draws;
+    const ParticleDraws& particles = ctx->view->frame.particle_draws;
     if ((particles.simulated || !particles.draws.empty()) && g.buffer_resource(ParticleFeature::BUFFER)) {
         if (particles.simulated && particles.sim_count > 0) g.add(&particle_cull_pass);
         g.add(&particle_draw_pass);

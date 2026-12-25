@@ -1,7 +1,7 @@
 #include <core/physics/physics_world.h>
 #include <core/physics/jolt_bridge.h>
 #include <core/physics/collision_cache.h>
-#include <core/rendering/debug_draw.h>
+#include <core/base/debug_draw.h>
 #include <Jolt/Core/TempAllocator.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>

@@ -1,11 +1,10 @@
 #include <core/rendering/features/editor/debug_view_feature.h>
+#include <core/rendering/render_view.h>
 #include <core/rendering/features/lighting/sun_shadow_feature.h>
 #include <core/rendering/features/geometry/sdf_feature.h>
-#include <core/rendering/features/lighting/radiance_cache_feature.h>
 #include <core/rendering/features/editor/debug_view.h>
 #include <core/rendering/features/post/post_process_feature.h>
 #include <string_view>
-#include <core/rendering/frame_data.h>
 #include <core/rendering/gpu/material.h>
 #include <core/rendering/resources/geometry_pool.h>
 #include <core/io/embedded_resource.h>
@@ -149,8 +148,6 @@ void DebugViewFeature::_create_viewport_resolve_pass()
             b.read_buffer("DirectLight", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_UNIFORM_READ_BIT);
         }
 
-        if (d.inputs & DebugViewInputs::CACHE) RadianceCacheFeature::write(b);
-
         if (d.inputs & DebugViewInputs::GBUFFER) {
             for (const char* name : { "G_Normal", "G_Albedo", "G_Surface", "G_Emissive" }) {
                 if (b.graph->image_resource(name)) b.read_image(name, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
@@ -186,7 +183,7 @@ void DebugViewFeature::_create_viewport_resolve_pass()
         if (d.op == DebugViewOp::OVERDRAW && !overdraw_active) pc.op = INVALID_OP;
         pc.width = out->extent.width;
         pc.height = out->extent.height;
-        pc.px_per_unit = ctx->frame->px_per_unit;
+        pc.px_per_unit = ctx->view->frame.px_per_unit;
 
         pc.camera_addr = cl.graph->buffer("Camera")->device_address;
 
@@ -274,60 +271,6 @@ void DebugViewFeature::_create_viewport_resolve_pass()
             return;
         }
 
-        if (pc.op == (uint32_t)DebugViewOp::GI_SH || pc.op == (uint32_t)DebugViewOp::GI_SH_HISTORY) {
-            struct {
-                VkDeviceAddress camera;
-                uint32_t sh_index;
-                uint32_t op;
-                uint32_t normal_index;
-                uint32_t depth_index;
-                uint32_t out_slot;
-                uint32_t width;
-                uint32_t height;
-            } sh_pc{};
-            auto* normal = cl.graph->image("G_Normal");
-            if (!normal) return;
-            sh_pc.camera = pc.camera_addr;
-            sh_pc.sh_index = pc.src_index;
-            sh_pc.op = pc.op;
-            sh_pc.normal_index = normal->bindless_sampled;
-            sh_pc.depth_index = pc.depth_index;
-            sh_pc.out_slot = pc.out_slot;
-            sh_pc.width = pc.width;
-            sh_pc.height = pc.height;
-            cl.dd->command_bind_pipeline(cl.cmd, sh_debug_pipe);
-            cl.dd->command_bind_push_constants(cl.cmd, sizeof(sh_pc), &sh_pc);
-            cl.dispatch("GI SH debug", gx, gy);
-            return;
-        }
-
-        if (pc.op == (uint32_t)DebugViewOp::RADIANCE_CACHE || pc.op == (uint32_t)DebugViewOp::RADIANCE_CACHE_CELLS) {
-            struct {
-                VkDeviceAddress camera;
-                VkDeviceAddress cache;
-                uint32_t depth_index;
-                uint32_t normal_index;
-                uint32_t out_slot;
-                uint32_t op;
-                uint32_t width;
-                uint32_t height;
-            } cache_pc{};
-            auto* normal = cl.graph->image("G_Normal");
-            if (!normal) return;
-            cache_pc.camera = pc.camera_addr;
-            cache_pc.cache = RadianceCacheFeature::address(cl);
-            cache_pc.depth_index = pc.depth_index;
-            cache_pc.normal_index = normal->bindless_sampled;
-            cache_pc.out_slot = pc.out_slot;
-            cache_pc.op = pc.op;
-            cache_pc.width = pc.width;
-            cache_pc.height = pc.height;
-            cl.dd->command_bind_pipeline(cl.cmd, cache_debug_pipe);
-            cl.dd->command_bind_push_constants(cl.cmd, sizeof(cache_pc), &cache_pc);
-            cl.dispatch("Radiance cache debug", gx, gy);
-            return;
-        }
-
         if (pc.op == (uint32_t)DebugViewOp::COPY) {
             struct {
                 uint32_t src_index;
@@ -360,11 +303,9 @@ Error DebugViewFeature::create_pipelines()
     viewport_copy_pipe = _compute_pipeline(L"SHADERS_EDITOR_VIEWPORT_COPY_COMP", "editor/viewport_copy.comp");
     shadow_debug_pipe = _compute_pipeline(L"SHADERS_EDITOR_SHADOW_DEBUG_COMP", "editor/shadow_debug.comp");
     sdf_debug_pipe = _compute_pipeline(L"SHADERS_EDITOR_SDF_DEBUG_COMP", "editor/sdf_debug.comp");
-    sh_debug_pipe = _compute_pipeline(L"SHADERS_EDITOR_GI_SH_DEBUG_COMP", "editor/gi_sh_debug.comp");
-    cache_debug_pipe = _compute_pipeline(L"SHADERS_EDITOR_RADIANCE_CACHE_DEBUG_COMP", "editor/radiance_cache_debug.comp");
 
     {
-    VkRenderPass rp = ctx->graph->acquire_render_pass(overdraw_raster_pass);
+    VkRenderPass rp = ctx->view->graph.acquire_render_pass(overdraw_raster_pass);
     EmbeddedResource::Blob vs_blob = EmbeddedResource::load(L"SHADERS_RASTER_VISBUFFER_COMPACT_VERT");
     EmbeddedResource::Blob fs_blob = EmbeddedResource::load(L"SHADERS_EDITOR_OVERDRAW_FRAG");
     VkShaderModule vs = ctx->dd->shader_create({ .stage = drivers::DeviceDriverVulkan::ShaderStage::VERTEX, .glsl = (const char*)vs_blob.data, .glsl_size = vs_blob.size, .name = "raster/visbuffer_compact.vert" });
@@ -397,8 +338,6 @@ void DebugViewFeature::destroy_resources()
     ctx->dd->pipeline_free(viewport_copy_pipe);
     ctx->dd->pipeline_free(shadow_debug_pipe);
     ctx->dd->pipeline_free(sdf_debug_pipe);
-    ctx->dd->pipeline_free(cache_debug_pipe);
-    ctx->dd->pipeline_free(sh_debug_pipe);
 }
 
 void DebugViewFeature::build(RenderGraph& g)

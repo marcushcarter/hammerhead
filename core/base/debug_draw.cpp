@@ -1,4 +1,4 @@
-#include <core/rendering/debug_draw.h>
+#include <core/base/debug_draw.h>
 #include <glm/gtc/constants.hpp>
 #include <algorithm>
 #include <cmath>

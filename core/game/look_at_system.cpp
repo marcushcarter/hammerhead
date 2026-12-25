@@ -53,7 +53,7 @@ void LookAtSystem::_gather(const Scene& p_world)
         if (!p_point.enabled || p_point.priority <= 0.0f || p_point.radius <= 0.0f) return;
         vec4 local = vec4(p_point.offset, 1.0f);
         const PoseComponent* pose = p_point.head ? p_world.try_get<PoseComponent>(p_entity) : nullptr;
-        const SkeletonCache::Entry* entry = pose ? renderer->skeletons.get(pose->skeleton) : nullptr;
+        const SkeletonCache::Entry* entry = pose ? renderer->resources.skeletons.get(pose->skeleton) : nullptr;
         if (entry) {
             const CameraComponent* cam = p_world.try_get<CameraComponent>(p_entity);
             const int32_t head = skeleton_find_head(entry->skeleton, cam ? cam->head_bone : nullptr);
@@ -180,7 +180,7 @@ void LookAtSystem::update(GameSession& r_session, float p_dt)
     for (Entity e : entities) {
         if (!world.has<CharacterComponent>(e)) continue;
         PoseComponent& pose = *world.try_get<PoseComponent>(e);
-        const SkeletonCache::Entry* entry = renderer->skeletons.get(pose.skeleton);
+        const SkeletonCache::Entry* entry = renderer->resources.skeletons.get(pose.skeleton);
         if (!entry || entry->skeleton.joint_count() == 0 || pose.local.size() != entry->skeleton.joint_count()) continue;
         Looker& l = lookers[_key(e)];
         l.seen = true;

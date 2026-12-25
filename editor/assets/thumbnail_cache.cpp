@@ -129,8 +129,8 @@ void ThumbnailCache::close(EditorContext& ctx)
     animations.clear();
 
     if (ctx.renderer) {
-        ctx.renderer->mesh_slots.unload(preview_sphere);
-        ctx.renderer->mesh_slots.unload(preview_mesh);
+        ctx.renderer->resources.mesh_slots.unload(preview_sphere);
+        ctx.renderer->resources.mesh_slots.unload(preview_mesh);
     }
     if (path) {
         path->destroy_resources();
@@ -149,7 +149,6 @@ static UserSettings _max_settings()
     UserSettings s;
     s.preset = (int)settings_presets.size();
     s.upscale_resolution = 0;
-    s.ray_tracing = 1;
     for (SettingValue v : { &UserSettings::model_quality, &UserSettings::shadow_quality, &UserSettings::lighting_quality, &UserSettings::reflection_quality }) {
         const Setting* setting = settings_find(v);
         s.*v = setting ? (int)setting->levels.size() - 1 : 0;
@@ -266,7 +265,7 @@ void ThumbnailCache::_collect(EditorContext& ctx, bool p_all)
     }
     if (ctx.renderer && !p_all) {
         for (auto it = texture_views.begin(); it != texture_views.end();) {
-            const Texture* tex = ctx.renderer->textures.get(it->first);
+            const Texture* tex = ctx.renderer->resources.textures.get(it->first);
             if (tex && tex->image.image == it->second.image) {
                 ++it;
                 continue;
@@ -307,7 +306,7 @@ void ThumbnailCache::_retire_view(EditorContext& ctx, VkImageView p_view)
 
 VkImageView ThumbnailCache::_texture_view(EditorContext& ctx, Guid p_guid)
 {
-    const Texture* tex = ctx.renderer->textures.get(p_guid);
+    const Texture* tex = ctx.renderer->resources.textures.get(p_guid);
     if (!tex) return VK_NULL_HANDLE;
     const drivers::DeviceDriverVulkan::Image& image = tex->image;
     const uint32_t channels = TextureViewer::channel_count(image.format);
@@ -535,34 +534,34 @@ ThumbnailCache::Readiness ThumbnailCache::_ready(EditorContext& ctx, const Job& 
     for (const Guid mesh : meshes) {
         if (mesh == BuiltinMeshes::SPHERE) {
             if (!BuiltinMeshes::ensure_sphere()) return FAIL;
-            r.geometry.load(BuiltinMeshes::SPHERE, BuiltinMeshes::sphere_bin());
-        } else if (!r.geometry.get(r.geometry.find(mesh))) {
+            r.resources.geometry.load(BuiltinMeshes::SPHERE, BuiltinMeshes::sphere_bin());
+        } else if (!r.resources.geometry.get(r.resources.geometry.find(mesh))) {
             const std::filesystem::path bin = _content_file(ctx, mesh);
             if (_stamp(bin) == STAMP_MISSING) return FAIL;
-            r.geometry.load(mesh, bin);
+            r.resources.geometry.load(mesh, bin);
         }
-        const uint32_t mesh_id = r.geometry.find(mesh);
-        if (!r.geometry.get(mesh_id)) return FAIL;
-        r.geometry.require(mesh_id);
-        settling = settling || !r.geometry.settled(mesh_id);
+        const uint32_t mesh_id = r.resources.geometry.find(mesh);
+        if (!r.resources.geometry.get(mesh_id)) return FAIL;
+        r.resources.geometry.require(mesh_id);
+        settling = settling || !r.resources.geometry.settled(mesh_id);
     }
     if (settling) return WAIT;
 
     for (Guid t : p_job.textures) {
-        if (r.textures.get(t)) continue;
+        if (r.resources.textures.get(t)) continue;
         const std::filesystem::path bin = _content_file(ctx, t);
         if (_stamp(bin) == STAMP_MISSING) continue;
-        r.textures.load(t, bin);
-        if (!r.textures.get(t)) return WAIT;
+        r.resources.textures.load(t, bin);
+        if (!r.resources.textures.get(t)) return WAIT;
     }
 
     for (Guid g : p_job.materials) {
         if (!g.valid()) continue;
         auto parsed = materials.find(g);
         if (parsed == materials.end() || parsed->second.material.guid != g) continue;
-        auto cached = r.materials.by_guid.find(g);
-        if (cached == r.materials.by_guid.end()) {
-            r.materials.set(parsed->second.material);
+        auto cached = r.resources.materials.by_guid.find(g);
+        if (cached == r.resources.materials.by_guid.end()) {
+            r.resources.materials.set(parsed->second.material);
             return WAIT;
         }
         if (cached->second.material != parsed->second.material) return WAIT;
@@ -572,9 +571,9 @@ ThumbnailCache::Readiness ThumbnailCache::_ready(EditorContext& ctx, const Job& 
     for (const Guid model : model_list) {
         auto parsed = parsed_meshes.find(model);
         if (parsed == parsed_meshes.end() || parsed->second.guid != model) return FAIL;
-        const MeshSlotCache::Entry* cached = r.mesh_slots.get(model);
+        const MeshSlotCache::Entry* cached = r.resources.mesh_slots.get(model);
         if (!cached || cached->mesh != model || cached->materials != parsed->second.materials) {
-            r.mesh_slots.load(_asset_file(ctx, model));
+            r.resources.mesh_slots.load(_asset_file(ctx, model));
             loading = true;
         }
     }
@@ -687,7 +686,7 @@ void ThumbnailCache::_start_next(EditorContext& ctx)
         rig.apply(world, entity);
         vec3 center(0.0f);
         float bounds_radius = next.radius;
-        const bool has_mesh = particle ? true : tmpl ? _template_bounds(ctx, next, center, bounds_radius) : rig.bounds(r.geometry, next.mesh, center, bounds_radius);
+        const bool has_mesh = particle ? true : tmpl ? _template_bounds(ctx, next, center, bounds_radius) : rig.bounds(r.resources.geometry, next.mesh, center, bounds_radius);
         if (!has_mesh) continue;
         const float fov = glm::radians(CAMERA_FOV_DEG);
         if (next.type == AssetType::MATERIAL) bounds_radius = BuiltinMeshes::SPHERE_RADIUS;
@@ -702,7 +701,7 @@ void ThumbnailCache::_start_next(EditorContext& ctx)
         next.camera.near_z = std::max(distance - radius * 1.5f, distance * 0.01f);
         next.camera.far_z = distance + radius * 2.0f;
 
-        if (next.type != AssetType::MESH && !tmpl && !particle) r.mesh_slots.set(next.model, next.mesh, next.materials);
+        if (next.type != AssetType::MESH && !tmpl && !particle) r.resources.mesh_slots.set(next.model, next.mesh, next.materials);
         if (MeshInstanceComponent* mc = world.try_get<MeshInstanceComponent>(entity); mc && mc->mesh != next.model) {
             mc->mesh = next.model;
             world.touch(entity);
@@ -717,7 +716,7 @@ void ThumbnailCache::_start_next(EditorContext& ctx)
 
 bool ThumbnailCache::_template_bounds(EditorContext& ctx, const Job& p_job, vec3& r_center, float& r_radius) const
 {
-    const GeometryPool& geometry = ctx.renderer->geometry;
+    const GeometryPool& geometry = ctx.renderer->resources.geometry;
     vec3 lo(FLT_MAX);
     vec3 hi(-FLT_MAX);
     bool any = false;
@@ -763,7 +762,7 @@ void ThumbnailCache::_render(EditorContext& ctx)
         render_view.camera_cut_pending = true;
         path->capture.restart = true;
     }
-    render_view.hide_sky = std::none_of(job.materials.begin(), job.materials.end(), [&](Guid g) { return (r.materials.bin_of(r.materials.index_of(g)) & RASTER_BIN_TRANSLUCENT) != 0; });
+    render_view.hide_sky = std::none_of(job.materials.begin(), job.materials.end(), [&](Guid g) { return (r.resources.materials.bin_of(r.resources.materials.index_of(g)) & RASTER_BIN_TRANSLUCENT) != 0; });
     const bool last = job.warm >= WARMUP_FRAMES;
     job.ticket = last ? ++ticket_serial : 0;
     path->capture.request = job.ticket;

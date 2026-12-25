@@ -125,6 +125,7 @@ struct RenderGraph
     ImageResource* image_resource_by_id(uint64_t p_name_id);
     void import_image(std::string_view p_name, drivers::DeviceDriverVulkan::Image* p_image, VkImageLayout p_final_layout, VkPipelineStageFlags2 p_final_stage, VkAccessFlags2 p_final_access, bool p_preserve = false, bool p_output = false);
     void create_image(std::string_view p_name, const drivers::DeviceDriverVulkan::ImageCreateInfo& p_create_info);
+    void export_image(std::string_view p_name);
     void declare_image_format(std::string_view p_name, VkFormat p_format);
 
     // ----- BUFFER -----

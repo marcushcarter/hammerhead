@@ -1,6 +1,6 @@
 #include <core/application/application.h>
 #include <core/rendering/render_path/render_path.h>
-#include <core/rendering/debug_draw.h>
+#include <core/base/debug_draw.h>
 #include <core/physics/physics_world.h>
 #include <core/io/path.h>
 #include <core/version.h>

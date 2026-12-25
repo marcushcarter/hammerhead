@@ -66,9 +66,9 @@ void GpuProfilerPanel::_copy_report(EditorContext& ctx)
 
     str_appendf(out, "\n--- Scene ---\n");
     str_appendf(out, "Instances: %u (static %u), meshlet ref capacity: %u\n", v.frame.instance_count, (uint32_t)v.cache.static_insts.instances.size(), v.frame.meshlet_ref_capacity);
-    str_appendf(out, "Meshes loaded: %zu, meshlet pool extent: %u\n", r.geometry.mesh_guids.size() - r.geometry.free_meshes.size(), r.geometry.meshlet_extent);
+    str_appendf(out, "Meshes loaded: %zu, meshlet pool extent: %u\n", r.resources.geometry.mesh_guids.size() - r.resources.geometry.free_meshes.size(), r.resources.geometry.meshlet_extent);
     {
-        const GeometryPool::StreamStats& st = r.geometry.stream_stats;
+        const GeometryPool::StreamStats& st = r.resources.geometry.stream_stats;
         str_appendf(out, "Streaming: %.1f / %.1f MB, pages %u / %u, in flight %u, failed %u\n", (double)st.resident_bytes / (1024.0 * 1024.0), (double)st.budget_bytes / (1024.0 * 1024.0), st.resident_pages, st.streamed_pages, st.in_flight, st.failed_pages);
         str_appendf(out, "Streaming frame: requests %u, loads %u, evictions %u, uploaded %.1f KB\n", st.requests, st.loads, st.evictions, (double)st.uploaded_bytes / 1024.0);
     }

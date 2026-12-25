@@ -372,8 +372,8 @@ void builtin_shapes_prepare(const Project& p_project, Renderer& r_renderer)
         ShapeMesh shape;
         g_volumes[i] = _build(kind, shape);
         if (!_cooked(bin, mesh) && !_cook(kind, shape, dir / (std::string(BUILTIN_NAMES[i]) + ".mesh"), bin)) continue;
-        if (r_renderer.geometry.find(mesh) == GeometryPool::INVALID_MESH) r_renderer.geometry.load(mesh, bin);
-        r_renderer.mesh_slots.set(mesh, mesh, {});
+        if (r_renderer.resources.geometry.find(mesh) == GeometryPool::INVALID_MESH) r_renderer.resources.geometry.load(mesh, bin);
+        r_renderer.resources.mesh_slots.set(mesh, mesh, {});
     }
 }
 

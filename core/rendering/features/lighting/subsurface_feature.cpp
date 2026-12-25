@@ -1,6 +1,6 @@
 #include <core/rendering/features/lighting/subsurface_feature.h>
+#include <core/rendering/render_view.h>
 #include <core/rendering/features/lighting/lighting_feature.h>
-#include <core/rendering/frame_data.h>
 #include <core/rendering/gpu/material.h>
 
 namespace hh {
@@ -32,7 +32,7 @@ void SubsurfaceFeature::_create_pass(RenderGraph::Pass& r_pass, bool p_composite
         b.read_buffer("Camera", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_UNIFORM_READ_BIT);
         if (p_composite) {
             b.write_image("SceneColor", VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-            if (ctx->frame->irradiance) b.write_image(LightingFeature::IRRADIANCE_NAME, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+            if (ctx->view->frame.irradiance) b.write_image(LightingFeature::IRRADIANCE_NAME, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
         } else {
             _create_image(b, BLUR_NAME);
             b.write_image(BLUR_NAME, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
@@ -48,7 +48,7 @@ void SubsurfaceFeature::_create_pass(RenderGraph::Pass& r_pass, bool p_composite
         auto* camera = cl.graph->buffer("Camera");
         auto* tiles = cl.graph->buffer("ShadingTiles");
         if (!light || !surface || !custom || !albedo || !depth || !out || !camera || !tiles) return;
-        auto* irradiance = p_composite && ctx->frame->irradiance ? cl.graph->image(LightingFeature::IRRADIANCE_NAME) : nullptr;
+        auto* irradiance = p_composite && ctx->view->frame.irradiance ? cl.graph->image(LightingFeature::IRRADIANCE_NAME) : nullptr;
         struct Push {
             VkDeviceAddress camera_addr;
             VkDeviceAddress tiles_addr;
@@ -98,7 +98,7 @@ void SubsurfaceFeature::destroy_resources()
 
 void SubsurfaceFeature::build(RenderGraph& g)
 {
-    if (!ctx->frame || !ctx->frame->lit || ctx->frame->dev) return;
+    if (!ctx->view->frame.lit || ctx->view->frame.dev) return;
     if (!g.image_resource(LIGHT_NAME) || !g.image_resource("SceneColor") || !g.image_resource("G_Surface") || !g.image_resource("G_Emissive") || !g.image_resource("G_Depth")) return;
     frame++;
     g.add(&blur_pass);

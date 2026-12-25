@@ -1,4 +1,5 @@
 #include <core/rendering/features/present/imgui_feature.h>
+#include <core/rendering/render_view.h>
 #include <drivers/vulkan/device_driver_vulkan.h>
 #include <drivers/imgui/imgui_driver.h>
 #include <core/rendering/render_graph.h>
@@ -42,7 +43,7 @@ void ImGuiFeature::_create_hdr_pipeline()
         if (vkCreatePipelineLayout(device, &layout_ci, nullptr, &hdr_layout) != VK_SUCCESS) return;
     }
 
-    VkRenderPass rp = ctx->graph->acquire_render_pass(ui_pass);
+    VkRenderPass rp = ctx->view->graph.acquire_render_pass(ui_pass);
     hdr_format = ctx->dd->swapchain.format;
     EmbeddedResource::Blob vs_blob = EmbeddedResource::load(L"SHADERS_PRESENT_IMGUI_HDR_VERT");
     EmbeddedResource::Blob fs_blob = EmbeddedResource::load(L"SHADERS_PRESENT_IMGUI_HDR_FRAG");

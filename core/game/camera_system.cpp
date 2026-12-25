@@ -74,7 +74,7 @@ vec3 CameraSystem::_eye_target(Scene& p_world) const
     vec3 head = vec3(model[3]) + CAMERA_UP * cam.pivot_height;
     const PoseComponent* pose = p_world.try_get<PoseComponent>(target);
     if (renderer && pose && !pose->joints.empty()) {
-        if (const SkeletonCache::Entry* skeleton = renderer->skeletons.get(pose->skeleton)) {
+        if (const SkeletonCache::Entry* skeleton = renderer->resources.skeletons.get(pose->skeleton)) {
             const int32_t j = skeleton_find_head(skeleton->skeleton, cam.head_bone);
             if (j != SKELETON_NO_JOINT && j < (int32_t)pose->joints.size()) head = vec3(model * pose->joints[j][3]);
         }
@@ -250,7 +250,7 @@ bool CameraSystem::_head_rotation(Scene& p_world, quat& r_rotation) const
     const CameraComponent* cam = p_world.try_get<CameraComponent>(target);
     const PoseComponent* pose = p_world.try_get<PoseComponent>(target);
     if (!renderer || !cam || !pose || pose->joints.empty()) return false;
-    const SkeletonCache::Entry* skeleton = renderer->skeletons.get(pose->skeleton);
+    const SkeletonCache::Entry* skeleton = renderer->resources.skeletons.get(pose->skeleton);
     if (!skeleton) return false;
     const int32_t j = skeleton_find_head(skeleton->skeleton, cam->head_bone);
     if (j == SKELETON_NO_JOINT || j >= (int32_t)pose->joints.size()) return false;

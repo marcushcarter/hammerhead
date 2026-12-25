@@ -55,10 +55,10 @@ void debug_draw_entity_bones(DebugDraw& r_draw, const Scene& p_world, const Rend
     const PoseComponent* pose = p_world.try_get<PoseComponent>(p_entity);
     if (!model_c || !pose || pose->skin.empty()) return;
     uint32_t mesh_index, slot_base;
-    p_renderer.mesh_slots.lookup(model_c->mesh, mesh_index, slot_base);
-    const MeshRig* rig = p_renderer.geometry.rig(mesh_index);
+    p_renderer.resources.mesh_slots.lookup(model_c->mesh, mesh_index, slot_base);
+    const MeshRig* rig = p_renderer.resources.geometry.rig(mesh_index);
     if (!rig) return;
-    const SkeletonCache::Entry* entry = p_renderer.skeletons.get(rig->skeleton);
+    const SkeletonCache::Entry* entry = p_renderer.resources.skeletons.get(rig->skeleton);
     if (!entry) return;
     const Skeleton& skeleton = entry->skeleton;
 

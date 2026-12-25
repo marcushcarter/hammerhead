@@ -124,7 +124,6 @@ struct SdfFeature : Feature
     bool upload_static = false;
     bool upload_dynamic = false;
     bool active = false;
-    bool gi = false;
 
     static void read(RenderGraph::Builder& b, VkPipelineStageFlags2 p_stage = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
     static VkDeviceAddress address(RenderGraph::CommandList& cl);

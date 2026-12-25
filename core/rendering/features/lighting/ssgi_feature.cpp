@@ -1,24 +1,21 @@
 #include <core/rendering/features/lighting/ssgi_feature.h>
-#include <core/rendering/frame_data.h>
+#include <core/rendering/render_view.h>
 #include <algorithm>
 
 namespace hh {
 
 static constexpr uint32_t SSGI_BLOCK = 2;
+static constexpr VkPipelineStageFlags2 COMPUTE = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
 
 Error SsgiFeature::create_resources()
 {
     pass.name = "SSGI";
     pass.category = PASS_CATEGORY_GI;
     pass.setup = [this](RenderGraph::Builder& b) {
-        for (const char* name : { "G_Depth", "G_Normal", "G_Motion", COLOR_NAMES[1], LIGHT_NAMES[1], GUIDE_NAMES[1] }) gi_read(b, name);
-        b.read_buffer("Camera", GI_COMPUTE, VK_ACCESS_2_UNIFORM_READ_BIT);
-        gi_write(b, LIGHT_NAMES[0]);
-        gi_write(b, GUIDE_NAMES[0]);
-        if (output_mask) {
-            b.create_image(MASK_NAME, gi_block_image(MASK_NAME, b.graph->width, b.graph->height, SSGI_BLOCK, VK_FORMAT_R32G32_UINT));
-            gi_write(b, MASK_NAME);
-        }
+        for (const char* name : { "G_Depth", "G_Normal", "G_Motion", COLOR_NAMES[1], LIGHT_NAMES[1], GUIDE_NAMES[1] }) b.read_image(name, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COMPUTE, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+        b.read_buffer("Camera", COMPUTE, VK_ACCESS_2_UNIFORM_READ_BIT);
+        b.write_image(LIGHT_NAMES[0], VK_IMAGE_LAYOUT_GENERAL, COMPUTE, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+        b.write_image(GUIDE_NAMES[0], VK_IMAGE_LAYOUT_GENERAL, COMPUTE, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
     };
     pass.execute = [this](RenderGraph::CommandList& cl) {
         auto* depth = cl.graph->image("G_Depth");
@@ -29,7 +26,6 @@ Error SsgiFeature::create_resources()
         auto* prev_guide = cl.graph->image(GUIDE_NAMES[1]);
         auto* out = cl.graph->image(LIGHT_NAMES[0]);
         auto* out_guide = cl.graph->image(GUIDE_NAMES[0]);
-        auto* mask = output_mask ? cl.graph->image(MASK_NAME) : nullptr;
         auto* camera = cl.graph->buffer("Camera");
         if (!depth || !normal || !motion || !prev_color || !prev_light || !prev_guide || !out || !out_guide || !camera) return;
         struct Push {
@@ -43,16 +39,15 @@ Error SsgiFeature::create_resources()
             uint32_t prev_guide_index;
             uint32_t out_slot;
             uint32_t guide_slot;
-            uint32_t mask_slot;
             uint32_t frame;
             uint32_t width;
             uint32_t height;
             float color_scale;
-        } pc{ camera->device_address, depth->bindless_sampled, normal->bindless_sampled, motion->bindless_sampled, history_valid ? prev_color->bindless_sampled : UINT32_MAX, cl.dd->default_sampler.bindless_sampler, history_valid ? prev_light->bindless_sampled : UINT32_MAX, prev_guide->bindless_sampled, out->bindless_storage, out_guide->bindless_storage, mask ? mask->bindless_storage : UINT32_MAX, frame, cl.graph->width, cl.graph->height, color_scale };
+        } pc{ camera->device_address, depth->bindless_sampled, normal->bindless_sampled, motion->bindless_sampled, history_valid ? prev_color->bindless_sampled : UINT32_MAX, cl.dd->default_sampler.bindless_sampler, history_valid ? prev_light->bindless_sampled : UINT32_MAX, prev_guide->bindless_sampled, out->bindless_storage, out_guide->bindless_storage, frame, cl.graph->width, cl.graph->height, color_scale };
         static_assert(sizeof(Push) <= drivers::DeviceDriverVulkan::BindlessHeap::PUSH_CONSTANT_SIZE);
         cl.dd->command_bind_pipeline(cl.cmd, pipe);
         cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
-        cl.dispatch("SSGI", gi_groups(out->extent.width), gi_groups(out->extent.height));
+        cl.dispatch("SSGI", (out->extent.width + 7) / 8, (out->extent.height + 7) / 8);
     };
     return Error::OK;
 }
@@ -69,9 +64,9 @@ void SsgiFeature::destroy_resources()
     pipe = {};
     persistent.collect(ctx, 0, true);
     for (uint32_t i = 0; i < 2; i++) {
-        GiPersistent::release(ctx, light[i]);
-        GiPersistent::release(ctx, guide[i]);
-        GiPersistent::release(ctx, color[i]);
+        PersistentImages::release(ctx, light[i]);
+        PersistentImages::release(ctx, guide[i]);
+        PersistentImages::release(ctx, color[i]);
     }
     written = history_valid = false;
 }
@@ -93,8 +88,8 @@ bool SsgiFeature::_fit(RenderGraph& g)
 
 void SsgiFeature::build(RenderGraph& g)
 {
-    const FrameData* f = ctx->frame;
-    if (!f || !f->lit || f->dev || !pipe.pipeline || g.width == 0 || g.height == 0 || !g.image_resource("G_Depth") || !g.image_resource("G_Normal") || !g.image_resource("G_Motion")) {
+    const FrameData& f = ctx->view->frame;
+    if (!f.lit || f.dev || !pipe.pipeline || g.width == 0 || g.height == 0 || !g.image_resource("G_Depth") || !g.image_resource("G_Normal") || !g.image_resource("G_Motion")) {
         written = false;
         return;
     }
@@ -103,17 +98,17 @@ void SsgiFeature::build(RenderGraph& g)
         written = false;
         return;
     }
-    history_valid = written && f->hiz_history_valid;
+    history_valid = written && f.hiz_history_valid;
     written = true;
     color_scale = 1.0f / std::max(exposure, 1e-8f);
-    exposure = f->camera.pre_exposure;
+    exposure = f.camera.pre_exposure;
     parity ^= 1u;
     frame++;
     for (uint32_t i = 0; i < 2; i++) {
         const uint32_t slot = parity ^ i;
-        g.import_image(LIGHT_NAMES[i], &light[slot], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, GI_COMPUTE, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, true);
-        g.import_image(GUIDE_NAMES[i], &guide[slot], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, GI_COMPUTE, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, true);
-        g.import_image(COLOR_NAMES[i], &color[slot], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, GI_COMPUTE, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, true);
+        g.import_image(LIGHT_NAMES[i], &light[slot], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COMPUTE, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, true);
+        g.import_image(GUIDE_NAMES[i], &guide[slot], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COMPUTE, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, true);
+        g.import_image(COLOR_NAMES[i], &color[slot], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COMPUTE, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, true);
     }
     g.add(&pass);
 }
