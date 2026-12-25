@@ -71,9 +71,14 @@ void main() {
         const float priority = mesh.bounds_sphere.w * scale * pc.px_per_unit / max(length(center - cam), 1e-3);
         const MeshLod want_lod = pc.geometry.lods.data[mesh.lod_base + want];
         for (uint p = lid; p < want_lod.page_count; p += gl_WorkGroupSize.x) request_page(mesh.page_base + want_lod.page_first + p, priority);
+        if (need != want) {
+            const MeshLod need_lod = pc.geometry.lods.data[mesh.lod_base + need];
+            for (uint p = lid; p < need_lod.page_count; p += gl_WorkGroupSize.x) request_page(mesh.page_base + need_lod.page_first + p, priority);
+        }
 
         draw = mesh.lod_count - 1u;
-        for (uint l = need; l < mesh.lod_count; l++) {
+        for (uint s = 0u; s + 1u < mesh.lod_count; s++) {
+            const uint l = lod_fallback(need, s);
             barrier();
             if (lid == 0u) s_absent = 0u;
             barrier();
@@ -87,7 +92,7 @@ void main() {
                 break;
             }
         }
-        if (draw != want) {
+        if (draw > need) {
             const MeshLod draw_lod = pc.geometry.lods.data[mesh.lod_base + draw];
             for (uint p = lid; p < draw_lod.page_count; p += gl_WorkGroupSize.x) request_page(mesh.page_base + draw_lod.page_first + p, priority);
         }

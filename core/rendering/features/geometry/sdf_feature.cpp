@@ -1,4 +1,5 @@
 #include <core/rendering/features/geometry/sdf_feature.h>
+#include <core/base/cpu_profiler.h>
 #include <core/rendering/view/render_view.h>
 #include <core/rendering/resources/render_resources.h>
 #include <core/rendering/resources/geometry_pool.h>
@@ -597,9 +598,13 @@ void SdfFeature::build(RenderGraph& g)
     if (ctx->view->static_instances.version != static_version || ctx->resources->geometry.version != geometry_version) {
         static_version = ctx->view->static_instances.version;
         geometry_version = ctx->resources->geometry.version;
+        const CpuScope scope("SDF Static Gather");
         _gather_static();
     }
-    _gather_dynamic();
+    {
+        const CpuScope scope("SDF Dynamic Gather");
+        _gather_dynamic();
+    }
     _ensure_instances((uint32_t)cpu_instances.size());
     const uint64_t terrain = ctx->resources->terrain.signature;
     if (terrain != terrain_signature) {

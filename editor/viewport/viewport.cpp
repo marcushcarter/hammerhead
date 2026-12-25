@@ -305,7 +305,7 @@ void Viewport::_draw_image(EditorContext& ctx, ImVec2 p_pos, ImVec2 p_size)
         _submit_debug_draw(ctx, live);
     }
 
-    const char* vp_image = ctx.render_path ? ctx.render_path->ui.viewport_image(ctx.renderer->main_view.graph) : nullptr;
+    const char* vp_image = ctx.render_path && !ctx.renderer->main_view.near_field_only ? ctx.render_path->ui.viewport_image(ctx.renderer->main_view.graph) : nullptr;
     RenderGraph::ImageResource* sel = vp_image ? ctx.renderer->main_view.graph.image_resource(vp_image) : nullptr;
     VkImageView sel_view = VK_NULL_HANDLE;
     if (sel && sel->image && sel->image->state.layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) sel_view = sel->image->image_view;

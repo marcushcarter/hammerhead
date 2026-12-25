@@ -1,6 +1,7 @@
 #include <editor/documents/scene/editor_spawn.h>
 #include <editor/documents/scene/editor_selection.h>
 #include <editor/application/editor_context.h>
+#include <editor/viewport/orbit_camera.h>
 #include <core/scene/components.h>
 #include <core/rendering/renderer.h>
 #include <core/assets/mesh.h>
@@ -22,7 +23,7 @@ static bool _mesh_skinned(EditorContext& ctx, Guid p_mesh)
 Entity editor_spawn(EditorContext& ctx, SpawnType p_type, Entity p_parent, Guid p_mesh, const vec3* p_position)
 {
     Scene& world = *ctx.scene;
-    const Camera& cam = ctx.renderer->main_view.camera;
+    const Camera& cam = ctx.renderer->main_view.near_field_only && ctx.editor_camera ? ctx.editor_camera->camera : ctx.renderer->main_view.camera;
 
     const Entity e = world.create_persistent(Guid::generate());
     NameComponent name{};

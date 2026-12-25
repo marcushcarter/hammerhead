@@ -14,6 +14,7 @@ Error ImGuiDriver::initialize(const ImGuiDriverCreateInfo& p_create_info)
     using enum Error;
 
     device = p_create_info.device;
+    submission = p_create_info.submission;
 
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
@@ -105,7 +106,16 @@ void ImGuiDriver::render()
 
 void ImGuiDriver::record_commands(VkCommandBuffer p_cmd, VkPipeline p_pipeline)
 {
-    if (ImDrawData* draw_data = ImGui::GetDrawData()) ImGui_ImplVulkan_RenderDrawData(draw_data, p_cmd, p_pipeline);
+    ImDrawData* draw_data = ImGui::GetDrawData();
+    if (!draw_data) return;
+    if (draw_data->Textures) {
+        for (const ImTextureData* t : *draw_data->Textures) {
+            if (t->Status != ImTextureStatus_WantCreate && t->Status != ImTextureStatus_WantUpdates) continue;
+            submission->drain();
+            break;
+        }
+    }
+    ImGui_ImplVulkan_RenderDrawData(draw_data, p_cmd, p_pipeline);
 }
 
 }

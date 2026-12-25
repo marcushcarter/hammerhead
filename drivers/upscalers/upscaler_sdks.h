@@ -38,6 +38,8 @@ struct UpscalerSupport
     bool reflex = false;
 };
 
+struct SubmissionThread;
+
 struct UpscalerSdks
 {
     struct FeatureRequest {
@@ -114,6 +116,7 @@ struct UpscalerSdks
     uint64_t fsr3_version = 0;
     uint64_t fsr4_version = 0;
     VkDevice device = VK_NULL_HANDLE;
+    SubmissionThread* submission = nullptr;
     VkPhysicalDevice physical_device = VK_NULL_HANDLE;
     mutable SizeCache size_cache;
     void* fsr_context = nullptr;

@@ -87,6 +87,7 @@ struct RenderView
     bool camera_cut_pending = true;
     bool hiz_reset_pending = true;
     bool scene_skipped = false;
+    bool thumbnail = false;
 };
 
 }

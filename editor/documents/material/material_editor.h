@@ -4,7 +4,6 @@
 #include <editor/application/editor_context.h>
 #include <editor/assets/preview_shapes.h>
 #include <editor/viewport/material_preview_view.h>
-#include <editor/viewport/preview_view.h>
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -21,7 +20,7 @@ struct MaterialEditor
 {
     static constexpr float PREVIEW_HEIGHT_EMS = 13.0f;
     static constexpr uint32_t LIST_ROWS = 6;
-    static constexpr uint32_t NO_SLOT = PreviewView::NO_SLOT;
+    static constexpr uint32_t NO_SLOT = 0xFFFFFFFFu;
 
     static constexpr float SLOT_NAME_SHARE = 0.4f;
 

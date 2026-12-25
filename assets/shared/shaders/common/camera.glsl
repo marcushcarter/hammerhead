@@ -35,6 +35,22 @@ float camera_linear_depth(CameraBuffer p_camera, float p_raw) {
     return p_camera.near_z * p_camera.far_z / (p_raw * (p_camera.far_z - p_camera.near_z) + p_camera.near_z);
 }
 
+bool frustum_cull_obb(CameraBuffer p_camera, mat4 p_model, vec3 p_center, mat3 p_half_axes) {
+    const vec3 center = (p_model * vec4(p_center, 1.0)).xyz;
+    const mat3 axes = mat3(p_model) * p_half_axes;
+    for (int i = 0; i < 6; i++) {
+        const vec4 pl = p_camera.frustum_planes[i];
+        const vec3 reach = abs(pl.xyz * axes);
+        if (dot(pl.xyz, center) + pl.w < -(reach.x + reach.y + reach.z)) return true;
+    }
+    return false;
+}
+
+bool frustum_cull_box(CameraBuffer p_camera, mat4 p_model, vec3 p_min, vec3 p_extent) {
+    const vec3 half_extent = p_extent * 0.5;
+    return frustum_cull_obb(p_camera, p_model, p_min + half_extent, mat3(half_extent.x, 0.0, 0.0, 0.0, half_extent.y, 0.0, 0.0, 0.0, half_extent.z));
+}
+
 bool frustum_cull_sphere(CameraBuffer p_camera, vec3 p_center, float p_radius) {
     for (int i = 0; i < 6; i++) {
         vec4 pl = p_camera.frustum_planes[i];

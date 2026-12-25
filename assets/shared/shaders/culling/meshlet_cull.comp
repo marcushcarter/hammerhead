@@ -52,19 +52,19 @@ void main() {
             vec3 box_min, box_extent, prev_min, prev_extent;
             bool prev_valid;
             if (skinned_meshlet_boxes(pc.camera, pc.geometry, mesh, skin, ref.y, pc.hiz_enabled != 0u, box_min, box_extent, prev_min, prev_extent, prev_valid)) {
-                const vec3 center = (curr * vec4(box_min + box_extent * 0.5, 1.0)).xyz;
-                backfacing = frustum_cull_sphere(pc.camera, center, length(box_extent) * 0.5 * transform_max_scale(curr));
+                backfacing = frustum_cull_box(pc.camera, curr, box_min, box_extent);
                 if (!backfacing && prev_valid) occluded = hiz_occluded_box(pc.hiz_index, pc.hiz_mips, pc.screen_size, pc.camera.prev_view_proj, pc.transforms.data[instance.transform_id].prev_mtx, prev_min, prev_extent);
             }
         }
-        if (!backfacing && !skinned && pc.hiz_enabled != 0u) {
+        if (!backfacing && !skinned) {
             mat4 model = pc.transforms.data[instance.transform_id].prev_mtx;
             vec3 obb_center;
             mat3 obb_axes;
             meshlet_obb(pc.geometry, pc.geometry.meshes.data[instance.mesh_id], ref.y, obb_center, obb_axes);
+            backfacing = frustum_cull_obb(pc.camera, curr, obb_center, obb_axes);
             const vec4 sphere = pc.geometry.meshlets.data[ref.y].cull_sphere;
             const vec3 sphere_center = (model * vec4(sphere.xyz, 1.0)).xyz;
-            occluded = hiz_occluded_obb(pc.hiz_index, pc.hiz_mips, pc.screen_size, pc.camera.prev_view_proj, model, obb_center, obb_axes, sphere_center, sphere.w * transform_max_scale(model));
+            if (!backfacing && pc.hiz_enabled != 0u) occluded = hiz_occluded_obb(pc.hiz_index, pc.hiz_mips, pc.screen_size, pc.camera.prev_view_proj, model, obb_center, obb_axes, sphere_center, sphere.w * transform_max_scale(model));
         }
     }
 

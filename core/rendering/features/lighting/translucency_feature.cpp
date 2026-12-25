@@ -194,6 +194,7 @@ void TranslucencyFeature::_create_passes()
     cull_pass.setup = [this](RenderGraph::Builder& b) {
         if (hiz_frame) b.read_image("HiZ", VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COMPUTE, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
         b.read_buffer("Camera", COMPUTE, VK_ACCESS_2_UNIFORM_READ_BIT);
+        if (b.graph->buffer_resource("SkinVerts")) b.read_buffer("SkinVerts", COMPUTE, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
         b.read_buffer("Geometry", COMPUTE, VK_ACCESS_2_UNIFORM_READ_BIT);
         b.write_buffer("TranslucencyList", COMPUTE | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT);
     };

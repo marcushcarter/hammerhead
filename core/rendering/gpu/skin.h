@@ -23,7 +23,7 @@ struct SkinInstance
     uint32_t morphs;
     uint32_t morph_base;
     uint32_t face;
-    uint32_t _pad;
+    uint32_t box_base;
 };
 static_assert(sizeof(SkinInstance) == 64, "SkinInstance layout changed");
 inline constexpr uint32_t SKIN_VIEW_SPLIT = 0x80000000u;
@@ -31,6 +31,7 @@ inline constexpr uint32_t SKIN_DISCONTINUOUS = 0x40000000u;
 inline constexpr uint32_t SKIN_SLOT_NONE = 0xFFFFFFFFu;
 inline constexpr uint32_t MORPH_NONE = 0xFFFFFFFFu;
 inline constexpr uint32_t MORPHS_PER_JOINT = 12;
+inline constexpr uint32_t SKIN_BOX_WORDS = 2;
 
 struct SkinState
 {

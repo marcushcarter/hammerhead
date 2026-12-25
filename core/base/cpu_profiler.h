@@ -1,7 +1,10 @@
 #pragma once
+#include <core/base/command_args.h>
 #include <atomic>
 #include <cstdint>
 #include <mutex>
+#include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace hh {
@@ -20,6 +23,8 @@ struct CpuProfiler
         uint16_t lane;
         uint8_t depth;
         uint8_t flags;
+        const char* category;
+        CommandArgs args;
     };
 
     struct Lane {
@@ -31,6 +36,8 @@ struct CpuProfiler
         const char* stack_name[MAX_DEPTH];
         int64_t stack_begin[MAX_DEPTH];
         uint8_t stack_flags[MAX_DEPTH];
+        const char* stack_category[MAX_DEPTH];
+        CommandArgs stack_args[MAX_DEPTH];
         uint32_t depth;
     };
 
@@ -43,6 +50,7 @@ struct CpuProfiler
     struct FiberZones {
         const char* name[MAX_DEPTH];
         uint8_t flags[MAX_DEPTH];
+        const char* category[MAX_DEPTH];
         uint32_t depth;
     };
 
@@ -60,12 +68,16 @@ struct CpuProfiler
     uint32_t frame_head = 0;
     uint64_t frame_total = 0;
 
+    std::unordered_set<std::string> names;
+    std::mutex names_mutex;
+
     void initialize();
     void shutdown();
 
     Lane* _lane();
     void begin_frame(uint64_t p_number);
-    void zone_begin(const char* p_name, uint8_t p_flags = 0);
+    const char* intern(const std::string& p_name);
+    void zone_begin(const char* p_name, uint8_t p_flags = 0, const char* p_category = nullptr, const CommandArgs& p_args = {});
     void zone_end();
     void set_thread_name(const char* p_name);
     void fiber_suspend(FiberZones& r_zones);
@@ -78,5 +90,13 @@ struct CpuProfiler
 };
 
 CpuProfiler& cpu_profiler();
+
+struct CpuScope
+{
+    CpuScope(const char* p_name, uint8_t p_flags = 0, const char* p_category = nullptr, const CommandArgs& p_args = {}) { cpu_profiler().zone_begin(p_name, p_flags, p_category, p_args); }
+    ~CpuScope() { cpu_profiler().zone_end(); }
+    CpuScope(const CpuScope&) = delete;
+    CpuScope& operator=(const CpuScope&) = delete;
+};
 
 }

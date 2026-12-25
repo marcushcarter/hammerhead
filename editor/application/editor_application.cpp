@@ -1,4 +1,5 @@
 #include <editor/assets/builtin_shapes.h>
+#include <core/base/cpu_profiler.h>
 #include <editor/application/editor_application.h>
 #include <editor/viewport/viewport_windows.h>
 #include <core/settings/settings_apply.h>
@@ -230,6 +231,16 @@ void EditorApplication::on_simulate(float p_dt)
         return;
     }
     Viewport& viewport = workspace.scene.viewport;
+    if (workspace.scene_hidden()) {
+        if (viewport.game_captured) {
+            viewport.game_captured = false;
+            viewport.cursor_lock.end();
+        }
+        viewport.game_look = ImVec2(0.0f, 0.0f);
+        play.session.input.clear();
+        play.simulated_dt = 0.0f;
+        return;
+    }
     play.session.input.read(viewport.game_captured, vec2(viewport.game_look.x, viewport.game_look.y), p_dt);
     if (play.simulating) play.session.camera = editor_camera.camera;
     viewport.game_look = ImVec2(0.0f, 0.0f);
@@ -247,7 +258,46 @@ void EditorApplication::_apply_game_settings()
     RenderView& view = renderer.main_view;
     settings_apply_view(editor_game_settings(), view);
     if (!play.game()) view.motion_blur = 0.0f;
-    settings_apply_dev(DEBUG_VIEWS[std::clamp(viewport_view().debug_view, 0, DEBUG_VIEW_COUNT - 1)].dev, view);
+    const ViewportView* asset_view = workspace.viewed_asset() ? workspace.resource_viewer.view() : nullptr;
+    const ViewportView& shown = asset_view ? *asset_view : viewport_view();
+    settings_apply_dev(DEBUG_VIEWS[std::clamp(shown.debug_view, 0, DEBUG_VIEW_COUNT - 1)].dev, view);
+}
+
+void EditorApplication::_prepare_main_view()
+{
+    RenderView& view = renderer.main_view;
+    EditorContext& ctx = _context();
+    const bool asset = project.loaded() && workspace.viewed_asset() != nullptr;
+    const bool switched = asset != _asset_in_view;
+    _asset_in_view = asset;
+    view.near_field_only = asset;
+    view.particles.clear();
+    view.particle_sim = {};
+    if (switched) {
+        std::swap(view.exposure, _parked_exposure.exposure);
+        std::swap(view.light_reference, _parked_exposure.light_reference);
+        std::swap(view.night, _parked_exposure.night);
+    }
+    if (asset) {
+        workspace.resource_viewer.prepare_view(ctx);
+        return;
+    }
+    view.studio = false;
+    if (!switched) return;
+
+    const ViewportView& shown = viewport_view();
+    const uint32_t debug_view = (uint32_t)std::clamp(shown.debug_view, 0, DEBUG_VIEW_COUNT - 1);
+    settings_apply_dev(DEBUG_VIEWS[debug_view].dev, view);
+    if (EditorRenderPath* path = ctx.render_path) {
+        path->grid.show_grid = false;
+        path->grid.show_axes = false;
+        path->outline.enabled = false;
+        path->outline.slot_filter = OutlineFeature::ALL_SLOTS;
+        path->debug.view = debug_view;
+        path->visibility.wireframe = shown.wireframe;
+        path->visibility.freeze = shown.culling_paused;
+        path->visibility.collect_stats = shown.stats;
+    }
 }
 
 void EditorApplication::_save_focused()
@@ -258,30 +308,43 @@ void EditorApplication::_save_focused()
 
 void EditorApplication::on_update(float p_dt)
 {
+    CpuProfiler& cpu = cpu_profiler();
     run.poll();
+    cpu.zone_begin("Top Bar");
     _draw_top_bar();
     _update_window_title();
+    cpu.zone_end();
 
     EditorContext& ctx = _context();
     if (project.loaded()) {
         if (loading_marker && !pending_render_path) _clear_loading_marker();
+        cpu.zone_begin("Assets");
         _tick_imports();
         assets.tick();
+        cpu.zone_end();
         selection.prune(scene);
 
+        cpu.zone_begin("Documents");
         documents.update(ctx);
         workspace.tick(ctx);
         workspace.scene.bind(ctx);
+        cpu.zone_end();
         if (!play.active() && ctx.scene) ctx.scene->wind_scroll.advance(ctx.scene->environment, p_dt);
+        cpu.zone_begin("Panels");
         workspace.draw(ctx);
+        cpu.zone_end();
         settings_detect_support(dd);
         _apply_game_settings();
         texture_viewer.collect(ctx.renderer->frame_number, ctx.renderer->frame_count);
+        cpu.zone_begin("Dialogs");
         import_dialog.draw(ctx);
         references_dialog.draw(ctx);
+        cpu.zone_end();
+        cpu.zone_begin("Thumbnails");
         thumbnails.update(ctx);
-        if (ImGui::Shortcut(ImGuiKey_F8, ImGuiInputFlags_RouteGlobal)) _toggle_possess();
-        if (play.game() && ImGui::Shortcut(ImGuiKey_Escape, ImGuiInputFlags_RouteGlobal)) _toggle_possess();
+        cpu.zone_end();
+        if (!workspace.scene_hidden() && ImGui::Shortcut(ImGuiKey_F8, ImGuiInputFlags_RouteGlobal)) _toggle_possess();
+        if (!workspace.scene_hidden() && play.game() && ImGui::Shortcut(ImGuiKey_Escape, ImGuiInputFlags_RouteGlobal)) _toggle_possess();
         if (!workspace.scene.viewport.game_captured && ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_S, ImGuiInputFlags_RouteGlobal)) _save_focused();
 
         const uint64_t signature = _documents_hash();
@@ -404,7 +467,6 @@ void EditorApplication::_create_previews()
     EditorContext& ctx = _context();
     thumbnails._ensure_view(ctx);
     workspace.material_editor.preview._ensure(ctx);
-    workspace.resource_viewer.preview._ensure(ctx, PREVIEW_START_SIZE, PREVIEW_START_SIZE);
 }
 
 Error EditorApplication::open_project(const std::filesystem::path& p_root)
@@ -917,13 +979,15 @@ void EditorApplication::update_camera(float p_dt)
     if (!play.game()) editor_camera.control(viewport.camera_input, viewport.camera_view_height, p_dt);
     viewport.camera_input = {};
     editor_camera.update();
+    _prepare_main_view();
 }
 
 bool EditorApplication::renders_scene() const
 {
     if (!project.loaded()) return false;
     if (const EditorDocument* w = workspace.active_document) return w->preview_scene() != nullptr;
-    if (workspace.viewing_asset && !play.active()) return false;
+    if (workspace.viewed_asset()) return true;
+    if (workspace.viewing_asset) return false;
     return workspace.scene.has_world() || workspace.scene.active_template();
 }
 
@@ -932,6 +996,7 @@ const Camera& EditorApplication::active_camera() const
     if (const EditorDocument* w = workspace.active_document) {
         if (const Camera* c = w->preview_camera()) return *c;
     }
+    if (const AssetDocument* asset = workspace.viewed_asset()) return asset->orbit.camera;
     if (!workspace.scene.active_template() && play.game()) return play.session.camera;
     return editor_camera.camera;
 }
@@ -941,6 +1006,7 @@ const Scene& EditorApplication::render_scene() const
     if (const EditorDocument* w = workspace.active_document) {
         if (const Scene* p = w->preview_scene()) return *p;
     }
+    if (const AssetDocument* asset = workspace.viewed_asset()) return asset->preview;
     if (const TemplateDocument* doc = workspace.scene.active_template()) return doc->scene;
     if (play.active()) return play.runtime;
     return scene;

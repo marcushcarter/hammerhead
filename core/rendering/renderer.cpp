@@ -92,6 +92,8 @@ Error Renderer::initialize(drivers::DeviceDriverVulkan& r_dd, const ProfilingSet
     image_available_semaphores.resize(frame_count);
     command_pools.resize(frame_count);
     command_buffers.resize(frame_count);
+    submit_tickets.assign(frame_count, 0);
+    submit_ticks.assign(frame_count, 0);
 
     uint32_t graphics_family = dd->cd->graphics_queue_family;
 
@@ -773,7 +775,7 @@ static uint32_t _skin_reserve(FrameData& r_frame, SkinCache& r_skins, EntityCach
         if (!r_skins.joint_alloc(skin, needed)) return SKIN_NONE;
     }
     const uint32_t vertices = p_geometry.skin_vertices(p_mesh_index);
-    const bool moved = vertices > 0 && r_skins.vertex_alloc(skin, vertices);
+    const bool moved = vertices > 0 && r_skins.vertex_alloc(skin, vertices + p_geometry.lod_meshlets(p_mesh_index) * SKIN_BOX_WORDS);
     const bool ranged = vertices > 0 && skin.slot != UINT32_MAX && skin.vertex_base != UINT32_MAX;
     if (ranged) {
         if (const Mesh* mesh = p_geometry.get(p_mesh_index)) r_frame.skin_work_capacity += mesh->meshlet_count;
@@ -786,8 +788,8 @@ static uint32_t _skin_reserve(FrameData& r_frame, SkinCache& r_skins, EntityCach
 
     const uint32_t skin_id = (uint32_t)r_frame.skins_scratch.size();
     r_frame.skins_scratch.push_back(SkinInstance{ vec3(0.0f), skin.joint_base, vec3(0.0f), joint_count | flags, p_instance_id,
-        ranged ? skin.vertex_base : 0u, ranged ? skin.vertex_size : 0u, ranged ? skin.slot : SKIN_SLOT_NONE,
-        active ? p_geometry.morphs(p_mesh_index) : MORPH_NONE, skin.joint_base + morph_first, glm::packUnorm4x8(vec4(p_pose.blush, p_pose.wrinkles)), 0u });
+        ranged ? skin.vertex_base : 0u, ranged ? vertices : 0u, ranged ? skin.slot : SKIN_SLOT_NONE,
+        active ? p_geometry.morphs(p_mesh_index) : MORPH_NONE, skin.joint_base + morph_first, glm::packUnorm4x8(vec4(p_pose.blush, p_pose.wrinkles)), ranged ? skin.vertex_base + vertices : 0u });
     r_frame.skin_jobs.push_back({ p_entity_index, skin_id, &p_pose, p_mesh_index, p_continuous });
     return skin_id;
 }
@@ -927,8 +929,10 @@ void Renderer::_frame_build(RenderView& r_view, const Scene& p_world)
         frame.irradiance = path->irradiance();
     }
 
+    CpuProfiler& cpu = cpu_profiler();
     StaticInstanceCache& static_insts = r_view.static_instances;
     if (static_insts.world_version != p_world.static_version || static_insts.geometry_version != resources.geometry.version || static_insts.model_version != resources.mesh_slots.version) {
+        const CpuScope scope("Static Instances");
         static_insts.clear();
         p_world.view<TransformComponent, MeshInstanceComponent>(Exclude<DisabledTag>{}, [&](Entity p_entity, const TransformComponent&, const MeshInstanceComponent& p_model) {
             if (!p_model.is_static) return;
@@ -948,6 +952,7 @@ void Renderer::_frame_build(RenderView& r_view, const Scene& p_world)
         static_insts.version++;
     }
 
+    cpu.zone_begin("Dynamic Instances");
     std::vector<EntityCache::Entry>& entries = r_view.entities.entries;
     if (r_view.skins.joints_full) {
         for (EntityCache::Entry& entry : entries) entry.skin = {};
@@ -1004,7 +1009,11 @@ void Renderer::_frame_build(RenderView& r_view, const Scene& p_world)
     for (EntityCache::Entry& entry : entries) {
         if (entry.skin.joint_base != UINT32_MAX && entry.frame != frame_number) r_view.skins.release(entry.skin);
     }
+    cpu.zone_end();
+
+    cpu.zone_begin("Skins");
     job_system().parallel_for((uint32_t)frame.skin_jobs.size(), 8, [&](uint32_t p_index) { _skin_write(frame, r_view.entities, frame.skin_jobs[p_index], resources.geometry); }, JobPriority::HIGH, "Skins");
+    cpu.zone_end();
     if (player_skin != SKIN_NONE) {
         const SkinInstance& skin = frame.skins_scratch[player_skin];
         _box_transform(skin.box_min, skin.box_extent, player_model, frame.player_box_min, frame.player_box_max);
@@ -1016,6 +1025,7 @@ void Renderer::_frame_build(RenderView& r_view, const Scene& p_world)
 
     // Camera.
     {
+        const CpuScope scope("Camera Setup");
         const uint32_t out_w = r_view.output_width ? r_view.output_width : width;
         const uint32_t out_h = r_view.output_height ? r_view.output_height : height;
         const float aspect = out_h ? (float)out_w / (float)out_h : 1.0f;
@@ -1060,15 +1070,19 @@ void Renderer::_frame_build(RenderView& r_view, const Scene& p_world)
         frame.screen_px_per_unit = 0.5f * (float)(out_h ? out_h : height) / std::tan(camera.fov_y * 0.5f);
         frame.px_per_unit = frame.screen_px_per_unit * r_view.lod_bias;
         frame.hiz_history_valid = !r_view.camera_cut_pending && !r_view.hiz_reset_pending;
+        frame.scene_changed = r_view.hiz_reset_pending;
     }
 
+    cpu.zone_begin("Frustum Cull");
     static_insts.bvh.cull(frame.camera.frustum_planes, frame.candidates);
     for (uint32_t i : frame.candidates) frame.meshlet_ref_capacity = _ref_capacity_add(frame.meshlet_ref_capacity, static_insts.meshlet_counts[i]);
     for (uint32_t i = base; i < frame.instance_count; i++) frame.candidates.push_back(i);
     frame.candidate_count = (uint32_t)frame.candidates.size();
+    cpu.zone_end();
 
     // Environment.
     {
+        const CpuScope scope("Environment");
         const EnvironmentSettings& env = p_world.environment;
         frame.environment = env;
         DirectLight& light = frame.direct_light;
@@ -1113,9 +1127,13 @@ void Renderer::_frame_build(RenderView& r_view, const Scene& p_world)
         frame.shadow.cascade_size[SUN_NEAR_FIELD] = frame.dev ? DEV_CASCADE_SIZE : r_view.shadow.cascade_size[SUN_NEAR_FIELD];
         if (frame.studio) frame.shadow.cascade_size[SUN_DYNAMIC0] = StudioLight::SHADOW_SIZE;
     }
+    cpu.zone_begin("Shadow Cascades");
     _player_lod_fit(frame);
     _sun_cascade_fit(r_view);
-    if (&r_view == &main_view) {
+    cpu.zone_end();
+    if (&r_view == &main_view && r_view.near_field_only) resources.terrain.owner = nullptr;
+    else if (&r_view == &main_view) {
+        const CpuScope scope("Terrain");
         resources.terrain.update(p_world.guid, frame.camera, frame_number, current_frame);
         resources.terrain.owner = &r_view;
     }
@@ -1134,6 +1152,7 @@ void Renderer::_frame_upload(RenderView& r_view)
     if (static_insts.uploaded_version.size() != frame_count) static_insts.uploaded_version.assign(frame_count, UINT64_MAX);
 
     if (static_insts.uploaded_version[current_frame] != static_insts.version) {
+        const CpuScope scope("Static Instance Upload");
         if (base != 0) {
             dd->buffer_update(ib, static_insts.instances.data(), (VkDeviceSize)base * sizeof(Instance));
             dd->buffer_flush(ib, 0, (VkDeviceSize)base * sizeof(Instance));
@@ -1145,6 +1164,7 @@ void Renderer::_frame_upload(RenderView& r_view)
 
     const uint32_t dynamic_count = frame.instance_count - base;
     if (dynamic_count != 0) {
+        const CpuScope scope("Dynamic Instance Upload");
         const VkDeviceSize i_off = (VkDeviceSize)base * sizeof(Instance);
         const VkDeviceSize t_off = (VkDeviceSize)base * sizeof(Transform);
         dd->buffer_update(ib, frame.instances_scratch.data(), (VkDeviceSize)dynamic_count * sizeof(Instance), i_off);
@@ -1154,6 +1174,7 @@ void Renderer::_frame_upload(RenderView& r_view)
     }
 
     if (frame.candidate_count != 0) {
+        const CpuScope scope("Candidate Upload");
         drivers::DeviceDriverVulkan::Buffer& cand = r_view.candidate_buffers[current_frame];
         const VkDeviceSize bytes = (VkDeviceSize)frame.candidate_count * sizeof(uint32_t);
         dd->buffer_update(cand, frame.candidates.data(), bytes);
@@ -1163,6 +1184,7 @@ void Renderer::_frame_upload(RenderView& r_view)
     drivers::DeviceDriverVulkan::Buffer& sb = r_view.skin_buffers[current_frame];
     drivers::DeviceDriverVulkan::Buffer& jb = r_view.joint_buffers[current_frame];
     if (!frame.skins_scratch.empty()) {
+        const CpuScope scope("Skin Upload");
         const VkDeviceSize skin_bytes = (VkDeviceSize)frame.skins_scratch.size() * sizeof(SkinInstance);
         const VkDeviceSize joint_bytes = (VkDeviceSize)r_view.skins.joint_top * sizeof(JointMatrices);
         dd->buffer_update(sb, frame.skins_scratch.data(), skin_bytes);
@@ -1190,6 +1212,7 @@ void Renderer::_frame_upload(RenderView& r_view)
     dd->buffer_flush(hb, 0, sizeof(header));
     frame.camera.skin_cache = r_view.skin_verts.buffer ? hb.device_address : 0;
 
+    const CpuScope scope("Uniform Upload");
     drivers::DeviceDriverVulkan::Buffer& cb = r_view.camera_buffers[current_frame];
     dd->buffer_update(cb, &frame.camera, sizeof(CameraUniform));
     dd->buffer_flush(cb, 0, sizeof(CameraUniform));
@@ -1226,16 +1249,33 @@ Error Renderer::acquire_frame()
         images_in_flight.assign(sc.images.size(), VK_NULL_HANDLE);
     }
 
+    cpu.zone_begin("Frame Submit", CpuProfiler::FLAG_WAIT);
+    dd->submission.wait(submit_tickets[current_frame]);
+    cpu.zone_end();
     cpu.zone_begin("Frame Fence", CpuProfiler::FLAG_WAIT);
-    Error err = dd->fence_wait(in_flight_fences[current_frame]);
+    Error err = dd->submission.failed() ? FAILED : dd->fence_wait(in_flight_fences[current_frame]);
     cpu.zone_end();
     if (err != OK) main_view.graph.breadcrumb_report();
     ERR_FAIL_COND_V(err != OK, err);
+    main_view.graph.gpu_profiler.frame_submitted(current_frame, submit_ticks[current_frame]);
+    for (RenderView* v : views) v->graph.gpu_profiler.frame_submitted(current_frame, submit_ticks[current_frame]);
     _gpu_time_read();
 
-    cpu.zone_begin("Swapchain Acquire", CpuProfiler::FLAG_WAIT);
-    err = dd->swapchain_acquire_next_image(image_available_semaphores[current_frame]);
+    dd->swapchain_acquire_request(image_available_semaphores[current_frame]);
+    return OK;
+}
+
+Error Renderer::acquire_wait()
+{
+    using enum Error;
+
+    auto& sc = dd->swapchain;
+    CpuProfiler& cpu = cpu_profiler();
+
+    cpu.zone_begin("Wait Submission", CpuProfiler::FLAG_WAIT);
+    Error err = dd->swapchain_acquire_wait();
     cpu.zone_end();
+    if (err != OK) main_view.graph.breadcrumb_report();
     ERR_FAIL_COND_V(err != OK, err);
 
     if (sc.image_index == UINT32_MAX) return OK;
@@ -1257,19 +1297,24 @@ Error Renderer::begin_frame(const Scene& p_world, bool p_scene)
 
     auto& sc = dd->swapchain;
 
-    if (!frame_acquired) {
-        Error err = acquire_frame();
-        ERR_FAIL_COND_V(err != OK, err);
-        ERR_FAIL_COND_V(!frame_acquired, FAILED);
-    }
+    ERR_FAIL_COND_V(!frame_acquired, FAILED);
 
+    CpuProfiler& cpu = cpu_profiler();
+    cpu.zone_begin("Textures");
     resources.textures.begin_frame(frame_number, frame_count);
+    cpu.zone_end();
+    cpu.zone_begin("Materials");
     resources.materials.begin_frame(frame_number);
     resources.materials.resolve(resources.textures);
     resources.materials.upload(current_frame);
+    cpu.zone_end();
+    cpu.zone_begin("Geometry Streaming");
     resources.geometry.begin_frame(frame_number, current_frame, resources.mesh_slots.slot_table_address(current_frame), resources.materials.address(current_frame));
+    cpu.zone_end();
+    cpu.zone_begin("Mesh Slots");
     resources.mesh_slots.resolve(resources.geometry, resources.materials);
     resources.mesh_slots.upload(current_frame);
+    cpu.zone_end();
     _queued_views.clear();
 
     if (p_scene) {
@@ -1379,10 +1424,7 @@ Error Renderer::view_render(RenderView& r_view, const Scene& p_world)
 
 Error Renderer::compile()
 {
-    cpu_profiler().zone_begin("Graph Compile");
-    const Error err = main_view.graph.compile();
-    cpu_profiler().zone_end();
-    return err;
+    return main_view.graph.compile();
 }
 
 Error Renderer::record()
@@ -1404,14 +1446,18 @@ Error Renderer::record()
 
     dd->command_bind_graphics_uniform_sets(cmd, { dd->bindless_heap.set });
     dd->command_bind_compute_uniform_sets(cmd, { dd->bindless_heap.set });
+    cpu_profiler().zone_begin("Geometry Uploads");
     resources.geometry.record_begin(cmd);
+    cpu_profiler().zone_end();
 
     main_view.graph.gpu_profiler.frame_number = frame_number;
-    cpu_profiler().zone_begin("Graph Execute");
+    for (RenderView* v : views) {
+        v->graph.gpu_profiler.frame_number = frame_number;
+        if (std::find(_queued_views.begin(), _queued_views.end(), v) == _queued_views.end()) v->graph.gpu_profiler.poll(current_frame);
+    }
     for (RenderView* v : _queued_views) v->graph.execute(cmd);
     main_view.graph.execute(cmd);
     _queued_views.clear();
-    cpu_profiler().zone_end();
     resources.geometry.record_end(cmd);
 
     if (gpu_time) {
@@ -1430,50 +1476,24 @@ Error Renderer::end_frame()
     using enum Error;
 
     auto& sc = dd->swapchain;
-    CpuProfiler& cpu = cpu_profiler();
+    Error err = dd->fence_reset(in_flight_fences[current_frame]);
+    ERR_FAIL_COND_V(err != OK, err);
 
-    VkPipelineStageFlags wait_stage = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-    VkSubmitInfo submit_info{ VK_STRUCTURE_TYPE_SUBMIT_INFO };
-    submit_info.waitSemaphoreCount = 1;
-    submit_info.pWaitSemaphores = &image_available_semaphores[current_frame];
-    submit_info.pWaitDstStageMask = &wait_stage;
-    submit_info.commandBufferCount = 1;
-    submit_info.pCommandBuffers = &command_buffers[current_frame];
-    submit_info.signalSemaphoreCount = 1;
-    submit_info.pSignalSemaphores = &sc.present_semaphores[sc.image_index];
+    drivers::SubmissionThread::Job submit;
+    submit.kind = drivers::SubmissionThread::JobKind::SUBMIT;
+    submit.cmd = command_buffers[current_frame];
+    submit.wait_semaphore = image_available_semaphores[current_frame];
+    submit.signal_semaphore = sc.present_semaphores[sc.image_index];
+    submit.fence = in_flight_fences[current_frame];
+    submit.r_submit_ticks = &submit_ticks[current_frame];
+    submit_tickets[current_frame] = dd->submission.push(submit);
 
-    VkQueue graphics_queue = dd->queue_families[dd->cd->graphics_queue_family][0].queue;
-    Error ferr = dd->fence_reset(in_flight_fences[current_frame]);
-    ERR_FAIL_COND_V(ferr != OK, ferr);
-    cpu.zone_begin("Queue Submit");
-    const int64_t submit_ticks = CpuProfiler::now();
-    VkResult result = vkQueueSubmit(graphics_queue, 1, &submit_info, in_flight_fences[current_frame]);
-    cpu.zone_end();
-    if (result == VK_SUCCESS) {
-        main_view.graph.gpu_profiler.frame_submitted(submit_ticks);
-    } else {
-        log_write("Renderer: vkQueueSubmit returned %d", (int)result);
-        main_view.graph.breadcrumb_report();
-    }
-    ERR_FAIL_COND_V_MSG(result != VK_SUCCESS, FAILED, "Failed to submit Vulkan queue");
-
-    VkPresentInfoKHR present_info{ VK_STRUCTURE_TYPE_PRESENT_INFO_KHR };
-    present_info.waitSemaphoreCount = 1;
-    present_info.pWaitSemaphores = &sc.present_semaphores[sc.image_index];
-    present_info.swapchainCount = 1;
-    present_info.pSwapchains = &sc.swapchain;
-    present_info.pImageIndices = &sc.image_index;
-
-    VkQueue present_queue = dd->queue_families[dd->cd->present_queue_family][0].queue;
-    cpu.zone_begin("Queue Present");
-    result = vkQueuePresentKHR(present_queue, &present_info);
-    cpu.zone_end();
-    if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR) {
-        dd->swapchain.surface->needs_resize = true;
-    } else {
-        if (result == VK_ERROR_DEVICE_LOST) main_view.graph.breadcrumb_report();
-        ERR_FAIL_COND_V_MSG(result != VK_SUCCESS, FAILED, "Failed to present Vulkan queue");
-    }
+    drivers::SubmissionThread::Job present;
+    present.kind = drivers::SubmissionThread::JobKind::PRESENT;
+    present.wait_semaphore = sc.present_semaphores[sc.image_index];
+    present.swapchain = sc.swapchain;
+    present.image_index = sc.image_index;
+    dd->submission.push(present);
 
     current_frame = (current_frame + 1) % frame_count;
     frame_number++;

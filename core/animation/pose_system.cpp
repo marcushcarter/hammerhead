@@ -1,4 +1,5 @@
 #include <core/animation/pose_system.h>
+#include <core/base/cpu_profiler.h>
 #include <core/animation/skinning.h>
 #include <core/base/hash.h>
 #include <core/base/jobs.h>
@@ -41,6 +42,8 @@ void PoseSystem::update(Scene& r_world, const Renderer& p_renderer)
         rebuilt = true;
     }
 
+    CpuProfiler& cpu = cpu_profiler();
+    cpu.zone_begin("Gather Poses");
     std::vector<Entity> posed;
     r_world.view<MeshInstanceComponent>(Exclude<PoseComponent, DisabledTag>{}, [&](Entity p_entity, const MeshInstanceComponent& p_model) {
         if (p_model.is_static) return;
@@ -61,6 +64,9 @@ void PoseSystem::update(Scene& r_world, const Renderer& p_renderer)
         w.skeleton_guid = w.rig ? w.rig->skeleton : Guid{};
     });
 
+    cpu.zone_end();
+
+    const CpuScope scope("Skin Poses");
     job_system().parallel_for((uint32_t)_work.size(), 4, [&](uint32_t p_index) { _skin(_work[p_index], rebuilt); }, JobPriority::HIGH, "Poses");
 }
 

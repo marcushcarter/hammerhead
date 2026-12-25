@@ -30,6 +30,8 @@ struct Renderer
     std::vector<VkSemaphore> image_available_semaphores;
     std::vector<VkFence> in_flight_fences;
     std::vector<VkFence> images_in_flight;
+    std::vector<uint64_t> submit_tickets;
+    std::vector<int64_t> submit_ticks;
     uint64_t swapchain_generation = 0;
     std::vector<drivers::DeviceDriverVulkan::CommandPool> command_pools;
     std::vector<VkCommandBuffer> command_buffers;
@@ -93,6 +95,7 @@ struct Renderer
     void set_camera(const Camera& p_camera) { main_view.camera = p_camera; }
     void camera_cut() { main_view.camera_cut_pending = true; }
     Error acquire_frame();
+    Error acquire_wait();
     Error begin_frame(const Scene& p_world, bool p_scene = true);
     Error compile();
     Error record();

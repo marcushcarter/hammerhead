@@ -1,5 +1,6 @@
 #pragma once
 #include <drivers/vulkan/device_driver_vulkan.h>
+#include <core/base/command_args.h>
 #include <core/base/error.h>
 #include <core/base/hash.h>
 #include <core/base/id_map.h>
@@ -69,6 +70,7 @@ struct GpuProfiler
         uint64_t primitives = 0;
         uint64_t samples = 0;
         uint32_t instances = 0;
+        CommandArgs args;
     };
 
     struct FrameResults {
@@ -77,6 +79,7 @@ struct GpuProfiler
         int64_t begin_ticks = 0;
         int64_t end_ticks = 0;
         int64_t submit_ticks = 0;
+        uint64_t gpu_begin = 0;
         std::vector<Timing> timings;
     };
 
@@ -96,6 +99,9 @@ struct GpuProfiler
 
     void _clear_results();
     void _resolve();
+    void poll(uint32_t p_slot);
+    const FrameResults* frame_results(uint64_t p_frame) const;
+    double gpu_delta_ms(uint64_t p_from, uint64_t p_to) const;
 
     /*******************/
     /**** RECORDING ****/
@@ -117,6 +123,7 @@ struct GpuProfiler
         MarkKind kind = MarkKind::PASS;
 
         uint32_t instances = 0;
+        CommandArgs args;
         uint32_t stat_query = INVALID;
         uint32_t occl_query = INVALID;
     };
@@ -166,9 +173,10 @@ struct GpuProfiler
     bool _write_boundary(VkCommandBuffer p_cmd, uint32_t& r_index);
     void _leaf_begin(VkCommandBuffer p_cmd, std::string_view p_name, std::string_view p_type, MarkKind p_kind, uint32_t p_instances, bool p_query_stats);
     void _leaf_end(VkCommandBuffer p_cmd);
+    void leaf_args(const CommandArgs& p_args);
     void frame_begin(VkCommandBuffer p_cmd, uint32_t p_slot);
     void frame_end();
-    void frame_submitted(int64_t p_ticks);
+    void frame_submitted(uint32_t p_slot, int64_t p_ticks);
     void pass_begin(VkCommandBuffer p_cmd, std::string_view p_name, std::string_view p_category);
     void pass_end(VkCommandBuffer p_cmd, uint32_t p_draw_count);
     void sync_begin(VkCommandBuffer p_cmd, std::string_view p_name, std::string_view p_category);

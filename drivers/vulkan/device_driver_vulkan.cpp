@@ -715,6 +715,9 @@ Error DeviceDriverVulkan::initialize(ContextDriverVulkan& r_cd, uint32_t p_devic
     capabilities.upscaling = cd->upscalers.support;
     capabilities.presentation.low_latency = capabilities.presentation.low_latency && capabilities.upscaling.reflex;
 
+    submission.initialize(device, queue_families[cd->graphics_queue_family][0].queue, queue_families[cd->present_queue_family][0].queue);
+    cd->upscalers.submission = &submission;
+
     err = allocator_create();
     ERR_FAIL_COND_V(err != OK, err);
 
@@ -742,6 +745,7 @@ Error DeviceDriverVulkan::initialize(ContextDriverVulkan& r_cd, uint32_t p_devic
 void DeviceDriverVulkan::shutdown()
 {
     device_wait_idle();
+    submission.shutdown();
 
     sampler_free(default_sampler);
 
@@ -761,6 +765,7 @@ void DeviceDriverVulkan::shutdown()
 Error DeviceDriverVulkan::device_wait_idle()
 {
     using enum Error;
+    submission.drain();
     VkResult err = vkDeviceWaitIdle(device);
     ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, FAILED, "Couldn't wait idle for Vulkan device.");
     return OK;
@@ -1227,16 +1232,7 @@ void DeviceDriverVulkan::image_clear(Image& r_image, const VkClearColorValue& p_
 
     command_buffer_end(cmd);
 
-    VkCommandBufferSubmitInfo cmd_si{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO };
-    cmd_si.commandBuffer = cmd;
-    VkSubmitInfo2 submit{ VK_STRUCTURE_TYPE_SUBMIT_INFO_2 };
-    submit.commandBufferInfoCount = 1;
-    submit.pCommandBufferInfos = &cmd_si;
-
-    VkFence fence = fence_create(false);
-    vkQueueSubmit2(queue_families[cd->graphics_queue_family][0].queue, 1, &submit, fence);
-    fence_wait(fence, UINT64_MAX);
-    fence_free(fence);
+    upload_submit(cmd);
     command_pool_free(pool);
 
     r_image.state.layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
@@ -1309,15 +1305,7 @@ DeviceDriverVulkan::Image DeviceDriverVulkan::image_create_volume(const void* p_
     barrier(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 
     command_buffer_end(cmd);
-    VkCommandBufferSubmitInfo cmd_si{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO };
-    cmd_si.commandBuffer = cmd;
-    VkSubmitInfo2 submit{ VK_STRUCTURE_TYPE_SUBMIT_INFO_2 };
-    submit.commandBufferInfoCount = 1;
-    submit.pCommandBufferInfos = &cmd_si;
-
-    VkFence fence = fence_create(false);
-    if (vkQueueSubmit2(queue_families[cd->graphics_queue_family][0].queue, 1, &submit, fence) != VK_SUCCESS || fence_wait(fence, UINT64_MAX) != OK) {
-        fence_free(fence);
+    if (upload_submit(cmd) != OK) {
         command_pool_free(pool);
         buffer_free(staging);
         image_free(image);
@@ -1328,7 +1316,6 @@ DeviceDriverVulkan::Image DeviceDriverVulkan::image_create_volume(const void* p_
     image.state.stage = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
     image.state.access = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
 
-    fence_free(fence);
     command_pool_free(pool);
     buffer_free(staging);
 
@@ -1439,15 +1426,7 @@ DeviceDriverVulkan::Image DeviceDriverVulkan::image_create_texture_mips(VkFormat
     barrier(VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 
     command_buffer_end(cmd);
-    VkCommandBufferSubmitInfo cmd_si{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO };
-    cmd_si.commandBuffer = cmd;
-    VkSubmitInfo2 submit{ VK_STRUCTURE_TYPE_SUBMIT_INFO_2 };
-    submit.commandBufferInfoCount = 1;
-    submit.pCommandBufferInfos = &cmd_si;
-
-    VkFence fence = fence_create(false);
-    if (vkQueueSubmit2(queue_families[cd->graphics_queue_family][0].queue, 1, &submit, fence) != VK_SUCCESS || fence_wait(fence, UINT64_MAX) != OK) {
-        fence_free(fence);
+    if (upload_submit(cmd) != OK) {
         command_pool_free(pool);
         buffer_free(staging);
         image_free(image);
@@ -1458,7 +1437,6 @@ DeviceDriverVulkan::Image DeviceDriverVulkan::image_create_texture_mips(VkFormat
     image.state.stage = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
     image.state.access = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
 
-    fence_free(fence);
     command_pool_free(pool);
     buffer_free(staging);
 
@@ -1703,16 +1681,8 @@ Error DeviceDriverVulkan::buffer_upload_batch(const BufferUpload* p_uploads, uin
 
     command_buffer_end(cmd);
 
-    VkCommandBufferSubmitInfo cmd_si{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO };
-    cmd_si.commandBuffer = cmd;
-    VkSubmitInfo2 submit{ VK_STRUCTURE_TYPE_SUBMIT_INFO_2 };
-    submit.commandBufferInfoCount = 1;
-    submit.pCommandBufferInfos = &cmd_si;
+    const bool submitted = upload_submit(cmd) == OK;
 
-    VkFence fence = fence_create(false);
-    const bool submitted = vkQueueSubmit2(queue_families[cd->graphics_queue_family][0].queue, 1, &submit, fence) == VK_SUCCESS && fence_wait(fence, UINT64_MAX) == OK;
-
-    fence_free(fence);
     command_pool_free(pool);
     buffer_free(staging);
     ERR_FAIL_COND_V_MSG(!submitted, FAILED, "Buffer upload submit failed.");
@@ -1748,16 +1718,8 @@ Error DeviceDriverVulkan::buffer_copy_batch(const BufferCopy* p_copies, uint32_t
 
     command_buffer_end(cmd);
 
-    VkCommandBufferSubmitInfo cmd_si{ VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO };
-    cmd_si.commandBuffer = cmd;
-    VkSubmitInfo2 submit{ VK_STRUCTURE_TYPE_SUBMIT_INFO_2 };
-    submit.commandBufferInfoCount = 1;
-    submit.pCommandBufferInfos = &cmd_si;
+    const bool submitted = upload_submit(cmd) == OK;
 
-    VkFence fence = fence_create(false);
-    const bool submitted = vkQueueSubmit2(queue_families[cd->graphics_queue_family][0].queue, 1, &submit, fence) == VK_SUCCESS && fence_wait(fence, UINT64_MAX) == OK;
-
-    fence_free(fence);
     command_pool_free(pool);
     ERR_FAIL_COND_V_MSG(!submitted, FAILED, "Buffer copy submit failed.");
 
@@ -1880,6 +1842,25 @@ Error DeviceDriverVulkan::fence_reset(VkFence p_fence)
     VkResult err = vkResetFences(device, 1, &p_fence);
     ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, FAILED, "Couldn't reset Vulkan fence.");
     return OK;
+}
+
+Error DeviceDriverVulkan::upload_submit(VkCommandBuffer p_cmd)
+{
+    using enum Error;
+    VkFence fence = fence_create(false);
+    if (!fence) return FAILED;
+
+    VkResult result = VK_SUCCESS;
+    SubmissionThread::Job job;
+    job.kind = SubmissionThread::JobKind::UPLOAD;
+    job.cmd = p_cmd;
+    job.fence = fence;
+    job.r_result = &result;
+    submission.wait(submission.push(job));
+
+    const Error err = result == VK_SUCCESS ? fence_wait(fence, UINT64_MAX) : FAILED;
+    fence_free(fence);
+    return err;
 }
 
 /********************/
@@ -2436,6 +2417,7 @@ Error DeviceDriverVulkan::swapchain_resize(uint32_t p_desired_framebuffer_count)
 
     swapchain.generation++;
     swapchain.surface->needs_resize = false;
+    submission.swapchain_stale.store(false);
     return OK;
 }
 
@@ -2447,29 +2429,29 @@ void DeviceDriverVulkan::swapchain_free()
     swapchain.render_pass_format = VK_FORMAT_UNDEFINED;
 }
 
-Error DeviceDriverVulkan::swapchain_acquire_next_image(VkSemaphore p_signal_semaphore)
+void DeviceDriverVulkan::swapchain_acquire_request(VkSemaphore p_signal_semaphore)
+{
+    SubmissionThread::Job job;
+    job.kind = SubmissionThread::JobKind::ACQUIRE;
+    job.swapchain = swapchain.swapchain;
+    job.signal_semaphore = p_signal_semaphore;
+    job.r_image_index = &swapchain.image_index;
+    job.r_result = &swapchain.acquire_result;
+    swapchain.acquire_ticket = submission.push(job);
+}
+
+Error DeviceDriverVulkan::swapchain_acquire_wait()
 {
     using enum Error;
-
-    VkResult err = vkAcquireNextImageKHR(device, swapchain.swapchain, UINT64_MAX, p_signal_semaphore, VK_NULL_HANDLE, &swapchain.image_index);
-    if (err == VK_ERROR_OUT_OF_DATE_KHR) {
-        swapchain.image_index = UINT32_MAX;
-        swapchain.surface->needs_resize = true;
-        return OK;
-    }
-    if (err == VK_SUBOPTIMAL_KHR) {
-        swapchain.surface->needs_resize = true;
-        return OK;
-    }
-    if (err != VK_SUCCESS) swapchain.image_index = UINT32_MAX;
-    ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, FAILED, "Couldn't get next Vulkan swapchain image.");
-
+    submission.wait(swapchain.acquire_ticket);
+    ERR_FAIL_COND_V_MSG(swapchain.acquire_result != VK_SUCCESS, FAILED, "Couldn't get next Vulkan swapchain image.");
     return OK;
 }
 
 Error DeviceDriverVulkan::swapchain_update()
 {
     using enum Error;
+    if (submission.swapchain_stale.exchange(false)) swapchain.surface->needs_resize = true;
     if (!swapchain.surface->needs_resize) return OK;
     device_wait_idle();
     return swapchain_resize(frame_count);
@@ -2814,6 +2796,22 @@ void DeviceDriverVulkan::pipeline_cache_free()
     }
 }
 
+static std::array<uint32_t, 3> _spirv_local_size(const uint32_t* p_words, size_t p_count)
+{
+    constexpr uint32_t HEADER_WORDS = 5;
+    constexpr uint32_t OP_EXECUTION_MODE = 16;
+    constexpr uint32_t OP_FUNCTION = 54;
+    constexpr uint32_t MODE_LOCAL_SIZE = 17;
+    for (size_t i = HEADER_WORDS; i < p_count;) {
+        const uint32_t op = p_words[i] & 0xFFFFu;
+        const uint32_t words = p_words[i] >> 16;
+        if (words == 0 || i + words > p_count || op == OP_FUNCTION) break;
+        if (op == OP_EXECUTION_MODE && words >= 6 && p_words[i + 2] == MODE_LOCAL_SIZE) return { p_words[i + 3], p_words[i + 4], p_words[i + 5] };
+        i += words;
+    }
+    return {};
+}
+
 VkShaderModule DeviceDriverVulkan::shader_create(const ShaderCreateInfo& p_ci)
 {
     ERR_FAIL_COND_V_MSG(!p_ci.spirv || p_ci.spirv_size == 0 || p_ci.spirv_size % sizeof(uint32_t) != 0, VK_NULL_HANDLE, "No shader code provided.");
@@ -2827,12 +2825,21 @@ VkShaderModule DeviceDriverVulkan::shader_create(const ShaderCreateInfo& p_ci)
     ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, VK_NULL_HANDLE, "Couldn't create Vulkan shader module.");
 
     set_object_name(VK_OBJECT_TYPE_SHADER_MODULE, (uint64_t)module, p_ci.name);
+    const std::array<uint32_t, 3> local_size = _spirv_local_size(shader_ci.pCode, p_ci.spirv_size / sizeof(uint32_t));
+    if (local_size[0]) {
+        std::lock_guard lock(shader_local_sizes_mutex);
+        shader_local_sizes[module] = local_size;
+    }
     return module;
 }
 
 void DeviceDriverVulkan::shader_free(VkShaderModule& r_shader)
 {
     if (r_shader) {
+        {
+            std::lock_guard lock(shader_local_sizes_mutex);
+            shader_local_sizes.erase(r_shader);
+        }
         vkDestroyShaderModule(device, r_shader, nullptr);
         r_shader = VK_NULL_HANDLE;
     }
@@ -3004,6 +3011,11 @@ DeviceDriverVulkan::Pipeline DeviceDriverVulkan::_compute_pipeline_create(const 
 
     Pipeline pipeline;
     pipeline.bind_point = VK_PIPELINE_BIND_POINT_COMPUTE;
+    {
+        std::lock_guard lock(shader_local_sizes_mutex);
+        const auto it = shader_local_sizes.find(p_ci.compute_shader);
+        if (it != shader_local_sizes.end()) pipeline.local_size = it->second;
+    }
     VkResult err = vkCreateComputePipelines(device, pipeline_cache, 1, &pipeline_ci, nullptr, &pipeline.pipeline);
     ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, {}, "Couldn't create Vulkan compute pipeline.");
 
@@ -3036,6 +3048,7 @@ void DeviceDriverVulkan::pipeline_free(Pipeline& r_pipeline)
 void DeviceDriverVulkan::command_bind_pipeline(VkCommandBuffer p_cmd, const Pipeline& p_pipeline)
 {
     vkCmdBindPipeline(p_cmd, p_pipeline.bind_point, p_pipeline.pipeline);
+    if (p_pipeline.bind_point == VK_PIPELINE_BIND_POINT_COMPUTE) compute_local_size = p_pipeline.local_size;
 }
 
 void DeviceDriverVulkan::_command_bind_uniform_sets(VkCommandBuffer p_cmd, VkPipelineBindPoint p_bind_point, const VkDescriptorSet* p_sets, uint32_t p_count, uint32_t p_first_set_index, uint32_t p_dynamic_offset)

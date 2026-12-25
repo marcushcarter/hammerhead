@@ -1,4 +1,5 @@
 #include <core/game/locomotion_system.h>
+#include <core/base/cpu_profiler.h>
 #include <core/animation/skinning.h>
 #include <core/animation/two_bone_ik.h>
 #include <core/base/hash.h>
@@ -1436,6 +1437,8 @@ void LocomotionSystem::update(GameSession& r_session, float p_dt)
     _view = relevance_view(r_session.camera);
     _view.shadow = world.environment.light_direction();
 
+    CpuProfiler& cpu = cpu_profiler();
+    cpu.zone_begin("Gather Characters");
     _work.clear();
     std::vector<Entity> entities;
     world.view<MeshInstanceComponent, CharacterComponent>(Exclude<DisabledTag>{}, [&](Entity p_entity, const MeshInstanceComponent&, const CharacterComponent&) { entities.push_back(p_entity); });
@@ -1508,11 +1511,15 @@ void LocomotionSystem::update(GameSession& r_session, float p_dt)
         w.pose = world.try_get<PoseComponent>(w.entity);
     }
 
+    cpu.zone_end();
+
+    cpu.zone_begin("Evaluate Animation");
     job_system().parallel_for((uint32_t)_work.size(), 1, [&](uint32_t p_index) {
         const Work& w = _work[p_index];
         _evaluate(*w.character, w.move, w.transform, w.camera, *w.set, *w.skeleton, w.skeleton_guid, p_dt, w.posing);
         _write_pose(w);
     }, JobPriority::HIGH, "Locomotion");
+    cpu.zone_end();
 
     for (auto it = characters.begin(); it != characters.end();) {
         if (it->second.seen) ++it;

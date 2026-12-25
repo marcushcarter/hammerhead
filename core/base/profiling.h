@@ -4,9 +4,8 @@ namespace hh {
 
 struct ProfilingSettings
 {
-    bool gpu = false;
-
-    bool gpu_on() const { return gpu; }
+    bool enabled = false;
+    bool draw_stats = false;
 };
 
 }

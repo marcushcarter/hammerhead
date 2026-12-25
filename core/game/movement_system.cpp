@@ -1,4 +1,5 @@
 #include <core/game/movement_system.h>
+#include <core/base/cpu_profiler.h>
 #include <core/game/physics_system.h>
 #include <core/scene/components.h>
 #include <glm/gtc/quaternion.hpp>
@@ -342,9 +343,13 @@ void MovementSystem::update(GameSession& r_session, float p_dt)
     Scene& world = *r_session.world;
     const vec3 focus = physics->focus;
     const float gravity = world.physics.gravity;
-    _contacts(world, p_dt);
+    {
+        const CpuScope scope("Contacts");
+        _contacts(world, p_dt);
+    }
     for (auto& [k, body] : bodies) body.seen = false;
 
+    const CpuScope scope("Move Characters");
     world.view<TransformComponent, MovementComponent>(Exclude<DisabledTag>{}, [&](Entity p_entity, TransformComponent& r_transform, MovementComponent& r_move) {
         const vec3 position = r_transform.position;
         if (!r_move.facing_ready) {

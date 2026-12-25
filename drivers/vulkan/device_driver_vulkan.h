@@ -1,10 +1,14 @@
 #pragma once
 #include <drivers/vulkan/context_driver_vulkan.h>
+#include <drivers/vulkan/submission_thread.h>
 #include <drivers/vulkan/vulkan.h>
 #include <vma/vk_mem_alloc.h>
 #include <initializer_list>
+#include <array>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <unordered_map>
 
 
 namespace hh::drivers {
@@ -75,6 +79,7 @@ struct DeviceDriverVulkan
     std::unordered_map<std::string, bool> requested_device_extensions;
     std::unordered_set<std::string> enabled_device_extension_names;
     std::vector<std::vector<Queue>> queue_families;
+    SubmissionThread submission;
     Capabilities capabilities;
     Functions functions;
     bool device_fault_enabled = false;
@@ -304,6 +309,7 @@ struct DeviceDriverVulkan
     void fence_free(VkFence& r_fence);
     Error fence_wait(VkFence p_fence, uint64_t p_timeout = UINT64_MAX);
     Error fence_reset(VkFence p_fence);
+    Error upload_submit(VkCommandBuffer p_cmd);
 
     /********************/
     /**** SEMAPHORES ****/
@@ -382,6 +388,8 @@ struct DeviceDriverVulkan
         std::vector<VkFramebuffer> framebuffers;
         std::vector<VkSemaphore> present_semaphores;
         uint32_t image_index = 0;
+        uint64_t acquire_ticket = 0;
+        VkResult acquire_result = VK_SUCCESS;
         uint64_t generation = 0;
     };
 
@@ -393,7 +401,8 @@ struct DeviceDriverVulkan
     Error swapchain_create(ContextDriverVulkan::Surface* r_surface);
     Error swapchain_resize(uint32_t p_desired_framebuffer_count);
     void swapchain_free();
-    Error swapchain_acquire_next_image(VkSemaphore p_signal_semaphore);
+    void swapchain_acquire_request(VkSemaphore p_signal_semaphore);
+    Error swapchain_acquire_wait();
     Error swapchain_update();
 
     /***********************/
@@ -469,6 +478,9 @@ struct DeviceDriverVulkan
         const char* name = nullptr;
     };
 
+    std::unordered_map<VkShaderModule, std::array<uint32_t, 3>> shader_local_sizes;
+    std::mutex shader_local_sizes_mutex;
+
     VkShaderModule shader_create(const ShaderCreateInfo& p_ci);
     void shader_free(VkShaderModule& r_shader);
 
@@ -508,7 +520,10 @@ struct DeviceDriverVulkan
     struct Pipeline {
         VkPipeline pipeline = VK_NULL_HANDLE;
         VkPipelineBindPoint bind_point = VK_PIPELINE_BIND_POINT_GRAPHICS;
+        std::array<uint32_t, 3> local_size = {};
     };
+
+    std::array<uint32_t, 3> compute_local_size = {};
 
     uint32_t pipeline_failures = 0;
 

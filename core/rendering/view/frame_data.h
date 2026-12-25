@@ -86,6 +86,7 @@ struct FrameData
     bool world_sdf = false;
     bool culling_frozen = false;
     bool hiz_history_valid = false;
+    bool scene_changed = false;
 
     uint32_t output_width = 0;
     uint32_t output_height = 0;

@@ -16,6 +16,8 @@ Error Application::_initialize(const ApplicationCreateInfo& p_create_info)
 {
     using enum Error;
 
+    profiling.enabled = wants_profiling();
+    cpu_profiler().enabled = profiling.enabled;
 
     Error err = win32.initialize();
     ERR_FAIL_COND_V(err != OK, err);
@@ -52,6 +54,7 @@ Error Application::_initialize(const ApplicationCreateInfo& p_create_info)
     imgui_ci.device = dd.device;
     imgui_ci.queue_family = cd.graphics_queue_family;
     imgui_ci.queue = dd.queue_families[cd.graphics_queue_family][0].queue;
+    imgui_ci.submission = &dd.submission;
     imgui_ci.image_count = renderer.frame_count;
     imgui_ci.render_pass = dd.swapchain.render_pass;
     imgui_ci.sampler = dd.default_sampler.sampler;
@@ -165,11 +168,10 @@ Error Application::_frame()
     cpu.zone_end();
     if (!swapchain_ok) return OK;
 
-    cpu.zone_begin("Wait GPU + Acquire");
+    cpu.zone_begin("Wait GPU");
     err = renderer.acquire_frame();
     cpu.zone_end();
     ERR_FAIL_COND_V(err != OK, err);
-    if (!renderer.frame_acquired) return OK;
 
     auto now = std::chrono::steady_clock::now();
     double delta = std::chrono::duration<double>(now - last_time).count();
@@ -193,10 +195,19 @@ Error Application::_frame()
     renderer.set_camera(active_camera());
     cpu.zone_end();
 
-    if (draw_scene) {
+    if (draw_scene && &render_scene() == &simulated_scene()) {
         cpu.zone_begin("Poses");
         poses.update(simulated_scene(), renderer);
         cpu.zone_end();
+    }
+
+    cpu.zone_begin("Wait Image");
+    err = renderer.acquire_wait();
+    cpu.zone_end();
+    ERR_FAIL_COND_V(err != OK, err);
+    if (!renderer.frame_acquired) {
+        ImGui::EndFrame();
+        return OK;
     }
 
     cpu.zone_begin("Frame Build");
@@ -206,11 +217,14 @@ Error Application::_frame()
 
     cpu.zone_begin("Graph Build");
     render_path->build(renderer.main_view.graph, draw_scene);
+    cpu.zone_end();
+
+    cpu.zone_begin("Graph Compile");
     err = renderer.compile();
     cpu.zone_end();
     ERR_FAIL_COND_V_MSG(err != OK, err, "Render graph compile failed (transient allocation).");
 
-    cpu.zone_begin("Update");
+    cpu.zone_begin("Editor");
     on_update((float)delta);
     scene.deferred_flush();
     cpu.zone_end();
@@ -221,12 +235,12 @@ Error Application::_frame()
 
     debug_draw().consume(renderer.main_view.debug_lines, (float)delta);
 
-    cpu.zone_begin("Record");
+    cpu.zone_begin("Graph Execute");
     err = renderer.record();
     cpu.zone_end();
     ERR_FAIL_COND_V(err != OK, err);
 
-    cpu.zone_begin("Submit + Present");
+    cpu.zone_begin("Queue Frame");
     err = renderer.end_frame();
     cpu.zone_end();
     ERR_FAIL_COND_V(err != OK, err);

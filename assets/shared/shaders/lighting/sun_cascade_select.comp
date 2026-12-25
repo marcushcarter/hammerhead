@@ -155,6 +155,13 @@ void main() {
         const uint id = s_first[page] + i - (page == 0u ? 0u : s_end[page - 1u]);
         const vec4 sphere = pc.geometry.meshlets.data[id].cull_sphere;
         if (!skinned && culled(vp, params, (model * vec4(sphere.xyz, 1.0)).xyz, sphere.w * scale, inside)) continue;
+        if (skinned) {
+            const SkinInstance skin = pc.camera.skins.data[inst.skin_id];
+            SkinCacheBuffer skin_cache = pc.camera.skin_cache;
+            vec3 box_min, box_extent;
+            if (!skin_view_split(skin) && skin_cache_box(skin_cache, skin, pc.geometry.meshlets.data[id], false, box_min, box_extent)
+                && culled(vp, params, (model * vec4(box_min + box_extent * 0.5, 1.0)).xyz, length(box_extent) * 0.5 * scale, false)) continue;
+        }
         if (sun_backfacing(inst, model, id, dir)) continue;
         const uint slot = atomicAdd(pc.list.meshlet_count, 1u);
         if (slot < pc.list.capacity) pc.list.entries[slot] = uvec2(item.x, id);

@@ -1,4 +1,5 @@
 #include <editor/layout/stack_panel.h>
+#include <core/base/cpu_profiler.h>
 #include <editor/ui/toolbar_row.h>
 #include <editor/ui/ui_widgets.h>
 #include <IconsFontAwesome6.h>
@@ -93,6 +94,7 @@ void StackPanel::draw_contents(EditorContext& ctx)
     const bool visible = ImGui::BeginChild("##view", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AlwaysUseWindowPadding, p->window_flags());
     ImGui::PopStyleVar();
     if (visible) {
+        const CpuScope scope(cpu_profiler().intern(p->name()));
         p->draw_contents(ctx);
         ui_category_flush();
         ImGui::Dummy(ImVec2(0.0f, 0.0f));

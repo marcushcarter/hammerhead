@@ -31,8 +31,7 @@ bool meshlet_culled(TranslucentInstance p_item, Instance p_instance, Mesh p_mesh
         skin.joint_base = skin_view_base(skin);
         vec3 box_min, box_extent;
         if (!skinned_meshlet_box(pc.camera, pc.geometry, p_mesh, skin, p_id, box_min, box_extent)) return false;
-        const vec3 center = (p_item.model * vec4(box_min + box_extent * 0.5, 1.0)).xyz;
-        if (frustum_cull_sphere(pc.camera, center, length(box_extent) * 0.5 * p_scale)) return true;
+        if (frustum_cull_box(pc.camera, p_item.model, box_min, box_extent)) return true;
         return hiz && hiz_occluded_box(pc.hiz_index, pc.hiz_mips, pc.screen_size, pc.camera.curr_view_proj, p_item.model, box_min, box_extent);
     }
     const vec4 sphere = pc.geometry.meshlets.data[p_id].cull_sphere;
@@ -40,10 +39,11 @@ bool meshlet_culled(TranslucentInstance p_item, Instance p_instance, Mesh p_mesh
     const float radius = sphere.w * p_scale;
     if (frustum_cull_sphere(pc.camera, center, radius)) return true;
     if (meshlet_backfacing(pc.camera, pc.geometry, p_instance, p_item.model, p_id)) return true;
-    if (!hiz) return false;
     vec3 obb_center;
     mat3 obb_axes;
     meshlet_obb(pc.geometry, p_mesh, p_id, obb_center, obb_axes);
+    if (frustum_cull_obb(pc.camera, p_item.model, obb_center, obb_axes)) return true;
+    if (!hiz) return false;
     return hiz_occluded_obb(pc.hiz_index, pc.hiz_mips, pc.screen_size, pc.camera.curr_view_proj, p_item.model, obb_center, obb_axes, center, radius);
 }
 

@@ -1,6 +1,8 @@
 #version 460
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_scalar_block_layout : require
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
 
 #include "common/geometry.glsl"
 #include "common/camera.glsl"
@@ -25,12 +27,36 @@ layout(push_constant) uniform Push {
 
 const uint SKIN_WORK_PREV = 0x80000000u;
 
+shared uint s_lo[3];
+shared uint s_hi[3];
+shared uint s_prev_lo[3];
+shared uint s_prev_hi[3];
+
+void box_reset() {
+    for (uint a = 0u; a < 3u; a++) {
+        s_lo[a] = 0xFFFFu;
+        s_hi[a] = 0u;
+        s_prev_lo[a] = 0xFFFFu;
+        s_prev_hi[a] = 0u;
+    }
+}
+
+uvec3 position_unpack(uvec2 p_w) {
+    return uvec3(p_w.x & 0xFFFFu, p_w.x >> 16u, p_w.y & 0xFFFFu);
+}
+
+uvec2 position_pack(uint p_x, uint p_y, uint p_z) {
+    return uvec2(p_x | (p_y << 16u), p_z);
+}
+
 void main() {
+    if (gl_LocalInvocationIndex == 0u) box_reset();
     const uint count = min(pc.work.count, pc.work_capacity);
     SkinCacheBuffer cache = pc.camera.skin_cache;
     const uint curr_half = cache.parity * cache.vertex_capacity;
     const uint prev_half = (cache.parity ^ 1u) * cache.vertex_capacity;
     for (uint item = gl_WorkGroupID.x; item < count; item += gl_NumWorkGroups.x) {
+        barrier();
         const uvec2 w = pc.work.data[item];
         const uint skin_id = w.x & ~SKIN_WORK_PREV;
         const bool write_prev = (w.x & SKIN_WORK_PREV) != 0u;
@@ -47,6 +73,10 @@ void main() {
         StreamBuffer attributes = pc.geometry.attributes;
         StreamBuffer skin_stream = pc.geometry.skin;
         JointBuffer joint_rows = pc.camera.joints;
+        uvec3 lo = uvec3(0xFFFFu);
+        uvec3 hi = uvec3(0u);
+        uvec3 prev_lo = uvec3(0xFFFFu);
+        uvec3 prev_hi = uvec3(0u);
         for (uint v = gl_LocalInvocationIndex; v < vertex_count; v += gl_WorkGroupSize.x) {
             vec3 p = stream_position_from(positions, streams, v, mesh.pos_min, mesh.pos_extent);
             vec3 n = oct_decode_unnormalized(stream_normal_oct_from(attributes, streams, v));
@@ -61,9 +91,42 @@ void main() {
             stream_skin_from(skin_stream, streams, v, joints, weights);
             const SkinRows curr = skin_blend_from(joint_rows, joint_base, joints, weights, SKIN_CURR);
             const vec3 sn = skin_direction(curr, n);
-            pc.positions.data[curr_half + base + v] = skin_encode_position(quant, skin_point(curr, p));
+            const uvec2 position = skin_encode_position(quant, skin_point(curr, p));
+            pc.positions.data[curr_half + base + v] = position;
+            lo = min(lo, position_unpack(position));
+            hi = max(hi, position_unpack(position));
             pc.normals.data[base + v] = packSnorm2x16(oct_encode(dot(sn, sn) > 0.0 ? sn : vec3(0.0, 0.0, 1.0)));
-            if (write_prev) pc.positions.data[prev_half + base + v] = skin_encode_position(quant, skin_point(skin_blend_from(joint_rows, joint_base, joints, weights, SKIN_PREV), prev_p));
+            if (write_prev) {
+                const uvec2 prev_position = skin_encode_position(quant, skin_point(skin_blend_from(joint_rows, joint_base, joints, weights, SKIN_PREV), prev_p));
+                pc.positions.data[prev_half + base + v] = prev_position;
+                prev_lo = min(prev_lo, position_unpack(prev_position));
+                prev_hi = max(prev_hi, position_unpack(prev_position));
+            }
+        }
+        lo = subgroupMin(lo);
+        hi = subgroupMax(hi);
+        prev_lo = subgroupMin(prev_lo);
+        prev_hi = subgroupMax(prev_hi);
+        if (subgroupElect()) {
+            for (uint a = 0u; a < 3u; a++) {
+                atomicMin(s_lo[a], lo[a]);
+                atomicMax(s_hi[a], hi[a]);
+                if (write_prev) {
+                    atomicMin(s_prev_lo[a], prev_lo[a]);
+                    atomicMax(s_prev_hi[a], prev_hi[a]);
+                }
+            }
+        }
+        barrier();
+        if (gl_LocalInvocationIndex == 0u) {
+            const uint box = skin.box_base + meshlet.lod_index * SKIN_BOX_WORDS;
+            pc.positions.data[curr_half + box] = position_pack(s_lo[0], s_lo[1], s_lo[2]);
+            pc.positions.data[curr_half + box + 1u] = position_pack(s_hi[0], s_hi[1], s_hi[2]);
+            if (write_prev) {
+                pc.positions.data[prev_half + box] = position_pack(s_prev_lo[0], s_prev_lo[1], s_prev_lo[2]);
+                pc.positions.data[prev_half + box + 1u] = position_pack(s_prev_hi[0], s_prev_hi[1], s_prev_hi[2]);
+            }
+            box_reset();
         }
     }
 }

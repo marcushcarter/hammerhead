@@ -231,6 +231,11 @@ uint32_t mesh_lod_vertex_offset(const MeshData& p_data, const MeshPage& p_page, 
     return p_page.vertex_first + p_meshlet.vertex_offset - first.vertex_first;
 }
 
+uint32_t mesh_lod_meshlet_index(const MeshData& p_data, uint32_t p_meshlet)
+{
+    return p_meshlet - p_data.pages[p_data.lods[p_data.meshlets[p_meshlet].lod].page_first].meshlet_first;
+}
+
 std::vector<MeshLod> mesh_gpu_lods(const MeshData& p_data)
 {
     std::vector<MeshLod> lods = p_data.lods;

@@ -209,6 +209,7 @@ void GpuProfiler::_resolve()
             t.samples = (m.occl_query != INVALID) ? _occl_scratch[m.occl_query] : 0;
         }
         t.instances = m.instances;
+        t.args = m.args;
 
         if (m.kind == MarkKind::DRAW && m.parent < results.size()) {
             Timing& p = results[m.parent];
@@ -237,9 +238,32 @@ void GpuProfiler::_resolve()
         h.begin_ticks = result_begin_ticks;
         h.end_ticks = result_end_ticks;
         h.submit_ticks = result_submit_ticks;
+        h.gpu_begin = _raw_scratch[0] & _valid_mask;
         h.timings = results;
         history_head = (history_head + 1) % HISTORY;
     }
+    s.recorded = false;
+}
+
+void GpuProfiler::poll(uint32_t p_slot)
+{
+    if (p_slot >= _slots.size()) return;
+    _slot = p_slot;
+    _resolve();
+}
+
+const GpuProfiler::FrameResults* GpuProfiler::frame_results(uint64_t p_frame) const
+{
+    if (p_frame == UINT64_MAX) return nullptr;
+    for (const FrameResults& r : history) if (r.frame == p_frame) return &r;
+    return nullptr;
+}
+
+double GpuProfiler::gpu_delta_ms(uint64_t p_from, uint64_t p_to) const
+{
+    const uint64_t forward = (p_to - p_from) & _valid_mask;
+    const uint64_t backward = (p_from - p_to) & _valid_mask;
+    return (forward <= backward ? (double)forward : -(double)backward) * _period_ns * 1e-6;
 }
 
 void GpuProfiler::frame_begin(VkCommandBuffer p_cmd, uint32_t p_slot)
@@ -252,8 +276,8 @@ void GpuProfiler::frame_begin(VkCommandBuffer p_cmd, uint32_t p_slot)
     cpu.zone_end();
 
     _prev_active = active;
-    active = supported && settings && settings->gpu_on();
-    stats_active = active && stats_supported;
+    active = supported && settings && settings->enabled;
+    stats_active = active && stats_supported && settings->draw_stats;
 
     if (_prev_active && !active) {
         _clear_results();
@@ -299,10 +323,10 @@ void GpuProfiler::frame_end()
     s.stats_recorded = stats_active;
 }
 
-void GpuProfiler::frame_submitted(int64_t p_ticks)
+void GpuProfiler::frame_submitted(uint32_t p_slot, int64_t p_ticks)
 {
-    if (!active) return;
-    _slots[_slot].submit_ticks = p_ticks;
+    if (p_slot >= _slots.size()) return;
+    _slots[p_slot].submit_ticks = p_ticks;
 }
 
 void GpuProfiler::pass_begin(VkCommandBuffer p_cmd, std::string_view p_name, std::string_view p_category)
@@ -449,6 +473,13 @@ void GpuProfiler::_leaf_end(VkCommandBuffer p_cmd)
         s.last_boundary = ts;
     }
     s.open_draw = INVALID;
+}
+
+void GpuProfiler::leaf_args(const CommandArgs& p_args)
+{
+    if (!active || _slots[_slot].open_draw == INVALID) return;
+    Slot& s = _slots[_slot];
+    s.marks[s.open_draw].args = p_args;
 }
 
 void GpuProfiler::draw_begin(VkCommandBuffer p_cmd, std::string_view p_name, std::string_view p_type, uint32_t p_instances)

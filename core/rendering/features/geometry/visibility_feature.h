@@ -74,12 +74,7 @@ struct VisibilityFeature : Feature
     };
     static_assert(offsetof(CullPush, screen_size) % 8 == 0, "CullPush screen_size must match the std430 vec2 offset");
 
-    bool occlusion = true;
     bool occlusion_frame = true;
-    static constexpr uint32_t OCCLUSION_MIN_INSTANCES = 32;
-    static constexpr uint32_t OCCLUSION_MIN_MESHLETS = 65536;
-    static constexpr uint32_t OCCLUSION_MIN_PATCHES = 256;
-    static constexpr uint32_t OCCLUSION_MIN_PARTICLES = 256;
     bool hiz_build_frame = true;
     bool freeze = false;
     bool collect_stats = false;

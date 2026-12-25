@@ -42,6 +42,9 @@ struct Workspace
     std::unique_ptr<ToolPanel> project_settings;
     EditorDocument* active_document = nullptr;
     bool viewing_asset = false;
+
+    bool scene_hidden() const { return viewing_asset || active_document; }
+    AssetDocument* viewed_asset() const { return viewing_asset && !active_document ? resource_viewer.document.get() : nullptr; }
     Guid _restore_viewer;
 
     void _release_tools(EditorContext& ctx);

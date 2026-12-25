@@ -74,6 +74,7 @@ struct Meshlet
     vec4 cull_sphere;
     uint32_t lod;
     uint32_t vertex_offset;
+    uint32_t lod_index = 0;
 };
 
 struct MeshLod
@@ -94,6 +95,7 @@ struct MeshData;
 struct MeshPage;
 struct MeshMeshlet;
 uint32_t mesh_lod_vertex_offset(const MeshData& p_data, const MeshPage& p_page, const MeshMeshlet& p_meshlet);
+uint32_t mesh_lod_meshlet_index(const MeshData& p_data, uint32_t p_meshlet);
 std::vector<MeshLod> mesh_gpu_lods(const MeshData& p_data);
 
 struct MeshSourceLod

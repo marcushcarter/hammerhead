@@ -1,4 +1,5 @@
 #include <core/game/look_at_system.h>
+#include <core/base/cpu_profiler.h>
 #include <core/animation/skinning.h>
 #include <core/base/jobs.h>
 #include <core/rendering/renderer.h>
@@ -170,6 +171,8 @@ void LookAtSystem::update(GameSession& r_session, float p_dt)
 {
     if (!r_session.world || !renderer) return;
     Scene& world = *r_session.world;
+    CpuProfiler& cpu = cpu_profiler();
+    cpu.zone_begin("Gather Lookers");
     _gather(world);
     for (auto& [k, l] : lookers) l.seen = false;
 
@@ -194,11 +197,15 @@ void LookAtSystem::update(GameSession& r_session, float p_dt)
         _work.push_back({ e, &l, world.try_get<LookAtComponent>(e), &entry->skeleton, &pose });
     }
 
+    cpu.zone_end();
+
+    cpu.zone_begin("Evaluate Look At");
     const Scene& view = world;
     job_system().parallel_for((uint32_t)_work.size(), 1, [&](uint32_t p_index) {
         const Work& w = _work[p_index];
         _look(view, w.entity, *w.looker, *w.look, *w.skeleton, *w.pose, p_dt);
     }, JobPriority::HIGH, "Look At");
+    cpu.zone_end();
 
     for (auto it = lookers.begin(); it != lookers.end();) {
         if (it->second.seen) ++it;

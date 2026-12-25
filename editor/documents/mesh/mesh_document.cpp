@@ -7,7 +7,7 @@
 #include <core/scene/components.h>
 #include <core/scene/scene.h>
 #include <editor/documents/mesh/panels/mesh_details_panel.h>
-#include <editor/viewport/preview_view.h>
+#include <core/rendering/features/editor/outline_feature.h>
 #include <editor/viewport/viewport.h>
 #include <editor/assets/import/mesh_cooker.h>
 #include <glm/gtc/matrix_transform.hpp>
@@ -94,7 +94,7 @@ void MeshDocument::hover_slot(uint32_t p_slot)
 
 uint32_t MeshDocument::highlighted_slot() const
 {
-    return ImGui::GetFrameCount() - _hovered_slot_frame <= 1 ? _hovered_slot : PreviewView::NO_SLOT;
+    return ImGui::GetFrameCount() - _hovered_slot_frame <= 1 ? _hovered_slot : OutlineFeature::ALL_SLOTS;
 }
 
 void MeshDocument::_update_character()

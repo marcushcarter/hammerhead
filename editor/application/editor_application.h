@@ -39,7 +39,6 @@ struct EditorApplication : Application
     ProjectManager project_manager;
     AssetImportTracker imports;
     static constexpr float EDITOR_RENDER_SCALE = 1.0f;
-    static constexpr uint32_t PREVIEW_START_SIZE = 64;
 
     AssetRegistry assets;
     EditorSelection selection;
@@ -53,6 +52,14 @@ struct EditorApplication : Application
     std::filesystem::path reopen_root;
     std::filesystem::path session_project;
     bool loading_marker = false;
+
+    struct ViewExposure {
+        float exposure = RenderView::DEFAULT_EXPOSURE;
+        float light_reference = 0.0f;
+        float night = 0.0f;
+    };
+    ViewExposure _parked_exposure;
+    bool _asset_in_view = false;
     size_t imports_notified = 0;
 
     struct SavedDocument {
@@ -87,6 +94,7 @@ struct EditorApplication : Application
     void reload_project(std::function<void()> p_while_closed);
     void _save_focused();
     void _apply_game_settings();
+    void _prepare_main_view();
 
     uint64_t _documents_hash() const;
     void _restore_documents();
@@ -121,6 +129,7 @@ struct EditorApplication : Application
     void _top_bar_caption_buttons(ImVec2 p_origin, float p_width, float p_height);
 
     bool wants_docking() const override { return false; }
+    bool wants_profiling() const override { return true; }
     bool wants_custom_titlebar() const override { return false; }
     bool should_tick_game() const override { return false; }
     bool loads_authoring_assets() const override { return true; }

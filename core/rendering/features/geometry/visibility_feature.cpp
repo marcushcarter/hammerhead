@@ -375,6 +375,7 @@ void VisibilityFeature::_create_meshlet_cull_pass()
     meshlet_cull_pass.name = "MeshletCull";
     meshlet_cull_pass.category = PASS_CATEGORY_CULLING;
     meshlet_cull_pass.setup = [this](RenderGraph::Builder& b) {
+        if (b.graph->buffer_resource("SkinVerts")) b.read_buffer("SkinVerts", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
         b.read_image("HiZ", VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 
         b.read_buffer("Camera", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_UNIFORM_READ_BIT);
@@ -510,6 +511,7 @@ void VisibilityFeature::_create_meshlet_retest_pass()
     meshlet_retest_pass.name = "MeshletRetest";
     meshlet_retest_pass.category = PASS_CATEGORY_CULLING;
     meshlet_retest_pass.setup = [this](RenderGraph::Builder& b) {
+        if (b.graph->buffer_resource("SkinVerts")) b.read_buffer("SkinVerts", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
         b.read_image("HiZ", VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
         b.read_buffer("Camera", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_UNIFORM_READ_BIT);
         b.read_buffer("Geometry", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_UNIFORM_READ_BIT);
@@ -1363,7 +1365,7 @@ void VisibilityFeature::build(RenderGraph& g)
     terrain_replay = replay && terrain_frame && frozen_terrain.buffer && frozen_terrain_patches == ctx->resources->terrain.patch_count;
     if (!replay) _ref_update(slot);
 
-    const bool want_stats = collect_stats || (ctx->profiling && ctx->profiling->gpu_on());
+    const bool want_stats = collect_stats || (ctx->profiling && ctx->profiling->enabled && ctx->profiling->draw_stats);
     if (want_stats && slot < stats_readback.size() && stats_written[slot]) {
         drivers::DeviceDriverVulkan::Buffer& rb = stats_readback[slot];
         ctx->dd->buffer_invalidate(rb, 0, sizeof(CullStats));
@@ -1374,8 +1376,7 @@ void VisibilityFeature::build(RenderGraph& g)
 
     const drivers::DeviceDriverVulkan::Image* hiz = g.image("HiZ");
     hiz_ok = hiz && hiz->image && hiz->mip_levels >= HIZ_TILE_MIPS && hiz->mip_levels <= 16 && hiz->extent.width % HIZ_TILE == 0 && hiz->extent.height % HIZ_TILE == 0 && hiz->extent.width / HIZ_TILE <= HIZ_TAIL_MAX && hiz->extent.height / HIZ_TILE <= HIZ_TAIL_MAX;
-    const bool occluders = ctx->view->frame.candidate_count >= OCCLUSION_MIN_INSTANCES || ctx->view->frame.meshlet_ref_capacity >= OCCLUSION_MIN_MESHLETS || (terrain_frame && ctx->resources->terrain.patch_count >= OCCLUSION_MIN_PATCHES) || ctx->view->frame.particle_draws.sim_count >= OCCLUSION_MIN_PARTICLES;
-    occlusion_frame = occlusion && occluders && !replay;
+    occlusion_frame = !replay;
     const bool late = occlusion_frame || freeze;
     hiz_use_prev = occlusion_frame && hiz_ok && hiz_history && ctx->view->frame.hiz_history_valid;
     hiz_history = occlusion_frame && hiz_ok;

@@ -5,6 +5,7 @@
 #include "common/camera.glsl"
 #include "common/instances.glsl"
 #include "common/morph.glsl"
+#include "common/skinning.glsl"
 
 const uint SKINNED_BOUNDS_MAX_JOINTS = 64u;
 const uint SKINNED_ROWS_PER_JOINT = 6u;
@@ -50,13 +51,19 @@ bool _skinned_box_valid(vec3 p_lo, vec3 p_hi) {
 }
 
 bool skinned_meshlet_boxes(CameraBuffer p_camera, GeometryBuffer p_geometry, Mesh p_mesh, SkinInstance p_skin, uint p_meshlet, bool p_want_prev, out vec3 r_min, out vec3 r_extent, out vec3 r_prev_min, out vec3 r_prev_extent, out bool r_prev_valid) {
-    const uvec2 range = skinned_meshlet_joint_range(p_geometry, p_meshlet);
-    const uint last = min(range.y, skin_joints(p_skin));
     r_min = vec3(0.0);
     r_extent = vec3(0.0);
     r_prev_min = vec3(0.0);
     r_prev_extent = vec3(0.0);
     r_prev_valid = false;
+    SkinCacheBuffer cache = p_camera.skin_cache;
+    const Meshlet meshlet = p_geometry.meshlets.data[p_meshlet];
+    if (skin_cache_box(cache, p_skin, meshlet, false, r_min, r_extent)) {
+        if (p_want_prev) r_prev_valid = skin_cache_box(cache, p_skin, meshlet, true, r_prev_min, r_prev_extent);
+        return true;
+    }
+    const uvec2 range = skinned_meshlet_joint_range(p_geometry, p_meshlet);
+    const uint last = min(range.y, skin_joints(p_skin));
     if (range.x >= last || last - range.x > SKINNED_BOUNDS_MAX_JOINTS) return false;
 
     vec3 bind_center;

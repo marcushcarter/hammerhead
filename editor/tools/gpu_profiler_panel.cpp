@@ -55,11 +55,11 @@ void GpuProfilerPanel::_copy_report(EditorContext& ctx)
     str_appendf(out, "Frames in flight: %u, frame #%llu\n", r.frame_count, (unsigned long long)r.frame_number);
 
     str_appendf(out, "\n--- Settings ---\n");
-    str_appendf(out, "GPU profiling: %s, pipeline stats: %s, breadcrumbs: %s, frozen: %s\n", ctx.profiling && ctx.profiling->gpu ? "on" : "off", prof.stats_active ? "on" : "off", v.graph.breadcrumbs ? "on" : "off", prof.frozen ? "yes" : "no");
+    str_appendf(out, "Draw stats: %s, breadcrumbs: %s, frozen: %s\n", prof.stats_active ? "on" : "off", v.graph.breadcrumbs ? "on" : "off", prof.frozen ? "yes" : "no");
     str_appendf(out, "LOD bias: %.2f\n", v.lod_bias);
     if (ctx.render_path) {
         const VisibilityFeature& geo = ctx.render_path->visibility;
-        str_appendf(out, "Occlusion: %s (HiZ ok %s, phase-1 history %s), contribution culling: %s (%.2f px)\n", geo.occlusion ? "on" : "off", geo.hiz_ok ? "yes" : "no", geo.hiz_use_prev ? "yes" : "no", geo.contribution_culling ? "on" : "off", geo.contribution_px);
+        str_appendf(out, "Occlusion: HiZ ok %s, phase-1 history %s, contribution culling: %s (%.2f px)\n", geo.hiz_ok ? "yes" : "no", geo.hiz_use_prev ? "yes" : "no", geo.contribution_culling ? "on" : "off", geo.contribution_px);
         const uint32_t view = ctx.render_path->debug.view;
         str_appendf(out, "Debug view: %s\n", view < (uint32_t)DEBUG_VIEW_COUNT ? DEBUG_VIEWS[view].name : "?");
     }
@@ -72,11 +72,11 @@ void GpuProfilerPanel::_copy_report(EditorContext& ctx)
         str_appendf(out, "Streaming: %.1f / %.1f MB, pages %u / %u, in flight %u, failed %u\n", (double)st.resident_bytes / (1024.0 * 1024.0), (double)st.budget_bytes / (1024.0 * 1024.0), st.resident_pages, st.streamed_pages, st.in_flight, st.failed_pages);
         str_appendf(out, "Streaming frame: requests %u, loads %u, evictions %u, uploaded %.1f KB\n", st.requests, st.loads, st.evictions, (double)st.uploaded_bytes / 1024.0);
     }
-    if (ctx.render_path && ctx.profiling && ctx.profiling->gpu_on()) {
+    if (ctx.render_path && ctx.profiling && ctx.profiling->draw_stats) {
         const VisibilityFeature::CullStats& s = ctx.render_path->visibility.stats;
         str_appendf(out, "Cull: refs %u, phase1 visible %u, retest %u, phase2 visible %u, instances visible %u / occluded %u / recovered %u\n", s.refs, s.phase1_visible, s.retest, s.phase2_visible, s.instances_visible, s.instances_occluded, s.instances_recovered);
     } else {
-        str_appendf(out, "Cull stats: off (enable pipeline statistics)\n");
+        str_appendf(out, "Cull stats: off (enable Draw Stats)\n");
     }
     if (ctx.render_path && ctx.render_path->visibility.compact_raster_frame) {
         const VisibilityFeature& geo = ctx.render_path->visibility;
@@ -107,7 +107,7 @@ void GpuProfilerPanel::_copy_report(EditorContext& ctx)
 
     str_appendf(out, "\n--- GPU ---\n");
     if (results.empty()) {
-        str_appendf(out, "No GPU timing (enable GPU profiling).\n");
+        str_appendf(out, "No GPU timing.\n");
     } else {
         double pass_ms = 0.0, sync_ms = 0.0, gap_ms = 0.0;
         uint32_t pass_count = 0, sync_count = 0;
@@ -151,8 +151,8 @@ void GpuProfilerPanel::_draw_toolbar(EditorContext& ctx)
 
     if (ImGui::Button(frozen ? ICON_FA_PLAY "  Resume" : ICON_FA_PAUSE "  Freeze")) frozen = !frozen;
     ImGui::SameLine();
-    ImGui::BeginDisabled(!prof.supported);
-    ImGui::Checkbox("GPU Profiling", &ctx.profiling->gpu);
+    ImGui::BeginDisabled(!prof.stats_supported);
+    ImGui::Checkbox("Draw Stats", &ctx.profiling->draw_stats);
     ImGui::EndDisabled();
     ImGui::SameLine();
     ImGui::Checkbox("Breadcrumbs", &ctx.renderer->main_view.graph.breadcrumbs);
@@ -183,7 +183,7 @@ void GpuProfilerPanel::_draw_timeline(EditorContext& ctx)
 
     const std::vector<GpuProfiler::Timing>& src = prof.results;
     if (src.empty() || prof.result_frame == UINT64_MAX) {
-        const char* text = ctx.profiling && ctx.profiling->gpu ? "No GPU timing yet." : "GPU profiling is off.";
+        const char* text = prof.supported ? "No GPU timing yet." : "This GPU has no timestamp support.";
         const ImVec2 avail = ImGui::GetContentRegionAvail();
         const ImVec2 size = ImGui::CalcTextSize(text);
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (avail.x - size.x) * 0.5f);
@@ -257,7 +257,7 @@ void GpuProfilerPanel::_draw_timeline(EditorContext& ctx)
             ui_title("%s", t.name);
             ui_property_row("Time", "%.0f µs", t.gpu_ms * 1000.0);
             ui_property_row("Start", "%.3f ms", start[i]);
-            ui_property_row("Pixel Count", "%llu", (unsigned long long)t.samples);
+            if (prof.stats_active) ui_property_row("Pixel Count", "%llu", (unsigned long long)t.samples);
             ImGui::EndTooltip();
         }
     }
@@ -292,7 +292,7 @@ void GpuProfilerPanel::_draw_timeline(EditorContext& ctx)
                 ui_title("%s %u", k, t.ordinal);
             }
             ui_property_row("Time", "%.0f µs", t.gpu_ms * 1000.0);
-            if (is_graphics) ui_property_row("Pixel Count", "%llu", (unsigned long long)t.samples);
+            if (is_graphics && prof.stats_active) ui_property_row("Pixel Count", "%llu", (unsigned long long)t.samples);
             ui_spacing();
 
             ui_title("Owner Object");
@@ -305,10 +305,10 @@ void GpuProfilerPanel::_draw_timeline(EditorContext& ctx)
 
             if (is_graphics) {
                 ui_title("Primitives");
-                ui_property_row("Triangles", "%llu", (unsigned long long)t.primitives);
-                ui_property_row("Vertices", "%llu", (unsigned long long)t.vertices);
+                if (prof.stats_active) ui_property_row("Triangles", "%llu", (unsigned long long)t.primitives);
+                if (prof.stats_active) ui_property_row("Vertices", "%llu", (unsigned long long)t.vertices);
                 ui_property_row("Instances", "%u", t.instances);
-                ui_property_row("Total Triangles", "%llu", (unsigned long long)src[p].primitives);
+                if (prof.stats_active) ui_property_row("Total Triangles", "%llu", (unsigned long long)src[p].primitives);
             }
             ImGui::EndTooltip();
         }

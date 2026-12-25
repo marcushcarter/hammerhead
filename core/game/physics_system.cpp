@@ -1,4 +1,5 @@
 #include <core/game/physics_system.h>
+#include <core/base/cpu_profiler.h>
 #include <core/physics/collision_preview.h>
 #include <core/base/console.h>
 #include <core/base/hash.h>
@@ -383,20 +384,29 @@ void PhysicsSystem::update(GameSession& r_session, float p_dt)
         player = true;
         if (_view.count < RelevanceView::MAX_POINTS) _view.add(p);
     });
+    CpuProfiler& cpu = cpu_profiler();
+    cpu.zone_begin("Sync Bodies");
     _sync(world, p_dt);
+    cpu.zone_end();
+    cpu.zone_begin("Sync Terrain");
     _sync_terrain(r_session);
     _update_floor();
+    cpu.zone_end();
     if (optimize_pending) {
+        const CpuScope scope("Optimize Broadphase");
         physics.optimize_broadphase();
         optimize_pending = false;
     }
     const uint32_t steps = physics.advance(p_dt);
     for (uint32_t i = 0; i < steps; i++) {
         if (i + 1 == steps) _snapshot_previous();
+        const CpuScope scope("Physics Step");
         physics.step_fixed();
     }
+    cpu.zone_begin("Write Back");
     _write_back(world, steps);
     _despawn_fallen(world);
+    cpu.zone_end();
 }
 
 }

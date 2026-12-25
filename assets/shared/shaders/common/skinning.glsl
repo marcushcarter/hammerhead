@@ -110,6 +110,18 @@ bool skin_cache_lookup(SkinCacheBuffer p_cache, SkinInstance p_skin, Meshlet p_m
     return true;
 }
 
+bool skin_cache_box(SkinCacheBuffer p_cache, SkinInstance p_skin, Meshlet p_meshlet, bool p_prev, out vec3 r_min, out vec3 r_extent) {
+    r_min = vec3(0.0);
+    r_extent = vec3(0.0);
+    if (skin_cached_lod(p_cache, p_skin) != p_meshlet.lod) return false;
+    const SkinState state = skin_state(p_cache, p_skin.slot, p_prev);
+    const SkinQuant quant = SkinQuant(state.lo, state.extent);
+    const uint at = (p_prev ? p_cache.parity ^ 1u : p_cache.parity) * p_cache.vertex_capacity + p_skin.box_base + p_meshlet.lod_index * SKIN_BOX_WORDS;
+    r_min = skin_decode_position(quant, p_cache.positions.data[at]);
+    r_extent = skin_decode_position(quant, p_cache.positions.data[at + 1u]) - r_min;
+    return true;
+}
+
 vec3 skin_cache_position(SkinCacheBuffer p_cache, SkinRead p_read, uint p_local) {
     return skin_decode_position(p_read.curr_quant, p_cache.positions.data[p_read.curr + p_local]);
 }

@@ -1,4 +1,5 @@
 #include <editor/documents/scene/template_document.h>
+#include <editor/viewport/orbit_camera.h>
 #include <core/rendering/renderer.h>
 #include <core/scene/components.h>
 #include <core/scene/scene_file.h>
@@ -153,7 +154,7 @@ Entity editor_spawn_template(EditorContext& ctx, Guid p_template, Entity p_paren
     Template* tmpl = template_library().get(p_template);
     if (!tmpl || !ctx.scene || !ctx.renderer) return ENTITY_NULL;
     Scene& scene = *ctx.scene;
-    const Camera& cam = ctx.renderer->main_view.camera;
+    const Camera& cam = ctx.renderer->main_view.near_field_only && ctx.editor_camera ? ctx.editor_camera->camera : ctx.renderer->main_view.camera;
     TransformComponent xf;
     xf.position = p_position ? *p_position : cam.position + cam.forward() * SPAWN_DISTANCE;
     const Entity e = template_spawn(scene, *tmpl, ENTITY_NULL, xf);

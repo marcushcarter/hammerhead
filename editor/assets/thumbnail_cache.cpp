@@ -179,6 +179,7 @@ Error ThumbnailCache::_ensure_view(EditorContext& ctx)
     }
     render_view.path = path;
     render_view.near_field_only = true;
+    render_view.thumbnail = true;
 
     world.initialize();
     world.load();

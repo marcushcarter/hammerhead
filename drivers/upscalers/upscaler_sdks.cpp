@@ -1,4 +1,5 @@
 #include <drivers/upscalers/upscaler_sdks.h>
+#include <drivers/vulkan/submission_thread.h>
 #include <core/base/error.h>
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -631,6 +632,7 @@ static FfxApiResource _ffx_texture(const UpscalerSdks::Texture& p_texture, uint3
 void UpscalerSdks::_fsr_context_free()
 {
     if (!fsr_context) return;
+    if (submission) submission->drain();
     if (device) vkDeviceWaitIdle(device);
     if (auto destroy = _proc<std::remove_pointer_t<PfnFfxDestroyContext>>(ffx_module, "ffxDestroyContext")) destroy(&fsr_context, nullptr);
     fsr_context = nullptr;

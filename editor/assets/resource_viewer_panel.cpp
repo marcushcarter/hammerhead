@@ -15,7 +15,9 @@
 #include <core/base/strings.h>
 #include <editor/ui/toolbar_row.h>
 #include <editor/viewport/tool_strip.h>
-#include <core/rendering/render_path/preview_render_path.h>
+#include <core/base/debug_draw.h>
+#include <core/rendering/render_path/editor_render_path.h>
+#include <core/settings/settings_apply.h>
 #include <editor/ui/ui_style.h>
 #include <toml++/toml.hpp>
 #include <imgui.h>
@@ -200,7 +202,7 @@ bool ResourceViewerPanel::open_document(EditorContext& ctx, ViewerKind p_kind, G
         guid = p_guid;
         path = p_path;
         _title = p_path.filename().string();
-        preview.reset();
+        ctx.renderer->main_view._last_scene = nullptr;
         return true;
     }
     std::unique_ptr<AssetDocument> doc;
@@ -239,7 +241,7 @@ bool ResourceViewerPanel::open_document(EditorContext& ctx, ViewerKind p_kind, G
     guid = p_guid;
     path = p_path;
     _title = p_path.filename().string();
-    preview.reset();
+    ctx.renderer->main_view._last_scene = nullptr;
     return true;
 }
 
@@ -252,7 +254,6 @@ void ResourceViewerPanel::release(EditorContext& ctx)
     for (Tab& t : tabs) if (t.document) t.document->destroy(ctx);
     tabs.clear();
     _release_views(ctx);
-    preview.destroy(ctx);
     kind = ViewerKind::NONE;
     guid = {};
     path.clear();
@@ -297,6 +298,48 @@ ViewportView* ResourceViewerPanel::view()
 {
     const int tab = document ? _find_tab(guid) : -1;
     return tab >= 0 ? &tabs[tab].view : nullptr;
+}
+
+void ResourceViewerPanel::prepare_view(EditorContext& ctx)
+{
+    if (!document) return;
+    AssetDocument& doc = *document;
+    RenderView& target = ctx.renderer->main_view;
+    const ViewportView* settings = view();
+    const uint32_t debug_view = settings ? (uint32_t)std::clamp(settings->debug_view, 0, DEBUG_VIEW_COUNT - 1) : 0u;
+
+    const bool studio = kind == ViewerKind::MESH && mesh()->_character_shown;
+    if (target.studio != studio) target.camera_cut_pending = true;
+    target.studio = studio;
+    target.motion_blur = 0.0f;
+    settings_apply_dev(DEBUG_VIEWS[debug_view].dev, target);
+    if (ParticleDocument* p = particle()) p->show_state = settings && settings->overlay(ViewOverlay::PARTICLES);
+    doc.draw_particles(target);
+
+    EditorRenderPath* render_path = ctx.render_path;
+    if (!render_path) return;
+    const UiStyle& ui = ui_style();
+    const ImVec4 gc = ui_vec4(ui.color.grid);
+    const ImVec4 xc = ui_vec4(ui.color.axis_x);
+    const ImVec4 zc = ui_vec4(ui.color.axis_z);
+    render_path->grid.show_grid = doc.viewport.allow_grid && !studio;
+    render_path->grid.show_axes = render_path->grid.show_grid;
+    render_path->grid.grid_color = vec4(gc.x, gc.y, gc.z, gc.w);
+    render_path->grid.axis_x_color = vec4(xc.x, xc.y, xc.z, xc.w);
+    render_path->grid.axis_z_color = vec4(zc.x, zc.y, zc.z, zc.w);
+    render_path->lines.mask = (uint32_t)DebugCategory::GENERAL | (uint32_t)DebugCategory::COLLISION | (uint32_t)DebugCategory::BONES;
+    render_path->debug.view = debug_view;
+    render_path->visibility.wireframe = settings && settings->wireframe;
+    render_path->visibility.freeze = settings && settings->culling_paused;
+    render_path->visibility.collect_stats = settings && settings->stats;
+
+    const uint32_t slot = mesh() ? mesh()->highlighted_slot() : OutlineFeature::ALL_SLOTS;
+    render_path->outline.enabled = slot != OutlineFeature::ALL_SLOTS && doc._preview_entity.index != Entity::INVALID_INDEX;
+    render_path->outline.slot_filter = slot;
+    render_path->outline.source_version = UINT64_MAX;
+    render_path->outline.set_hover(false, vec2(0.0f));
+    render_path->outline.set_rect(vec2(0.0f), vec2(1.0f));
+    if (render_path->outline.enabled) render_path->outline.set_selection(&doc._preview_entity, 1);
 }
 
 void ResourceViewerPanel::draw_tools(EditorContext& ctx, ToolbarRow& r_row)
@@ -513,30 +556,28 @@ void ResourceViewerPanel::_draw_document_canvas(EditorContext& ctx, ImVec2 p_min
     if (size.x < 2.0f || size.y < 2.0f || !document) return;
     AssetDocument& doc = *document;
 
-    preview.grid = doc.viewport.allow_grid;
-    preview.studio = kind == ViewerKind::MESH && static_cast<const MeshDocument&>(doc)._character_shown;
     const ViewportView* settings = view();
-    preview.debug_view = settings ? (uint32_t)std::clamp(settings->debug_view, 0, DEBUG_VIEW_COUNT - 1) : 0;
-    preview.wireframe = settings && settings->wireframe;
-    preview.freeze = settings && settings->culling_paused;
-    preview.collect_stats = settings && settings->stats;
-    preview.highlight_entity = doc._preview_entity;
-    preview.highlight_slot = mesh() ? mesh()->highlighted_slot() : PreviewView::NO_SLOT;
-    if (const RigPreview* r = rig(); r && settings && settings->overlay(ViewOverlay::BONES)) r->draw_bones(preview.lines);
-    if (doc.viewport.debug_lines) doc.viewport.debug_lines(preview.lines);
-    preview.view.particles.clear();
-    preview.view.particle_sim = {};
-    if (ParticleDocument* p = particle()) p->show_state = settings && settings->overlay(ViewOverlay::PARTICLES);
-    doc.draw_particles(preview.view);
-    preview.draw(ctx, doc.preview, doc.orbit.camera, p_min, p_max);
+    ctx.renderer->request_size((uint32_t)ImClamp(size.x, 1.0f, 8192.0f), (uint32_t)ImClamp(size.y, 1.0f, 8192.0f));
+
+    debug_draw().clear();
+    if (const RigPreview* r = rig(); r && settings && settings->overlay(ViewOverlay::BONES)) r->draw_bones(debug_draw());
+    if (doc.viewport.debug_lines) doc.viewport.debug_lines(debug_draw());
+
+    RenderView& main_view = ctx.renderer->main_view;
+    ImGui::GetWindowDrawList()->AddRectFilled(p_min, p_max, ui.color.viewport_back);
+    const char* image = ctx.render_path && main_view._last_scene == &doc.preview ? ctx.render_path->ui.viewport_image(main_view.graph) : nullptr;
+    RenderGraph::ImageResource* res = image ? main_view.graph.image_resource(image) : nullptr;
+    if (res && res->image && res->image->state.layout == VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL) {
+        if (const VkDescriptorSet set = ctx.imgui->texture_cache.get(res->image->image_view)) ImGui::GetWindowDrawList()->AddImage((ImTextureID)set, p_min, p_max, ImVec2(0.0f, 1.0f), ImVec2(1.0f, 0.0f));
+    }
 
     doc.viewport.input(p_min, p_max);
     if (doc.viewport.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) inspect(ctx);
     doc.on_tick(ctx);
     doc.tick(ctx, ImGui::GetIO().DeltaTime);
 
-    const bool stats = settings && settings->stats && preview.path;
-    if (stats) Viewport::draw_stats(ctx, p_min, preview.view, &preview.path->visibility);
+    const bool stats = settings && settings->stats && ctx.render_path;
+    if (stats) Viewport::draw_stats(ctx, p_min, main_view, &ctx.render_path->visibility);
     const float header_h = stats ? ImGui::GetTextLineHeight() * 2.0f + ui.space.xs : 0.0f;
     if (const MeshDocument* m = mesh(); m && m->idle.ready) {
         _draw_mesh_strip(ImVec2(p_min.x, p_min.y + header_h));

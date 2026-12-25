@@ -1,5 +1,6 @@
 #pragma once
 #include <drivers/imgui/imgui_texture_cache.h>
+#include <drivers/vulkan/submission_thread.h>
 #include <core/base/error.h>
 #include <vulkan/vulkan.h>
 #include <windows.h>
@@ -14,6 +15,7 @@ struct ImGuiDriverCreateInfo
     VkDevice device = VK_NULL_HANDLE;
     uint32_t queue_family = 0;
     VkQueue queue = VK_NULL_HANDLE;
+    SubmissionThread* submission = nullptr;
     uint32_t image_count = 2;
     VkRenderPass render_pass = VK_NULL_HANDLE;
     uint32_t subpass = 0;
@@ -25,6 +27,7 @@ struct ImGuiDriver
 {
     VkDevice device = VK_NULL_HANDLE;
     VkDescriptorPool descriptor_pool = VK_NULL_HANDLE;
+    SubmissionThread* submission = nullptr;
     ImGuiTextureCache texture_cache;
 
     Error initialize(const ImGuiDriverCreateInfo& p_create_info);

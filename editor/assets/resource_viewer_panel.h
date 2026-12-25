@@ -4,7 +4,6 @@
 #include <editor/assets/texture_viewer.h>
 #include <editor/layout/panel.h>
 #include <editor/viewport/orbit_camera.h>
-#include <editor/viewport/preview_view.h>
 #include <editor/viewport/viewport.h>
 #include <IconsFontAwesome6.h>
 #include <filesystem>
@@ -66,7 +65,6 @@ struct ResourceViewerPanel : Panel
 
     std::unique_ptr<AssetDocument> document;
     std::vector<Tab> tabs;
-    PreviewView preview;
     bool inspecting = false;
     uint64_t _seen_selection = 0;
     bool scrubbing = false;
@@ -100,6 +98,7 @@ struct ResourceViewerPanel : Panel
     ParticleDocument* particle() const;
     const RigPreview* rig() const;
     ViewportView* view();
+    void prepare_view(EditorContext& ctx);
     void draw_tools(EditorContext& ctx, ToolbarRow& r_row);
     void inspect(EditorContext& ctx);
     void sync_inspect(EditorContext& ctx);

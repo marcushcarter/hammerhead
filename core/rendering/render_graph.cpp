@@ -1,4 +1,5 @@
 #include <core/rendering/render_graph.h>
+#include <core/base/cpu_profiler.h>
 #include <algorithm>
 #include <cmath>
 
@@ -457,9 +458,18 @@ void RenderGraph::_buffer_trim_transients()
 /**** COMMANDS ****/
 /******************/
 
+static CpuScope _command_scope(const RenderGraph::CommandList& p_list, std::string_view p_name, const CommandArgs& p_args)
+{
+    CpuProfiler& cpu = cpu_profiler();
+    return CpuScope(p_name.empty() ? p_args.type : cpu.intern(std::string(p_name)), 0, cpu.intern(p_list.graph->nodes[p_list.node_index].pass->category), p_args);
+}
+
 void RenderGraph::CommandList::draw(std::string_view p_name, uint32_t p_vertex_count, uint32_t p_instance_count, uint32_t p_base_vertex, uint32_t p_first_instance)
 {
+    const CommandArgs args{ .kind = CommandArgs::Kind::DRAW, .type = "Draw", .count = p_vertex_count, .instances = p_instance_count, .first = p_base_vertex, .first_instance = p_first_instance };
+    const CpuScope scope = _command_scope(*this, p_name, args);
     graph->gpu_profiler.draw_begin(cmd, p_name, "Draw", p_instance_count);
+    graph->gpu_profiler.leaf_args(args);
     dd->command_render_draw(cmd, p_vertex_count, p_instance_count, p_base_vertex, p_first_instance);
     ++draw_count;
     graph->gpu_profiler.draw_end(cmd);
@@ -467,7 +477,10 @@ void RenderGraph::CommandList::draw(std::string_view p_name, uint32_t p_vertex_c
 
 void RenderGraph::CommandList::draw_indexed(std::string_view p_name, uint32_t p_index_count, uint32_t p_instance_count, uint32_t p_first_index, int32_t p_vertex_offset, uint32_t p_first_instance)
 {
+    const CommandArgs args{ .kind = CommandArgs::Kind::DRAW_INDEXED, .type = "Draw Indexed", .count = p_index_count, .instances = p_instance_count, .first = p_first_index, .base_vertex = p_vertex_offset, .first_instance = p_first_instance };
+    const CpuScope scope = _command_scope(*this, p_name, args);
     graph->gpu_profiler.draw_begin(cmd, p_name, "Draw Indexed", p_instance_count);
+    graph->gpu_profiler.leaf_args(args);
     dd->command_render_draw_indexed(cmd, p_index_count, p_instance_count, p_first_index, p_vertex_offset, p_first_instance);
     ++draw_count;
     graph->gpu_profiler.draw_end(cmd);
@@ -475,7 +488,10 @@ void RenderGraph::CommandList::draw_indexed(std::string_view p_name, uint32_t p_
 
 void RenderGraph::CommandList::draw_indirect(std::string_view p_name, const drivers::DeviceDriverVulkan::Buffer& p_indirect, uint64_t p_offset, uint32_t p_draw_count, uint32_t p_stride)
 {
+    const CommandArgs args{ .kind = CommandArgs::Kind::DRAW_INDIRECT, .type = "Draw Indirect", .max_draws = p_draw_count, .stride = p_stride, .offset = p_offset };
+    const CpuScope scope = _command_scope(*this, p_name, args);
     graph->gpu_profiler.draw_begin(cmd, p_name, "Draw Indirect", p_draw_count);
+    graph->gpu_profiler.leaf_args(args);
     dd->command_render_draw_indirect(cmd, p_indirect, p_offset, p_draw_count, p_stride);
     ++draw_count;
     graph->gpu_profiler.draw_end(cmd);
@@ -483,7 +499,10 @@ void RenderGraph::CommandList::draw_indirect(std::string_view p_name, const driv
 
 void RenderGraph::CommandList::draw_indirect_count(std::string_view p_name, const drivers::DeviceDriverVulkan::Buffer& p_indirect, uint64_t p_offset, const drivers::DeviceDriverVulkan::Buffer& p_count, uint64_t p_count_offset, uint32_t p_max_draws, uint32_t p_stride)
 {
+    const CommandArgs args{ .kind = CommandArgs::Kind::DRAW_INDIRECT, .gpu_count = true, .type = "Draw Indirect Count", .max_draws = p_max_draws, .stride = p_stride, .offset = p_offset };
+    const CpuScope scope = _command_scope(*this, p_name, args);
     graph->gpu_profiler.draw_begin(cmd, p_name, "Draw Indirect Count", p_max_draws);
+    graph->gpu_profiler.leaf_args(args);
     dd->command_render_draw_indirect_count(cmd, p_indirect, p_offset, p_count, p_count_offset, p_max_draws, p_stride);
     ++draw_count;
     graph->gpu_profiler.draw_end(cmd);
@@ -491,7 +510,10 @@ void RenderGraph::CommandList::draw_indirect_count(std::string_view p_name, cons
 
 void RenderGraph::CommandList::draw_indexed_indirect(std::string_view p_name, const drivers::DeviceDriverVulkan::Buffer& p_indirect, uint64_t p_offset, uint32_t p_draw_count, uint32_t p_stride)
 {
+    const CommandArgs args{ .kind = CommandArgs::Kind::DRAW_INDIRECT, .type = "Draw Indexed Indirect", .max_draws = p_draw_count, .stride = p_stride, .offset = p_offset };
+    const CpuScope scope = _command_scope(*this, p_name, args);
     graph->gpu_profiler.draw_begin(cmd, p_name, "Draw Indexed Indirect", p_draw_count);
+    graph->gpu_profiler.leaf_args(args);
     dd->command_render_draw_indexed_indirect(cmd, p_indirect, p_offset, p_draw_count, p_stride);
     ++draw_count;
     graph->gpu_profiler.draw_end(cmd);
@@ -499,7 +521,10 @@ void RenderGraph::CommandList::draw_indexed_indirect(std::string_view p_name, co
 
 void RenderGraph::CommandList::draw_indexed_indirect_count(std::string_view p_name, const drivers::DeviceDriverVulkan::Buffer& p_indirect, uint64_t p_offset, const drivers::DeviceDriverVulkan::Buffer& p_count, uint64_t p_count_offset, uint32_t p_max_draws, uint32_t p_stride)
 {
+    const CommandArgs args{ .kind = CommandArgs::Kind::DRAW_INDIRECT, .gpu_count = true, .type = "Draw Indexed Indirect Count", .max_draws = p_max_draws, .stride = p_stride, .offset = p_offset };
+    const CpuScope scope = _command_scope(*this, p_name, args);
     graph->gpu_profiler.draw_begin(cmd, p_name, "Draw Indexed Indirect Count", p_max_draws);
+    graph->gpu_profiler.leaf_args(args);
     dd->command_render_draw_indexed_indirect_count(cmd, p_indirect, p_offset, p_count, p_count_offset, p_max_draws, p_stride);
     ++draw_count;
     graph->gpu_profiler.draw_end(cmd);
@@ -507,7 +532,10 @@ void RenderGraph::CommandList::draw_indexed_indirect_count(std::string_view p_na
 
 void RenderGraph::CommandList::draw_mesh_tasks(std::string_view p_name, uint32_t p_x, uint32_t p_y, uint32_t p_z)
 {
+    const CommandArgs args{ .kind = CommandArgs::Kind::DRAW_MESH_TASKS, .type = "Draw Mesh Tasks", .groups = { p_x, p_y, p_z } };
+    const CpuScope scope = _command_scope(*this, p_name, args);
     graph->gpu_profiler.draw_begin(cmd, p_name, "Draw Mesh Tasks", 1);
+    graph->gpu_profiler.leaf_args(args);
     dd->command_render_draw_mesh_tasks(cmd, p_x, p_y, p_z);
     ++draw_count;
     graph->gpu_profiler.draw_end(cmd);
@@ -515,7 +543,10 @@ void RenderGraph::CommandList::draw_mesh_tasks(std::string_view p_name, uint32_t
 
 void RenderGraph::CommandList::draw_mesh_tasks_indirect(std::string_view p_name, const drivers::DeviceDriverVulkan::Buffer& p_indirect, uint64_t p_offset, uint32_t p_draw_count, uint32_t p_stride)
 {
+    const CommandArgs args{ .kind = CommandArgs::Kind::DRAW_INDIRECT, .type = "Draw Mesh Tasks Indirect", .max_draws = p_draw_count, .stride = p_stride, .offset = p_offset };
+    const CpuScope scope = _command_scope(*this, p_name, args);
     graph->gpu_profiler.draw_begin(cmd, p_name, "Draw Mesh Tasks Indirect", p_draw_count);
+    graph->gpu_profiler.leaf_args(args);
     dd->command_render_draw_mesh_tasks_indirect(cmd, p_indirect, p_offset, p_draw_count, p_stride);
     ++draw_count;
     graph->gpu_profiler.draw_end(cmd);
@@ -523,7 +554,10 @@ void RenderGraph::CommandList::draw_mesh_tasks_indirect(std::string_view p_name,
 
 void RenderGraph::CommandList::draw_mesh_tasks_indirect_count(std::string_view p_name, const drivers::DeviceDriverVulkan::Buffer& p_indirect, uint64_t p_offset, const drivers::DeviceDriverVulkan::Buffer& p_count, uint64_t p_count_offset, uint32_t p_max_draws, uint32_t p_stride)
 {
+    const CommandArgs args{ .kind = CommandArgs::Kind::DRAW_INDIRECT, .gpu_count = true, .type = "Draw Mesh Tasks Indirect Count", .max_draws = p_max_draws, .stride = p_stride, .offset = p_offset };
+    const CpuScope scope = _command_scope(*this, p_name, args);
     graph->gpu_profiler.draw_begin(cmd, p_name, "Draw Mesh Tasks Indirect Count", p_max_draws);
+    graph->gpu_profiler.leaf_args(args);
     dd->command_render_draw_mesh_tasks_indirect_count(cmd, p_indirect, p_offset, p_count, p_count_offset, p_max_draws, p_stride);
     ++draw_count;
     graph->gpu_profiler.draw_end(cmd);
@@ -531,7 +565,10 @@ void RenderGraph::CommandList::draw_mesh_tasks_indirect_count(std::string_view p
 
 void RenderGraph::CommandList::dispatch(std::string_view p_name, uint32_t p_x, uint32_t p_y, uint32_t p_z)
 {
+    const CommandArgs args{ .kind = CommandArgs::Kind::DISPATCH, .type = "Dispatch", .groups = { p_x, p_y, p_z }, .local_size = { dd->compute_local_size[0], dd->compute_local_size[1], dd->compute_local_size[2] } };
+    const CpuScope scope = _command_scope(*this, p_name, args);
     graph->gpu_profiler.dispatch_begin(cmd, p_name, "Dispatch");
+    graph->gpu_profiler.leaf_args(args);
     dd->command_compute_dispatch(cmd, p_x, p_y, p_z);
     ++draw_count;
     graph->gpu_profiler.dispatch_end(cmd);
@@ -547,7 +584,10 @@ void RenderGraph::CommandList::breadcrumb(std::string_view p_name)
 
 void RenderGraph::CommandList::dispatch_indirect(std::string_view p_name, const drivers::DeviceDriverVulkan::Buffer& p_indirect, uint64_t p_offset)
 {
+    const CommandArgs args{ .kind = CommandArgs::Kind::DISPATCH_INDIRECT, .type = "Indirect Dispatch", .local_size = { dd->compute_local_size[0], dd->compute_local_size[1], dd->compute_local_size[2] }, .offset = p_offset };
+    const CpuScope scope = _command_scope(*this, p_name, args);
     graph->gpu_profiler.dispatch_begin(cmd, p_name, "Indirect Dispatch");
+    graph->gpu_profiler.leaf_args(args);
     dd->command_compute_dispatch_indirect(cmd, p_indirect, p_offset);
     ++draw_count;
     graph->gpu_profiler.dispatch_end(cmd);
@@ -555,14 +595,20 @@ void RenderGraph::CommandList::dispatch_indirect(std::string_view p_name, const 
 
 void RenderGraph::CommandList::fill_buffer(std::string_view p_name, const drivers::DeviceDriverVulkan::Buffer& p_buffer, uint32_t p_value, VkDeviceSize p_offset, VkDeviceSize p_size)
 {
+    const CommandArgs args{ .kind = CommandArgs::Kind::TRANSFER, .type = "Fill", .offset = p_offset, .bytes = p_size == VK_WHOLE_SIZE ? p_buffer.size - p_offset : p_size };
+    const CpuScope scope = _command_scope(*this, p_name, args);
     graph->gpu_profiler.transfer_begin(cmd, p_name, "Fill");
+    graph->gpu_profiler.leaf_args(args);
     dd->command_fill_buffer(cmd, p_buffer, p_value, p_offset, p_size);
     graph->gpu_profiler.transfer_end(cmd);
 }
 
 void RenderGraph::CommandList::update_buffer(std::string_view p_name, const drivers::DeviceDriverVulkan::Buffer& p_buffer, const void* p_data, VkDeviceSize p_size, VkDeviceSize p_offset)
 {
+    const CommandArgs args{ .kind = CommandArgs::Kind::TRANSFER, .type = "Update", .offset = p_offset, .bytes = p_size };
+    const CpuScope scope = _command_scope(*this, p_name, args);
     graph->gpu_profiler.transfer_begin(cmd, p_name, "Update");
+    graph->gpu_profiler.leaf_args(args);
     dd->command_update_buffer(cmd, p_buffer, p_data, p_size, p_offset);
     graph->gpu_profiler.transfer_end(cmd);
 }
@@ -909,8 +955,11 @@ void RenderGraph::add(Pass* p_pass)
 {
     const uint32_t idx = _node_push(p_pass);
     if (p_pass->setup) {
+        CpuProfiler& cpu = cpu_profiler();
         Builder builder{ this, p_pass, idx };
+        cpu.zone_begin(cpu.intern(p_pass->name), 0, cpu.intern(p_pass->category));
         p_pass->setup(builder);
+        cpu.zone_end();
     }
 }
 
@@ -920,6 +969,8 @@ Error RenderGraph::compile()
 
     std::vector<int>& img_writer = _img_writer;
     std::vector<int>& buf_writer = _buf_writer;
+    CpuProfiler& cpu = cpu_profiler();
+    cpu.zone_begin("Resolve Accesses");
     img_writer.assign(image_resources.size(), -1);
     buf_writer.assign(buffer_resources.size(), -1);
 
@@ -985,6 +1036,9 @@ Error RenderGraph::compile()
         if (r.read && !r.written && r.kind != ResourceKind::IMPORTED) log_write("RenderGraph: '%s' read before write.", debug_names[r.name_id].c_str());
     }
 
+    cpu.zone_end();
+
+    cpu.zone_begin("Cull Passes");
     for (uint32_t n = 0; n < node_count; ++n) nodes[n].culled = true;
 
     std::vector<uint32_t>& worklist = _worklist;
@@ -1021,6 +1075,9 @@ Error RenderGraph::compile()
         }
     }
 
+    cpu.zone_end();
+
+    cpu.zone_begin("Barriers + Allocation");
     for (ImageResource& r : image_resources) if (r.kind == ResourceKind::TRANSIENT) { r.first_use = -1; r.last_use = -1; }
     for (int n = 0; n < (int)node_count; ++n) {
         if (nodes[n].culled) continue;
@@ -1039,6 +1096,7 @@ Error RenderGraph::compile()
     for (uint32_t ni = 0; ni < node_count; ++ni) {
         Node& node = nodes[ni];
         if (node.culled) continue;
+        const CpuScope scope(cpu.intern(node.pass->name), 0, cpu.intern(node.pass->category));
         node.attachment_access_idx.clear();
         const int node_idx = (int)ni;
 
@@ -1208,6 +1266,9 @@ Error RenderGraph::compile()
         }
     }
 
+    cpu.zone_end();
+
+    cpu.zone_begin("Final Barriers");
     for (ImageResource& r : image_resources) {
         if (r.final_layout == VK_IMAGE_LAYOUT_UNDEFINED) continue;
         if (!r.image) continue;
@@ -1251,6 +1312,8 @@ Error RenderGraph::compile()
         buf.state.read_stages = 0;
         buf.state.read_access = 0;
     }
+
+    cpu.zone_end();
 
     uint32_t live_images = 0;
     for (const ImageResource& r : image_resources) live_images += (r.kind == ResourceKind::TRANSIENT && r.image == &r.transient_storage) ? 1u : 0u;
@@ -1325,13 +1388,25 @@ void RenderGraph::execute(VkCommandBuffer p_cmd)
     gpu_profiler.frame_begin(p_cmd, current_frame);
     if (breadcrumbs) _breadcrumb_reset(p_cmd);
 
+    CpuProfiler& cpu = cpu_profiler();
+    const char* open_category = nullptr;
     for (uint32_t n = 0; n < node_count; ++n) {
         Node& node = nodes[n];
         if (node.culled) continue;
 
+        const char* category = cpu.intern(node.pass->category);
+        if (category != open_category) {
+            if (open_category) cpu.zone_end();
+            cpu.zone_begin(category[0] ? category : "Uncategorized", 0, category);
+            open_category = category;
+        }
+        cpu.zone_begin(cpu.intern(node.pass->name), 0, cpu.intern(node.pass->category));
         const bool has_barriers = !node.pre_image_barriers.empty() || !node.pre_buffer_barriers.empty();
         if (has_barriers) gpu_profiler.sync_begin(p_cmd, node.pass->name, node.pass->category);
-        _emit_barriers(p_cmd, node.pre_image_barriers, node.pre_buffer_barriers);
+        if (has_barriers) {
+            const CpuScope scope("Barrier");
+            _emit_barriers(p_cmd, node.pre_image_barriers, node.pre_buffer_barriers);
+        }
         if (has_barriers) gpu_profiler.sync_end(p_cmd);
 
         gpu_profiler.pass_begin(p_cmd, node.pass->name, node.pass->category);
@@ -1349,7 +1424,9 @@ void RenderGraph::execute(VkCommandBuffer p_cmd)
             _breadcrumb_names[current_frame].push_back(node.pass->name);
             _breadcrumb_mark(p_cmd, (uint32_t)_breadcrumb_names[current_frame].size() - 1);
         }
+        cpu.zone_end();
     }
+    if (open_category) cpu.zone_end();
 
     _emit_barriers(p_cmd, _final_image_barriers, _final_buffer_barriers);
 

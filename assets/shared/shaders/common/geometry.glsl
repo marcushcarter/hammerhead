@@ -14,6 +14,7 @@ struct Meshlet {
     vec4 cull_sphere;
     uint lod;
     uint vertex_offset;
+    uint lod_index;
 };
 
 struct MeshLod {

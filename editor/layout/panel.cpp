@@ -1,4 +1,5 @@
 #include <editor/layout/panel.h>
+#include <core/base/cpu_profiler.h>
 #include <editor/ui/toolbar_row.h>
 #include <editor/ui/ui_widgets.h>
 #include <imgui_internal.h>
@@ -59,6 +60,7 @@ void panel_body(EditorContext& ctx, Panel& r_panel, ImVec2 p_min, ImVec2 p_max)
     ImGui::PopStyleVar();
     ImGui::PopStyleColor();
     if (visible) {
+        const CpuScope scope(cpu_profiler().intern(r_panel.name()));
         r_panel.draw_contents(ctx);
         ui_category_flush();
         ImGui::Dummy(ImVec2(0.0f, 0.0f));

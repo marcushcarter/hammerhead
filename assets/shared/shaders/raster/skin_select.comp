@@ -45,8 +45,7 @@ void main() {
         s_lod = SKIN_SLOT_NONE;
         const mat4 model = pc.transforms.data[instance.transform_id].curr_mtx;
         const float scale = transform_max_scale(model);
-        const vec3 center = (model * vec4(skin.box_min + skin.box_extent * 0.5, 1.0)).xyz;
-        if (!frustum_cull_sphere(pc.camera, center, length(skin.box_extent) * 0.5 * scale)) {
+        if (!frustum_cull_box(pc.camera, model, skin.box_min, skin.box_extent)) {
             const float density = (instance.flags & INSTANCE_FLAG_PLAYER) != 0u && pc.player_lod_density > 0.0 ? pc.player_lod_density : 0.0;
             uint lod = lod_drawable(pc.geometry, mesh, lod_pick(pc.geometry, mesh, model, scale, pc.camera.position.xyz, pc.px_per_unit, density, LOD_THRESHOLD_PX));
             while (lod + 1u < mesh.lod_count && pc.geometry.lods.data[mesh.lod_base + lod].vertex_count > skin.vertex_capacity) lod++;

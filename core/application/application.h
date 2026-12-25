@@ -92,6 +92,7 @@ struct Application
     virtual RenderPath* create_render_path() = 0;
 
     virtual bool wants_docking() const { return false; }
+    virtual bool wants_profiling() const { return false; }
     virtual bool wants_custom_titlebar() const { return false; }
     virtual bool should_tick_game() const { return !paused; }
     virtual bool loads_authoring_assets() const { return false; }

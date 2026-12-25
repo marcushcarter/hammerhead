@@ -147,6 +147,11 @@ void PostProcessFeature::_exposure_update()
     FrameData& frame = ctx->view->frame;
     const uint32_t slot = ctx->view->graph.current_frame;
     const float dt = std::min(frame.dt, 1.0f);
+    if (frame.scene_changed) {
+        std::fill(histogram_written.begin(), histogram_written.end(), (uint8_t)0);
+        adapted_valid = false;
+        reference_valid = false;
+    }
     if (slot >= histogram_readback.size() || !histogram_written[slot]) return;
 
     histogram_written[slot] = 0;

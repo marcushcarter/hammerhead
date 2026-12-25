@@ -38,9 +38,14 @@ bool lod_resident(GeometryBuffer p_geo, Mesh p_mesh, uint p_lod) {
     return true;
 }
 
+uint lod_fallback(uint p_want, uint p_step) {
+    return p_step <= p_want ? p_want - p_step : p_step;
+}
+
 uint lod_drawable(GeometryBuffer p_geo, Mesh p_mesh, uint p_want) {
     if ((p_mesh.flags & MESH_FLAG_STREAMED) == 0u) return p_want;
-    for (uint l = p_want; l + 1u < p_mesh.lod_count; l++) {
+    for (uint s = 0u; s + 1u < p_mesh.lod_count; s++) {
+        const uint l = lod_fallback(p_want, s);
         if (lod_resident(p_geo, p_mesh, l)) return l;
     }
     return p_mesh.lod_count - 1u;

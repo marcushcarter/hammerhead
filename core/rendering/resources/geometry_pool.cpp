@@ -648,7 +648,7 @@ uint32_t GeometryPool::_load_resident(Guid p_guid, const std::string& p_name, Me
     for (const MeshPage& page : r_data.pages) {
         for (uint32_t ci = page.meshlet_first; ci < page.meshlet_first + page.meshlet_count; ci++) {
             const MeshMeshlet& c = r_data.meshlets[ci];
-            meshlets[ci] = Meshlet{ (r.tri + page.tri_first + c.tri_offset) * 3u, c.tri_count * 3u, c.cull_sphere, c.lod, mesh_lod_vertex_offset(r_data, page, c) };
+            meshlets[ci] = Meshlet{ (r.tri + page.tri_first + c.tri_offset) * 3u, c.tri_count * 3u, c.cull_sphere, c.lod, mesh_lod_vertex_offset(r_data, page, c), mesh_lod_meshlet_index(r_data, ci) };
             meshlet_slots[ci] = c.slot;
             std::memcpy(&meshlet_bounds[(size_t)ci * MESH_MESHLET_BOUNDS_WORDS], c.bounds, sizeof(c.bounds));
             mesh_max_tris = std::max(mesh_max_tris, c.tri_count);
@@ -697,6 +697,7 @@ uint32_t GeometryPool::_load_resident(Guid p_guid, const std::string& p_name, Me
     add(ArenaKind::MESHLET_BOUNDS, r.meshlet, meshlet_bounds.data(), meshlet_bounds.size() * sizeof(uint32_t));
     const std::vector<MeshLod> gpu_lods = mesh_gpu_lods(r_data);
     r.skin_vertices = skinned && !gpu_lods.empty() ? gpu_lods[0].vertex_count : 0u;
+    for (const MeshLod& lod : gpu_lods) r.lod_meshlets = std::max(r.lod_meshlets, lod.meshlet_count);
     add(ArenaKind::LODS, r.lod, gpu_lods.data(), gpu_lods.size() * sizeof(MeshLod));
     if (r.skin_count) add(ArenaKind::SKIN, r.skin, skin.data(), skin.size() * sizeof(uint32_t));
     add(ArenaKind::PAGE_MESHLETS, r.page, page_meshlets.data(), page_meshlets.size() * sizeof(uint32_t));
@@ -844,6 +845,7 @@ uint32_t GeometryPool::_load_streamed(Guid p_guid, const std::filesystem::path& 
     add(ArenaKind::MORPHS, r.morph, r_tables.morphs.data(), (size_t)r.morph_words * sizeof(uint32_t));
     const std::vector<MeshLod> gpu_lods = mesh_gpu_lods(r_tables);
     r.skin_vertices = skinned && !gpu_lods.empty() ? gpu_lods[0].vertex_count : 0u;
+    for (const MeshLod& lod : gpu_lods) r.lod_meshlets = std::max(r.lod_meshlets, lod.meshlet_count);
     add(ArenaKind::LODS, r.lod, gpu_lods.data(), gpu_lods.size() * sizeof(MeshLod));
     add(ArenaKind::PAGE_MESHLETS, r.page, page_meshlets.data(), page_meshlets.size() * sizeof(uint32_t));
     add(ArenaKind::PAGE_RESIDENT, r.page, page_resident.data(), page_resident.size() * sizeof(uint32_t));
@@ -972,7 +974,7 @@ void GeometryPool::_page_meshlets(const MeshData& p_tables, uint32_t p_page, uin
     r_bounds.resize((size_t)info.meshlet_count * MESH_MESHLET_BOUNDS_WORDS);
     for (uint32_t i = 0; i < info.meshlet_count; i++) {
         const MeshMeshlet& c = p_tables.meshlets[info.meshlet_first + i];
-        r_meshlets[i] = Meshlet{ (p_tri + c.tri_offset) * 3u, c.tri_count * 3u, c.cull_sphere, c.lod, mesh_lod_vertex_offset(p_tables, info, c) };
+        r_meshlets[i] = Meshlet{ (p_tri + c.tri_offset) * 3u, c.tri_count * 3u, c.cull_sphere, c.lod, mesh_lod_vertex_offset(p_tables, info, c), mesh_lod_meshlet_index(p_tables, info.meshlet_first + i) };
         r_slots[i] = c.slot;
         std::memcpy(&r_bounds[(size_t)i * MESH_MESHLET_BOUNDS_WORDS], c.bounds, sizeof(c.bounds));
     }

@@ -77,7 +77,13 @@ void CpuProfiler::set_thread_name(const char* p_name)
     if (l) std::snprintf(l->name, sizeof(l->name), "%s", p_name);
 }
 
-void CpuProfiler::zone_begin(const char* p_name, uint8_t p_flags)
+const char* CpuProfiler::intern(const std::string& p_name)
+{
+    std::lock_guard lock(names_mutex);
+    return names.insert(p_name).first->c_str();
+}
+
+void CpuProfiler::zone_begin(const char* p_name, uint8_t p_flags, const char* p_category, const CommandArgs& p_args)
 {
     Lane* l = _lane();
     if (!l) return;
@@ -85,6 +91,8 @@ void CpuProfiler::zone_begin(const char* p_name, uint8_t p_flags)
     if (d >= MAX_DEPTH) return;
     l->stack_name[d] = p_name;
     l->stack_flags[d] = p_flags;
+    l->stack_category[d] = p_category;
+    l->stack_args[d] = p_args;
     l->stack_begin[d] = now();
 }
 
@@ -95,7 +103,7 @@ void CpuProfiler::zone_end()
     const uint32_t d = --l->depth;
     if (d >= MAX_DEPTH || !enabled.load(std::memory_order_relaxed)) return;
 
-    const Zone z{ l->stack_name[d], l->stack_begin[d], now(), l->index, (uint8_t)d, l->stack_flags[d] };
+    const Zone z{ l->stack_name[d], l->stack_begin[d], now(), l->index, (uint8_t)d, l->stack_flags[d], l->stack_category[d], l->stack_args[d] };
     std::lock_guard lock(l->mutex);
     l->pending.push_back(z);
 }
@@ -117,7 +125,8 @@ void CpuProfiler::fiber_suspend(FiberZones& r_zones)
     for (uint32_t d = tracked; d-- > 0;) {
         r_zones.name[d] = l->stack_name[d];
         r_zones.flags[d] = l->stack_flags[d];
-        if (record) l->pending.push_back({ l->stack_name[d], l->stack_begin[d], t, l->index, (uint8_t)d, l->stack_flags[d] });
+        r_zones.category[d] = l->stack_category[d];
+        if (record) l->pending.push_back({ l->stack_name[d], l->stack_begin[d], t, l->index, (uint8_t)d, l->stack_flags[d], l->stack_category[d], {} });
     }
 }
 
@@ -130,6 +139,8 @@ void CpuProfiler::fiber_resume(const FiberZones& p_zones)
     for (uint32_t d = 0; d < tracked; d++) {
         l->stack_name[d] = p_zones.name[d];
         l->stack_flags[d] = p_zones.flags[d];
+        l->stack_category[d] = p_zones.category[d];
+        l->stack_args[d] = {};
         l->stack_begin[d] = t;
     }
     l->depth = p_zones.depth;

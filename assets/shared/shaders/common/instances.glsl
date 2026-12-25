@@ -30,13 +30,14 @@ struct SkinInstance {
     uint morphs;
     uint morph_base;
     uint face;
-    uint _pad0;
+    uint box_base;
 };
 
 const uint SKIN_VIEW_SPLIT = 0x80000000u;
 const uint SKIN_DISCONTINUOUS = 0x40000000u;
 const uint SKIN_SLOT_NONE = 0xFFFFFFFFu;
 const uint MORPH_NONE = 0xFFFFFFFFu;
+const uint SKIN_BOX_WORDS = 2u;
 
 uint skin_joints(SkinInstance p_skin) {
     return p_skin.joint_count & ~(SKIN_VIEW_SPLIT | SKIN_DISCONTINUOUS);
