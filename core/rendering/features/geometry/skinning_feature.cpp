@@ -11,7 +11,7 @@ void SkinningFeature::_create_skin_select_pass()
     skin_select_pass.category = PASS_CATEGORY_RASTER;
     skin_select_pass.setup = [this](RenderGraph::Builder& b) {
         drivers::DeviceDriverVulkan::BufferCreateInfo work_ci{};
-        work_ci.size = SKIN_WORK_HEADER_BYTES + (VkDeviceSize)std::max(1u, skin_work_capacity) * 2 * sizeof(uint32_t);
+        work_ci.size = SKIN_WORK_HEADER_BYTES + (VkDeviceSize)std::max(1u, ctx->view->frame.skin_work_capacity) * 2 * sizeof(uint32_t);
         work_ci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
         work_ci.device_local = true;
         b.create_buffer("SkinWork", work_ci);
@@ -54,7 +54,7 @@ void SkinningFeature::_create_skin_select_pass()
         pc.states_addr = verts->device_address + SKIN_POSITIONS_BYTES + SKIN_NORMALS_BYTES;
         pc.work_addr = work->device_address;
         pc.skin_count = (uint32_t)frame.skins_scratch.size();
-        pc.work_capacity = std::max(1u, skin_work_capacity);
+        pc.work_capacity = std::max(1u, ctx->view->frame.skin_work_capacity);
         pc.px_per_unit = frame.px_per_unit;
         pc.player_lod_density = frame.player_lod_density;
 
@@ -95,7 +95,7 @@ void SkinningFeature::_create_skin_vertices_pass()
         pc.work_addr = work->device_address;
         pc.positions_addr = verts->device_address;
         pc.normals_addr = verts->device_address + SKIN_POSITIONS_BYTES;
-        pc.work_capacity = std::max(1u, skin_work_capacity);
+        pc.work_capacity = std::max(1u, ctx->view->frame.skin_work_capacity);
 
         cl.dd->command_bind_pipeline(cl.cmd, skin_vertices_pipe);
         cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
@@ -127,7 +127,6 @@ void SkinningFeature::build(RenderGraph& g)
 {
     FrameData& frame = ctx->view->frame;
     if (!enabled || frame.skins_scratch.empty() || !frame.skin_verts || !frame.skin_verts->buffer) return;
-    skin_work_capacity = frame.skin_work_capacity;
     g.import_buffer("SkinVerts", frame.skin_verts, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT, true);
     g.add(&skin_select_pass);
     g.add(&skin_vertices_pass);

@@ -12,15 +12,8 @@ namespace hh {
 
 struct SdfFeature : Feature
 {
-    static constexpr const char* CLIPMAP_NAME = "SdfClipmap";
-    static constexpr const char* INSTANCES_NAME = "SdfInstances";
-    static constexpr const char* LIST_NAME = "SdfUpdateList";
-    static constexpr const char* BOXES_NAME = "SdfUpdateBoxes";
     static constexpr uint32_t DISPATCH_WIDTH = 1024;
-    static constexpr const char* MATERIALS_NAME = "SurfaceMaterials";
     static constexpr uint32_t MATERIAL_GROUP = 64;
-    static constexpr const char* DISTANCE_NAMES[SDF_CLIPMAP_LEVELS] = { "SdfDistance0", "SdfDistance1", "SdfDistance2", "SdfDistance3", "SdfDistance4" };
-    static constexpr const char* MATERIAL_NAMES[SDF_CLIPMAP_LEVELS] = { "SdfMaterial0", "SdfMaterial1", "SdfMaterial2", "SdfMaterial3", "SdfMaterial4" };
     static constexpr int32_t SNAP_VOXELS = 4;
     static constexpr uint32_t REBUILDS_PER_FRAME = 1;
     static constexpr float MIN_INSTANCE_VOXELS = 1.0f;
@@ -109,7 +102,6 @@ struct SdfFeature : Feature
     uint32_t static_count = 0;
     std::unordered_map<uint32_t, Tracked> static_tracked;
     std::unordered_map<uint32_t, DynamicTracked> dynamic_tracked;
-    uint64_t dynamic_frame = 0;
     std::vector<UpdateBox> gpu_boxes;
     uint32_t group_count = 0;
     std::unordered_map<uint32_t, Tracked> _scratch_tracked;

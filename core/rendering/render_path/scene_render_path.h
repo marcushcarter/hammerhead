@@ -7,7 +7,7 @@
 #include <core/rendering/features/geometry/material_feature.h>
 #include <core/rendering/features/simulation/particle_feature.h>
 #include <core/rendering/features/lighting/lighting_feature.h>
-#include <core/rendering/features/lighting/ssgi_feature.h>
+#include <core/rendering/features/lighting/diffuse_gi_feature.h>
 #include <core/rendering/features/lighting/subsurface_feature.h>
 #include <core/rendering/features/lighting/translucency_feature.h>
 #include <core/rendering/features/lighting/sun_shadow_feature.h>
@@ -27,7 +27,7 @@ struct SceneRenderPath : RenderPath
     VisibilityFeature visibility;
     MaterialFeature material;
     SunShadowFeature sun_shadow;
-    SsgiFeature ssgi;
+    DiffuseGIFeature diffuse_gi;
     LightingFeature lighting;
     SubsurfaceFeature subsurface;
     TranslucencyFeature translucency;
@@ -44,14 +44,13 @@ struct SceneRenderPath : RenderPath
         features.push_back(&visibility);
         features.push_back(&material);
         features.push_back(&sun_shadow);
-        features.push_back(&ssgi);
+        features.push_back(&diffuse_gi);
         features.push_back(&lighting);
         features.push_back(&subsurface);
         features.push_back(&translucency);
         features.push_back(&upscale);
         features.push_back(&motion_blur);
         features.push_back(&post);
-        post.motion_blur = &motion_blur;
     }
 };
 

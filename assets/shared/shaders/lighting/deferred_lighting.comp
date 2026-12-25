@@ -8,7 +8,6 @@
 layout(constant_id = 0) const uint TILE_TYPE = 2u;
 layout(constant_id = 1) const bool DEV = false;
 layout(constant_id = 2) const bool STUDIO = false;
-layout(constant_id = 3) const bool CONTACT = false;
 
 #define SKY_STUDIO(p_light) STUDIO
 
@@ -42,7 +41,6 @@ layout(push_constant, scalar) uniform Push {
     uint reflections;
     SunShadowBuffer shadows;
     uint frame;
-    uint contact;
     uint albedo_index;
     uint surface_index;
     uint emissive_index;
@@ -53,7 +51,6 @@ layout(push_constant, scalar) uniform Push {
 } pc;
 
 #include "lighting/ssgi_common.glsl"
-#include "lighting/contact_shadow.glsl"
 
 const float SSGI_UPSAMPLE_DEPTH_SIGMA = 0.02;
 const float SSGI_UPSAMPLE_SETTLED = 0.1;
@@ -166,11 +163,6 @@ float sun_shadow_maps(vec3 p_world, vec3 p_n) {
     if (all(equal(uvec2(pc.shadows), uvec2(0u)))) return 1.0;
     if (STUDIO) return studio_shadow(SUN_NEAR_FIELD, p_world, p_n);
     return sun_visibility(pc.shadows, pc.direct_light, p_world, p_n, 1u);
-}
-
-float contact_shadow(ivec2 p_pixel, vec3 p_world, vec3 p_n, vec3 p_l) {
-    if (pc.contact == 0u) return 1.0;
-    return contact_shadow_trace(pc.camera, pc.depth_index, ivec2(pc.width, pc.height), pc.frame, p_pixel, p_world, p_n, p_l);
 }
 
 void store_irradiance(ivec2 p_pixel, vec3 p_irradiance) {
@@ -317,7 +309,6 @@ void main() {
     const float glow = STUDIO || !reflects ? 0.0 : smoothstep(BLOCKED_GLOW_START, BLOCKED_GLOW_END, dot(mirror, l));
     const float visibility = faces || glow > 0.0 ? sun_shadow_maps(world, skin ? body_n : (foliage && raw_l < 0.0 ? -n : n)) : 0.0;
     float shadow = faces ? visibility : 0.0;
-    if (CONTACT && lit && raw_l > 0.0 && shadow > 0.0) shadow = min(shadow, contact_shadow(p, world, n, l));
 
     const float rim_dot = dot(body_n, rim_l);
     vec3 rim = vec3(0.0);

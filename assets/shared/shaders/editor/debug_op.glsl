@@ -3,7 +3,6 @@
 
 const uint OP_COPY = 0u;
 const uint OP_SUN_SHADOW = 22u;
-const uint OP_CONTACT_SHADOW = 27u;
 const uint OP_SHADOW_CASCADES = 23u;
 const uint OP_MESHLETS = 1u;
 const uint OP_OVERDRAW = 2u;

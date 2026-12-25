@@ -1,6 +1,7 @@
 #pragma once
 #include <core/rendering/features/feature.h>
 #include <core/rendering/gpu/material.h>
+#include <core/rendering/gpu/translucency.h>
 #include <core/assets/guid.h>
 #include <drivers/vulkan/device_driver_vulkan.h>
 #include <glm/glm.hpp>
@@ -12,10 +13,6 @@ struct Mesh;
 
 struct TranslucencyFeature : Feature
 {
-    static constexpr const char* DEPTH_NAME = "TranslucencyDepth";
-    static constexpr const char* LIST_NAME = "TranslucencyList";
-    static constexpr const char* INDICES_NAME = "TranslucencyIndices";
-    static constexpr const char* MATERIALS_NAME = "TranslucencyMaterials";
 
     static constexpr uint32_t MAX_ITEMS = 256;
     static constexpr uint32_t MAX_MESHLETS = 32u * 1024;
@@ -32,21 +29,8 @@ struct TranslucencyFeature : Feature
     static constexpr uint32_t ITEM_BINS_SHIFT = 4u;
     static constexpr float MIN_DISTANCE = 0.1f;
 
-    struct Item {
-        glm::mat4 model;
-        uint32_t mesh;
-        uint32_t slot_base;
-        uint32_t skin_id;
-        uint32_t tint;
-        float lod_density;
-        float opacity;
-        uint32_t flags;
-        uint32_t nearest;
-    };
-    static_assert(sizeof(Item) == 96, "Item must match the GPU TranslucencyItem");
-
     struct Entry {
-        Item item;
+        TranslucentInstance item;
         float distance;
         VkRect2D rect;
         uint32_t bins;
@@ -75,7 +59,6 @@ struct TranslucencyFeature : Feature
     VkRect2D bounds{};
     bool hiz_frame = false;
     std::vector<drivers::DeviceDriverVulkan::Buffer> item_buffers;
-    drivers::DeviceDriverVulkan::Sampler sampler;
 
     RenderGraph::Pass setup_pass;
     RenderGraph::Pass cull_pass;
@@ -89,7 +72,7 @@ struct TranslucencyFeature : Feature
     drivers::DeviceDriverVulkan::Pipeline shade_pipes[2];
 
     void _create_passes();
-    void _add(const Mesh& p_mesh, const Item& p_item, uint32_t p_bins, bool p_cull);
+    void _add(const Mesh& p_mesh, const TranslucentInstance& p_item, uint32_t p_bins, bool p_cull);
     void _gather();
     void _batch();
     bool _screen_rect(const Mesh& p_mesh, const glm::mat4& p_model, VkRect2D& r_rect) const;

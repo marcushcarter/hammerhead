@@ -2,7 +2,6 @@
 #include <core/rendering/render_view.h>
 #include <core/rendering/features/lighting/sun_shadow_feature.h>
 #include <core/rendering/features/lighting/subsurface_feature.h>
-#include <core/rendering/features/lighting/ssgi_feature.h>
 #include <core/io/embedded_resource.h>
 
 namespace hh {
@@ -19,7 +18,6 @@ struct LightingPush {
     uint32_t reflections;
     VkDeviceAddress shadows_addr;
     uint32_t frame;
-    uint32_t contact;
     uint32_t albedo_index;
     uint32_t surface_index;
     uint32_t emissive_index;
@@ -53,11 +51,11 @@ void LightingFeature::_create_lighting_pass()
         SubsurfaceFeature::create_light(b);
         if (ctx->view->frame.irradiance) {
             drivers::DeviceDriverVulkan::ImageCreateInfo ci{};
-            ci.name = IRRADIANCE_NAME;
+            ci.name = "Irradiance";
             ci.format = VK_FORMAT_R16G16B16A16_SFLOAT;
             ci.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-            b.create_image(IRRADIANCE_NAME, ci);
-            b.write_image(IRRADIANCE_NAME, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+            b.create_image("Irradiance", ci);
+            b.write_image("Irradiance", VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
         }
         for (const char* name : { "G_Depth", "G_Normal", "G_Albedo" }) _read_compute(b, name);
         for (const char* name : { "G_Surface", "G_Emissive" }) {
@@ -67,7 +65,7 @@ void LightingFeature::_create_lighting_pass()
         b.read_buffer("Camera", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_UNIFORM_READ_BIT);
         b.read_buffer("DirectLight", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_UNIFORM_READ_BIT);
         SunShadowFeature::read(b);
-        for (const char* name : { SsgiFeature::LIGHT_NAMES[0], SsgiFeature::GUIDE_NAMES[0] }) {
+        for (const char* name : { "SSGI_Light", "SSGI_Guide" }) {
             if (b.graph->image_resource(name)) _read_compute(b, name);
         }
         b.write_image("SceneColor", VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
@@ -96,21 +94,19 @@ void LightingFeature::_create_lighting_pass()
         pc.width = out->extent.width;
         pc.height = out->extent.height;
         pc.shadows_addr = SunShadowFeature::address(cl);
-        pc.frame = frame;
-        auto* subsurface = cl.graph->image(SubsurfaceFeature::LIGHT_NAME);
+        pc.frame = (uint32_t)ctx->view->graph.epoch;
+        auto* subsurface = cl.graph->image("SubsurfaceLight");
         pc.subsurface_slot = subsurface ? subsurface->bindless_storage : UINT32_MAX;
-        auto* ssgi_light = cl.graph->image_resource(SsgiFeature::LIGHT_NAMES[0]) ? cl.graph->image(SsgiFeature::LIGHT_NAMES[0]) : nullptr;
-        auto* ssgi_guide = cl.graph->image_resource(SsgiFeature::GUIDE_NAMES[0]) ? cl.graph->image(SsgiFeature::GUIDE_NAMES[0]) : nullptr;
+        auto* ssgi_light = cl.graph->image_resource("SSGI_Light") ? cl.graph->image("SSGI_Light") : nullptr;
+        auto* ssgi_guide = cl.graph->image_resource("SSGI_Guide") ? cl.graph->image("SSGI_Guide") : nullptr;
         pc.ssgi_index = ssgi_light && ssgi_guide ? ssgi_light->bindless_sampled : UINT32_MAX;
         pc.ssgi_guide_index = ssgi_guide ? ssgi_guide->bindless_sampled : UINT32_MAX;
-        auto* irradiance = ctx->view->frame.irradiance ? cl.graph->image(IRRADIANCE_NAME) : nullptr;
+        auto* irradiance = ctx->view->frame.irradiance ? cl.graph->image("Irradiance") : nullptr;
         pc.irradiance_slot = irradiance ? irradiance->bindless_storage : UINT32_MAX;
-        pc.contact = ctx->view->frame.sun_contact ? 1u : 0u;
         pc.reflections = ctx->view->frame.reflections ? 1u : 0u;
         static const char* NAMES[SHADING_TILE_TYPES] = { "Deferred lighting (sky)", "Deferred lighting (lit)", "Deferred lighting (mixed)" };
-        const uint32_t variant = (ctx->view->frame.studio ? VARIANT_STUDIO : 0u) | (pc.contact ? VARIANT_CONTACT : 0u);
         for (uint32_t t = 0; t < SHADING_TILE_TYPES; t++) {
-            cl.dd->command_bind_pipeline(cl.cmd, lighting_pipes[variant][t]);
+            cl.dd->command_bind_pipeline(cl.cmd, ctx->view->frame.studio ? studio_pipes[t] : lighting_pipes[t]);
             cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
             cl.dispatch_indirect(NAMES[t], *tiles, t * SHADING_TILES_ARGS_STRIDE);
         }
@@ -143,7 +139,7 @@ void LightingFeature::_create_dev_pass()
         pc.width = out->extent.width;
         pc.height = out->extent.height;
         pc.shadows_addr = SunShadowFeature::address(cl);
-        pc.frame = frame;
+        pc.frame = (uint32_t)ctx->view->graph.epoch;
         cl.dd->command_bind_pipeline(cl.cmd, dev_pipe);
         cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
         cl.dispatch("Dev lighting", (pc.width + 7) / 8, (pc.height + 7) / 8);
@@ -157,38 +153,33 @@ Error LightingFeature::create_resources()
     return Error::OK;
 }
 
-void LightingFeature::_create_variant(uint32_t p_variant)
+Error LightingFeature::create_pipelines()
 {
     static const char* NAMES[SHADING_TILE_TYPES] = { "lighting/deferred_lighting (sky)", "lighting/deferred_lighting (lit)", "lighting/deferred_lighting (mixed)" };
     EmbeddedResource::Blob blob = EmbeddedResource::load(L"SHADERS_LIGHTING_DEFERRED_LIGHTING_COMP");
     VkShaderModule cs = ctx->dd->shader_create({ .stage = drivers::DeviceDriverVulkan::ShaderStage::COMPUTE, .glsl = (const char*)blob.data, .glsl_size = blob.size, .name = "lighting/deferred_lighting.comp" });
-    const VkSpecializationMapEntry entries[4] = { { 0, 0, 4 }, { 1, 4, 4 }, { 2, 8, 4 }, { 3, 12, 4 } };
+    const auto create = [&](uint32_t p_tile, bool p_dev, bool p_studio, const char* p_name) {
+        const VkSpecializationMapEntry entries[3] = { { 0, 0, 4 }, { 1, 4, 4 }, { 2, 8, 4 } };
+        const uint32_t data[3] = { p_tile, p_dev, p_studio };
+        const VkSpecializationInfo spec{ 3, entries, sizeof(data), data };
+        return ctx->dd->compute_pipeline_create({ .compute_shader = cs, .name = p_name, .specialization = &spec });
+    };
     for (uint32_t t = 0; t < SHADING_TILE_TYPES; t++) {
-        const uint32_t data[4] = { t, VK_FALSE, (p_variant & VARIANT_STUDIO) ? VK_TRUE : VK_FALSE, (p_variant & VARIANT_CONTACT) ? VK_TRUE : VK_FALSE };
-        const VkSpecializationInfo spec{ 4, entries, sizeof(data), data };
-        lighting_pipes[p_variant][t] = ctx->dd->compute_pipeline_create({ .compute_shader = cs, .name = NAMES[t], .specialization = &spec });
+        lighting_pipes[t] = create(t, false, false, NAMES[t]);
+        studio_pipes[t] = create(t, false, true, NAMES[t]);
     }
-    if (!dev_pipe.pipeline) {
-        const uint32_t dev_data[4] = { SHADING_TILE_MIXED, VK_TRUE, VK_FALSE, VK_FALSE };
-        const VkSpecializationInfo dev_spec{ 4, entries, sizeof(dev_data), dev_data };
-        dev_pipe = ctx->dd->compute_pipeline_create({ .compute_shader = cs, .name = "lighting/deferred_lighting (dev)", .specialization = &dev_spec });
-    }
+    dev_pipe = create(SHADING_TILE_MIXED, true, false, "lighting/deferred_lighting (dev)");
     ctx->dd->shader_free(cs);
-}
-
-Error LightingFeature::create_pipelines()
-{
-    for (uint32_t v = 0; v < VARIANTS; v++) _create_variant(v);
     return Error::OK;
 }
 
 void LightingFeature::destroy_resources()
 {
-    for (auto& variant : lighting_pipes) {
-        for (drivers::DeviceDriverVulkan::Pipeline& p : variant) {
-            ctx->dd->pipeline_free(p);
-            p = {};
-        }
+    for (uint32_t t = 0; t < SHADING_TILE_TYPES; t++) {
+        ctx->dd->pipeline_free(lighting_pipes[t]);
+        ctx->dd->pipeline_free(studio_pipes[t]);
+        lighting_pipes[t] = {};
+        studio_pipes[t] = {};
     }
     ctx->dd->pipeline_free(dev_pipe);
     dev_pipe = {};
@@ -197,7 +188,6 @@ void LightingFeature::destroy_resources()
 void LightingFeature::build(RenderGraph& g)
 {
     if (!ctx->view->frame.lit) return;
-    frame++;
     if (ctx->view->frame.dev) {
         if (g.image_resource("G_Depth")) g.add(&dev_pass);
         return;

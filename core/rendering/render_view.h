@@ -12,6 +12,7 @@
 #include <core/scene/camera.h>
 #include <core/scene/scene_settings.h>
 #include <drivers/vulkan/device_driver_vulkan.h>
+#include <chrono>
 #include <cstdint>
 #include <glm/glm.hpp>
 #include <utility>
@@ -68,7 +69,9 @@ struct FrameData
 
     DirectLight direct_light{ vec3(0.0f, -1.0f, 0.0f), 0.0f, vec3(0.0f) };
     EnvironmentSettings environment;
+    float dt = 0.0f;
     float exposure = DEFAULT_EXPOSURE;
+    float prev_pre_exposure = 1.0f;
     float light_reference = 0.0f;
     float night = 0.0f;
 
@@ -86,7 +89,6 @@ struct FrameData
 
     vec4 sun_cascade_sphere[SUN_CASCADE_COUNT] = {};
     bool sun_cascade_render[SUN_CASCADE_COUNT] = {};
-    bool sun_contact = false;
     bool plain_materials = false;
     bool reflections = true;
     bool dev = false;
@@ -106,6 +108,7 @@ struct FrameData
     float fov_y = 1.0f;
     bool upscale_reset = true;
     float motion_blur = 0.0f;
+    uint32_t motion_blur_tile = 0;
     ShadowTuning shadow;
 
     CameraUniform camera{};
@@ -167,6 +170,7 @@ struct RenderView
     std::vector<std::pair<uint64_t, drivers::DeviceDriverVulkan::Image>> hiz_retired;
 
     const Scene* _last_scene = nullptr;
+    std::chrono::steady_clock::time_point last_time{};
     Camera camera;
     float lod_bias = 1.0f;
     float contrast = 1.0f;

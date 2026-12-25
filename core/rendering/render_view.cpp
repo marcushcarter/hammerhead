@@ -13,6 +13,7 @@ void FrameData::reset()
     instance_count = 0;
     meshlet_ref_capacity = 0;
     skin_work_capacity = 0;
+    motion_blur_tile = 0;
     player_instance = UINT32_MAX;
 }
 

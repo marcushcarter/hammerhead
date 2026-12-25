@@ -15,7 +15,7 @@ void main() {
     const uint key = uint(gl_VertexIndex);
     const uvec2 entry = pc.list.meshlets[key >> TRANSLUCENCY_SLOT_SHIFT];
     const uint local = key & TRANSLUCENCY_LOCAL_MASK;
-    const TranslucencyItem item = pc.items.data[entry.y];
+    const TranslucentInstance item = pc.items.data[entry.y];
     const Mesh mesh = pc.geometry.meshes.data[item.mesh];
     const MeshletStreams streams = meshlet_streams(pc.geometry, entry.x);
     const vec4 world = translucency_world(item, mesh, streams, entry.x, local);

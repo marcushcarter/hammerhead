@@ -7,7 +7,6 @@ namespace hh {
 
 struct PathTraceFeature : Feature
 {
-    static constexpr const char* OUTPUT_NAME = "PathTraceOutput";
 
     struct Geometry {
         VkDeviceAddress nodes = 0;
@@ -22,7 +21,6 @@ struct PathTraceFeature : Feature
 
     RenderGraph::Pass pass;
     drivers::DeviceDriverVulkan::Pipeline pipe;
-    drivers::DeviceDriverVulkan::Sampler sampler;
 
     Error create_resources() override;
     Error create_pipelines() override;

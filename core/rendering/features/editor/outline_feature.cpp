@@ -163,7 +163,7 @@ void OutlineFeature::_create_mask_passes()
         pc.transforms_addr = transforms->device_address;
         pc.list_addr = list->device_address;
         pc.materials_addr = materials->device_address;
-        pc.sampler_index = mask_sampler.bindless_sampler;
+        pc.sampler_index = ctx->resources->linear_sampler.bindless_sampler;
         cl.dd->command_render_set_viewport(cl.cmd, {{ {0, 0}, mask->extent }});
         cl.dd->command_render_set_scissor(cl.cmd, {{ {0, 0}, mask->extent }});
         cl.dd->command_bind_index_buffer(cl.cmd, indices->buffer, 0, VK_INDEX_TYPE_UINT32);
@@ -285,10 +285,6 @@ Error OutlineFeature::create_resources()
         b = ctx->dd->buffer_create({ .size = MASK_INSTANCES_HEADER + (VkDeviceSize)MASK_MAX_INSTANCES * sizeof(MaskInstance), .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, .device_local = false, .host_visible = true, .name = "selection_mask_instances" });
         ERR_FAIL_COND_V(!b.buffer, Error::FAILED);
     }
-    drivers::DeviceDriverVulkan::SamplerCreateInfo sampler_ci{};
-    sampler_ci.name = "selection_mask_material";
-    mask_sampler = ctx->dd->sampler_create(sampler_ci);
-    ERR_FAIL_COND_V(!mask_sampler.sampler, Error::FAILED);
     _create_outline_pass();
     _create_mask_passes();
     return Error::OK;
@@ -331,8 +327,6 @@ void OutlineFeature::destroy_resources()
         if (b.buffer) ctx->dd->buffer_free(b);
     }
     mask_instances.clear();
-    if (mask_sampler.sampler) ctx->dd->sampler_free(mask_sampler);
-    mask_sampler = {};
     for (drivers::DeviceDriverVulkan::Buffer& b : mask_buffers) {
         if (b.buffer) ctx->dd->buffer_free(b);
     }

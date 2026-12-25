@@ -49,7 +49,7 @@ bool TranslucencyFeature::_screen_rect(const Mesh& p_mesh, const glm::mat4& p_mo
     return true;
 }
 
-void TranslucencyFeature::_add(const Mesh& p_mesh, const Item& p_item, uint32_t p_bins, bool p_cull)
+void TranslucencyFeature::_add(const Mesh& p_mesh, const TranslucentInstance& p_item, uint32_t p_bins, bool p_cull)
 {
     const FrameData& f = ctx->view->frame;
     const glm::mat4& model = p_item.model;
@@ -87,7 +87,7 @@ void TranslucencyFeature::_gather()
             if (!bins) continue;
             const Mesh* mesh = ctx->resources->geometry.get(inst.mesh_id);
             if (!mesh) continue;
-            Item item{};
+            TranslucentInstance item{};
             item.model = fixed ? st.transforms[i].curr_mtx : f.transforms_scratch[i - base].curr_mtx;
             item.mesh = inst.mesh_id;
             item.slot_base = inst.slot_base;
@@ -103,7 +103,7 @@ void TranslucencyFeature::_gather()
         slots.lookup(preview.mesh, mesh_index, slot_base);
         if (const Mesh* mesh = ctx->resources->geometry.get(mesh_index)) {
             ctx->resources->geometry.require(mesh_index);
-            Item item{};
+            TranslucentInstance item{};
             item.model = preview.model;
             item.mesh = mesh_index;
             item.slot_base = slot_base;
@@ -165,13 +165,13 @@ void TranslucencyFeature::_create_passes()
         ci.device_local = true;
         ci.size = LIST_HEADER + (VkDeviceSize)MAX_MESHLETS * 2 * sizeof(uint32_t);
         ci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT;
-        b.create_buffer(LIST_NAME, ci);
+        b.create_buffer("TranslucencyList", ci);
         b.read_buffer("Geometry", COMPUTE, VK_ACCESS_2_UNIFORM_READ_BIT);
-        b.write_buffer(LIST_NAME, COMPUTE, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+        b.write_buffer("TranslucencyList", COMPUTE, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
     };
     setup_pass.execute = [this](RenderGraph::CommandList& cl) {
         auto* geometry = cl.graph->buffer("Geometry");
-        auto* list = cl.graph->buffer(LIST_NAME);
+        auto* list = cl.graph->buffer("TranslucencyList");
         if (!geometry || !list) return;
         struct Push {
             VkDeviceAddress geometry;
@@ -196,12 +196,12 @@ void TranslucencyFeature::_create_passes()
         if (hiz_frame) b.read_image("HiZ", VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COMPUTE, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
         b.read_buffer("Camera", COMPUTE, VK_ACCESS_2_UNIFORM_READ_BIT);
         b.read_buffer("Geometry", COMPUTE, VK_ACCESS_2_UNIFORM_READ_BIT);
-        b.write_buffer(LIST_NAME, COMPUTE | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT);
+        b.write_buffer("TranslucencyList", COMPUTE | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT);
     };
     cull_pass.execute = [this](RenderGraph::CommandList& cl) {
         auto* camera = cl.graph->buffer("Camera");
         auto* geometry = cl.graph->buffer("Geometry");
-        auto* list = cl.graph->buffer(LIST_NAME);
+        auto* list = cl.graph->buffer("TranslucencyList");
         auto* hiz = hiz_frame ? cl.graph->image("HiZ") : nullptr;
         if (!camera || !geometry || !list) return;
         struct Push {
@@ -238,20 +238,20 @@ void TranslucencyFeature::_create_passes()
         ci.device_local = true;
         ci.size = (VkDeviceSize)MAX_INDICES * sizeof(uint32_t);
         ci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
-        b.create_buffer(INDICES_NAME, ci);
+        b.create_buffer("TranslucencyIndices", ci);
         ci.size = (VkDeviceSize)MAX_TRIANGLES * sizeof(uint32_t);
         ci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
-        b.create_buffer(MATERIALS_NAME, ci);
+        b.create_buffer("TranslucencyMaterials", ci);
         b.read_buffer("Geometry", COMPUTE, VK_ACCESS_2_UNIFORM_READ_BIT);
-        b.write_buffer(LIST_NAME, COMPUTE | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT);
-        b.write_buffer(INDICES_NAME, COMPUTE, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-        b.write_buffer(MATERIALS_NAME, COMPUTE, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+        b.write_buffer("TranslucencyList", COMPUTE | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT);
+        b.write_buffer("TranslucencyIndices", COMPUTE, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+        b.write_buffer("TranslucencyMaterials", COMPUTE, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
     };
     expand_pass.execute = [this](RenderGraph::CommandList& cl) {
         auto* geometry = cl.graph->buffer("Geometry");
-        auto* list = cl.graph->buffer(LIST_NAME);
-        auto* indices = cl.graph->buffer(INDICES_NAME);
-        auto* materials = cl.graph->buffer(MATERIALS_NAME);
+        auto* list = cl.graph->buffer("TranslucencyList");
+        auto* indices = cl.graph->buffer("TranslucencyIndices");
+        auto* materials = cl.graph->buffer("TranslucencyMaterials");
         if (!geometry || !list || !indices || !materials) return;
         struct Push {
             VkDeviceAddress geometry;
@@ -274,17 +274,17 @@ void TranslucencyFeature::_create_passes()
     draw_pass.category = PASS_CATEGORY_LIGHTING;
     draw_pass.setup = [](RenderGraph::Builder& b) {
         drivers::DeviceDriverVulkan::ImageCreateInfo ci{};
-        ci.name = DEPTH_NAME;
+        ci.name = "TranslucencyDepth";
         ci.format = VK_FORMAT_D32_SFLOAT;
         ci.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
         ci.aspect = VK_IMAGE_ASPECT_DEPTH_BIT;
-        b.create_image(DEPTH_NAME, ci);
+        b.create_image("TranslucencyDepth", ci);
         b.color_attachment("SceneColor", VK_ATTACHMENT_LOAD_OP_LOAD);
-        b.depth_attachment(DEPTH_NAME, VK_ATTACHMENT_LOAD_OP_CLEAR, [] { VkClearValue v{}; v.depthStencil = { 0.0f, 0 }; return v; }());
+        b.depth_attachment("TranslucencyDepth", VK_ATTACHMENT_LOAD_OP_CLEAR, [] { VkClearValue v{}; v.depthStencil = { 0.0f, 0 }; return v; }());
         b.read_image("G_Depth", VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, FRAGMENT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
-        b.read_buffer(LIST_NAME, VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VERTEX | FRAGMENT, VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
-        b.read_buffer(INDICES_NAME, VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT, VK_ACCESS_2_INDEX_READ_BIT);
-        b.read_buffer(MATERIALS_NAME, FRAGMENT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+        b.read_buffer("TranslucencyList", VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VERTEX | FRAGMENT, VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+        b.read_buffer("TranslucencyIndices", VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT, VK_ACCESS_2_INDEX_READ_BIT);
+        b.read_buffer("TranslucencyMaterials", FRAGMENT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
         b.read_buffer("Camera", VERTEX | FRAGMENT, VK_ACCESS_2_UNIFORM_READ_BIT);
         b.read_buffer("Geometry", VERTEX | FRAGMENT, VK_ACCESS_2_UNIFORM_READ_BIT);
         b.read_buffer("DirectLight", FRAGMENT, VK_ACCESS_2_UNIFORM_READ_BIT);
@@ -294,9 +294,9 @@ void TranslucencyFeature::_create_passes()
     draw_pass.execute = [this](RenderGraph::CommandList& cl) {
         auto* color = cl.graph->image("SceneColor");
         auto* depth = cl.graph->image("G_Depth");
-        auto* list = cl.graph->buffer(LIST_NAME);
-        auto* indices = cl.graph->buffer(INDICES_NAME);
-        auto* materials = cl.graph->buffer(MATERIALS_NAME);
+        auto* list = cl.graph->buffer("TranslucencyList");
+        auto* indices = cl.graph->buffer("TranslucencyIndices");
+        auto* materials = cl.graph->buffer("TranslucencyMaterials");
         auto* camera = cl.graph->buffer("Camera");
         auto* geometry = cl.graph->buffer("Geometry");
         auto* light = cl.graph->buffer("DirectLight");
@@ -324,7 +324,7 @@ void TranslucencyFeature::_create_passes()
         pc.materials = materials->device_address;
         pc.direct_light = light->device_address;
         pc.shadows = SunShadowFeature::address(cl);
-        pc.sampler_index = sampler.bindless_sampler;
+        pc.sampler_index = ctx->resources->linear_sampler.bindless_sampler;
         pc.depth_index = depth->bindless_sampled;
         pc.dev = ctx->view->frame.dev ? 1u : 0u;
         pc.reflections = ctx->view->frame.reflections ? 1u : 0u;
@@ -353,13 +353,9 @@ Error TranslucencyFeature::create_resources()
 {
     item_buffers.resize(ctx->view->graph.frame_count);
     for (drivers::DeviceDriverVulkan::Buffer& b : item_buffers) {
-        b = ctx->dd->buffer_create({ .size = ITEMS_HEADER + (VkDeviceSize)MAX_ITEMS * sizeof(Item), .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, .device_local = false, .host_visible = true, .name = "translucency_items" });
+        b = ctx->dd->buffer_create({ .size = ITEMS_HEADER + (VkDeviceSize)MAX_ITEMS * sizeof(TranslucentInstance), .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, .device_local = false, .host_visible = true, .name = "translucency_items" });
         ERR_FAIL_COND_V(!b.buffer, Error::FAILED);
     }
-    drivers::DeviceDriverVulkan::SamplerCreateInfo sampler_ci{};
-    sampler_ci.name = "translucency_material";
-    sampler = ctx->dd->sampler_create(sampler_ci);
-    ERR_FAIL_COND_V(!sampler.sampler, Error::FAILED);
     ctx->view->graph.declare_image_format("SceneColor", VK_FORMAT_R16G16B16A16_SFLOAT);
     _create_passes();
     return Error::OK;
@@ -441,8 +437,6 @@ void TranslucencyFeature::destroy_resources()
         if (b.buffer) ctx->dd->buffer_free(b);
     }
     item_buffers.clear();
-    if (sampler.sampler) ctx->dd->sampler_free(sampler);
-    sampler = {};
 }
 
 void TranslucencyFeature::build(RenderGraph& g)
@@ -460,7 +454,7 @@ void TranslucencyFeature::build(RenderGraph& g)
     drivers::DeviceDriverVulkan::Buffer& buffer = item_buffers[g.current_frame % item_buffers.size()];
     const uint32_t header[4] = { (uint32_t)entries.size(), 0u, 0u, 0u };
     std::memcpy(buffer.mapped, header, sizeof(header));
-    Item* out = reinterpret_cast<Item*>(static_cast<uint8_t*>(buffer.mapped) + ITEMS_HEADER);
+    TranslucentInstance* out = reinterpret_cast<TranslucentInstance*>(static_cast<uint8_t*>(buffer.mapped) + ITEMS_HEADER);
     for (const Entry& e : entries) *out++ = e.item;
     ctx->dd->buffer_flush(buffer);
 

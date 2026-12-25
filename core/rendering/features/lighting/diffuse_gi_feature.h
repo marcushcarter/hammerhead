@@ -48,11 +48,8 @@ struct PersistentImages
     }
 };
 
-struct SsgiFeature : Feature
+struct DiffuseGIFeature : Feature
 {
-    static constexpr const char* LIGHT_NAMES[2] = { "SSGI_Light", "SSGI_LightPrev" };
-    static constexpr const char* GUIDE_NAMES[2] = { "SSGI_Guide", "SSGI_GuidePrev" };
-    static constexpr const char* COLOR_NAMES[2] = { "SceneColor", "PrevSceneColor" };
 
     RenderGraph::Pass pass;
     drivers::DeviceDriverVulkan::Pipeline pipe;
@@ -60,10 +57,7 @@ struct SsgiFeature : Feature
     drivers::DeviceDriverVulkan::Image guide[2];
     drivers::DeviceDriverVulkan::Image color[2];
     PersistentImages persistent;
-    float exposure = 1.0f;
-    float color_scale = 1.0f;
     uint32_t parity = 0;
-    uint32_t frame = 0;
     bool written = false;
     bool history_valid = false;
 

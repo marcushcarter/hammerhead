@@ -8,7 +8,6 @@
 
 namespace hh {
 
-static constexpr const char* LINES_FALLBACK_TARGET = "Viewport";
 static constexpr uint32_t ALL_CATEGORIES = (uint32_t)DebugCategory::GENERAL | (uint32_t)DebugCategory::COLLISION | (uint32_t)DebugCategory::BONES;
 
 uint32_t DebugLinesFeature::_upload(drivers::DeviceDriverVulkan::Buffer& r_buffer)
@@ -42,7 +41,7 @@ void DebugLinesFeature::_create_lines_pass()
         const char* target = editor_overlay_target(*b.graph);
         b.read_image("G_Depth", VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
         b.read_buffer("Camera", VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT, VK_ACCESS_2_UNIFORM_READ_BIT);
-        b.color_attachment(target ? target : LINES_FALLBACK_TARGET, VK_ATTACHMENT_LOAD_OP_LOAD);
+        b.color_attachment(target ? target : "Viewport", VK_ATTACHMENT_LOAD_OP_LOAD);
     };
     lines_pass.execute = [this](RenderGraph::CommandList& cl) {
         const char* target = editor_overlay_target(*cl.graph);
@@ -101,7 +100,7 @@ Error DebugLinesFeature::create_resources()
 
 Error DebugLinesFeature::create_pipelines()
 {
-    ctx->view->graph.declare_image_format(LINES_FALLBACK_TARGET, VK_FORMAT_R16G16B16A16_SFLOAT);
+    ctx->view->graph.declare_image_format("Viewport", VK_FORMAT_R16G16B16A16_SFLOAT);
     VkRenderPass rp = ctx->view->graph.acquire_render_pass(lines_pass);
 
     EmbeddedResource::Blob vs_blob = EmbeddedResource::load(L"SHADERS_DEBUG_LINES_VERT");

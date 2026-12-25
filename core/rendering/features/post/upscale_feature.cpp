@@ -30,22 +30,22 @@ void UpscaleFeature::_create_sdk_pass()
     sdk_pass.category = PASS_CATEGORY_POST;
     sdk_pass.setup = [this](RenderGraph::Builder& b) {
         drivers::DeviceDriverVulkan::ImageCreateInfo ci{};
-        ci.name = OUTPUT;
+        ci.name = "UpscaledColor";
         ci.format = VK_FORMAT_R16G16B16A16_SFLOAT;
         ci.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
         ci.sizing = drivers::DeviceDriverVulkan::ImageCreateInfo::Sizing::FIXED;
         ci.fixed_width = ctx->view->frame.output_width;
         ci.fixed_height = ctx->view->frame.output_height;
-        b.create_image(OUTPUT, ci);
+        b.create_image("UpscaledColor", ci);
         _read_inputs(b);
-        b.write_image(OUTPUT, VK_IMAGE_LAYOUT_GENERAL, COMPUTE, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+        b.write_image("UpscaledColor", VK_IMAGE_LAYOUT_GENERAL, COMPUTE, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
     };
     sdk_pass.execute = [this](RenderGraph::CommandList& cl) {
         const FrameData& frame = ctx->view->frame;
         auto* color = cl.graph->image("SceneColor");
         auto* depth = cl.graph->image("G_Depth");
         auto* motion = cl.graph->image("G_Motion");
-        auto* out = cl.graph->image(OUTPUT);
+        auto* out = cl.graph->image("UpscaledColor");
         if (!color || !depth || !motion || !out) return;
 
         drivers::UpscalerSdks::Dispatch d;
@@ -58,7 +58,7 @@ void UpscaleFeature::_create_sdk_pass()
         d.jitter_y = frame.jitter_px.y;
         d.motion_scale_x = -(float)color->extent.width;
         d.motion_scale_y = -(float)color->extent.height;
-        d.frame_dt_ms = frame_dt_ms;
+        d.frame_dt_ms = std::clamp(frame.dt * 1000.0f, 0.1f, 1000.0f);
         d.pre_exposure = frame.camera.pre_exposure;
         d.near_z = frame.camera.near_z;
         d.far_z = frame.camera.far_z;
@@ -80,16 +80,16 @@ void UpscaleFeature::_create_taa_pass()
     taa_pass.category = PASS_CATEGORY_POST;
     taa_pass.setup = [](RenderGraph::Builder& b) {
         _read_inputs(b);
-        b.read_image(HISTORY, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COMPUTE, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
-        b.write_image(OUTPUT, VK_IMAGE_LAYOUT_GENERAL, COMPUTE, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+        b.read_image("TaaHistory", VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COMPUTE, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+        b.write_image("UpscaledColor", VK_IMAGE_LAYOUT_GENERAL, COMPUTE, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
     };
     taa_pass.execute = [this](RenderGraph::CommandList& cl) {
         const FrameData& frame = ctx->view->frame;
         auto* color = cl.graph->image("SceneColor");
         auto* depth = cl.graph->image("G_Depth");
         auto* motion = cl.graph->image("G_Motion");
-        auto* hist = cl.graph->image(HISTORY);
-        auto* out = cl.graph->image(OUTPUT);
+        auto* hist = cl.graph->image("TaaHistory");
+        auto* out = cl.graph->image("UpscaledColor");
         if (!color || !depth || !motion || !hist || !out) return;
 
         struct Push {
@@ -113,7 +113,7 @@ void UpscaleFeature::_create_taa_pass()
         pc.motion_index = motion->bindless_sampled;
         pc.history_index = hist->bindless_sampled;
         pc.out_slot = out->bindless_storage;
-        pc.sampler_index = linear_sampler.bindless_sampler;
+        pc.sampler_index = ctx->dd->default_sampler.bindless_sampler;
         pc.render_width = color->extent.width;
         pc.render_height = color->extent.height;
         pc.output_width = out->extent.width;
@@ -121,9 +121,8 @@ void UpscaleFeature::_create_taa_pass()
         pc.jitter_x = frame.jitter_px.x;
         pc.jitter_y = frame.jitter_px.y;
         const float exposure = frame.camera.pre_exposure > 0.0f ? frame.camera.pre_exposure : 1.0f;
-        pc.exposure_ratio = exposure / std::max(history_exposure, 1e-30f);
+        pc.exposure_ratio = exposure / frame.prev_pre_exposure;
         pc.history_valid = history_valid && !frame.upscale_reset ? 1u : 0u;
-        history_exposure = exposure;
 
         const bool native = pc.render_width == pc.output_width && pc.render_height == pc.output_height;
         cl.dd->command_bind_pipeline(cl.cmd, native ? taa_native_pipe : taa_pipe);
@@ -167,15 +166,7 @@ void UpscaleFeature::_collect(uint64_t p_epoch, bool p_all)
 Error UpscaleFeature::create_resources()
 {
     using enum Error;
-    drivers::DeviceDriverVulkan::SamplerCreateInfo sci{};
-    sci.filter = VK_FILTER_LINEAR;
-    sci.mipmap_mode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
-    sci.address_mode = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    sci.name = "taa";
-    linear_sampler = ctx->dd->sampler_create(sci);
-    ERR_FAIL_COND_V(linear_sampler.bindless_sampler == UINT32_MAX, FAILED);
     failed = drivers::Upscaler::OFF;
-    last_time = {};
     history_written = false;
     _create_sdk_pass();
     _create_taa_pass();
@@ -203,16 +194,11 @@ void UpscaleFeature::destroy_resources()
         if (img.image) ctx->dd->image_free(img);
         img = {};
     }
-    ctx->dd->sampler_free(linear_sampler);
     history_written = false;
 }
 
 void UpscaleFeature::build(RenderGraph& g)
 {
-    const auto now = std::chrono::steady_clock::now();
-    if (last_time.time_since_epoch().count() != 0) frame_dt_ms = std::clamp(std::chrono::duration<float, std::milli>(now - last_time).count(), 0.1f, 1000.0f);
-    last_time = now;
-
     const FrameData& f = ctx->view->frame;
     const bool ready = f.upscaler != drivers::Upscaler::OFF && f.output_width && f.output_height
         && g.image_resource("SceneColor") && g.image_resource("G_Depth") && g.image_resource("G_Motion");
@@ -234,8 +220,8 @@ void UpscaleFeature::build(RenderGraph& g)
         return;
     }
     parity ^= 1u;
-    g.import_image(HISTORY, &history[parity ^ 1u], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COMPUTE, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, true);
-    g.import_image(OUTPUT, &history[parity], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COMPUTE, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, true);
+    g.import_image("TaaHistory", &history[parity ^ 1u], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COMPUTE, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, true);
+    g.import_image("UpscaledColor", &history[parity], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COMPUTE, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, true);
     g.add(&taa_pass);
     history_valid = history_written;
     history_written = true;

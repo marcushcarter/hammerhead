@@ -8,10 +8,6 @@ namespace hh {
 
 struct ParticleFeature : Feature
 {
-    static constexpr const char* BUFFER = "Particles";
-    static constexpr const char* STATES = "ParticleStates";
-    static constexpr const char* DRAWN = "ParticleDrawn";
-    static constexpr const char* ARGS = "ParticleArgs";
     static constexpr uint32_t GROUP_SIZE = 64;
     static constexpr VkDeviceSize MIN_BUFFER_SIZE = 64u * 1024;
 
@@ -38,12 +34,10 @@ struct ParticleFeature : Feature
     std::vector<VkDeviceSize> capacities;
     std::vector<uint8_t> bytes;
 
-    bool sim_active = false;
     uint64_t sim_id = 0;
     uint32_t sim_spawned = 0;
     uint32_t sim_spawn = 0;
     uint32_t sim_vertices = 0;
-    VkDeviceSize sim_offset = 0;
     drivers::DeviceDriverVulkan::Buffer states;
 
     RenderGraph::Pass reset_pass;

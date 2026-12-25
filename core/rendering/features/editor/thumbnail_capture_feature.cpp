@@ -1,6 +1,5 @@
 #include <core/rendering/features/editor/thumbnail_capture_feature.h>
 #include <core/rendering/render_view.h>
-#include <core/rendering/features/lighting/translucency_feature.h>
 #include <core/rendering/features/post/post_process_feature.h>
 #include <core/io/embedded_resource.h>
 #include <algorithm>
@@ -51,12 +50,12 @@ Error ThumbnailCaptureFeature::create_resources()
     coverage_pass.never_cull = true;
     coverage_pass.setup = [](RenderGraph::Builder& b) {
         b.read_image("G_Depth", VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
-        if (b.graph->image_resource(TranslucencyFeature::DEPTH_NAME)) b.read_image(TranslucencyFeature::DEPTH_NAME, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+        if (b.graph->image_resource("TranslucencyDepth")) b.read_image("TranslucencyDepth", VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
         b.write_buffer("ThumbnailCoverage", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
     };
     coverage_pass.execute = [this](RenderGraph::CommandList& cl) {
         auto* depth = cl.graph->image("G_Depth");
-        auto* translucent = cl.graph->image(TranslucencyFeature::DEPTH_NAME);
+        auto* translucent = cl.graph->image("TranslucencyDepth");
         auto* dst = cl.graph->buffer("ThumbnailCoverage");
         if (!depth || !dst) return;
 

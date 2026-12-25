@@ -6,7 +6,6 @@
 
 namespace hh {
 
-struct MotionBlurFeature;
 
 struct PostProcessFeature : Feature
 {
@@ -24,18 +23,15 @@ struct PostProcessFeature : Feature
 
     RenderGraph::Pass composite_pass;
     const char* source = "SceneColor";
-    const MotionBlurFeature* motion_blur = nullptr;
     bool blur = false;
     RenderGraph::Pass histogram_pass;
     drivers::DeviceDriverVulkan::Pipeline composite_pipe;
     drivers::DeviceDriverVulkan::Pipeline histogram_pipe;
-    drivers::DeviceDriverVulkan::Sampler linear_sampler;
     std::vector<drivers::DeviceDriverVulkan::Buffer> histogram_readback;
     std::vector<uint8_t> histogram_written;
     std::vector<float> histogram_scale;
     float reference_log = 0.0f;
     bool reference_valid = false;
-    std::chrono::steady_clock::time_point last_time{};
     float adapted_ev = 0.0f;
     bool adapted_valid = false;
 

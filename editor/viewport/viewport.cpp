@@ -153,7 +153,7 @@ void Viewport::_submit_debug_draw(EditorContext& ctx, bool p_live)
 
 void Viewport::_draw_cull_frustum(EditorContext& ctx)
 {
-    if (!ctx.render_path || !ctx.render_path->visibility.frozen) return;
+    if (!ctx.render_path || !ctx.renderer->main_view.frame.culling_frozen) return;
     const CameraUniform& cam = ctx.render_path->visibility.frozen_camera;
     const vec3 eye = vec3(cam.position);
     const float t = CULL_FRUSTUM_DISTANCE / cam.far_z;

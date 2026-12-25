@@ -21,7 +21,6 @@ bool ParticleFeature::_upload(uint32_t p_slot)
     ParticleDraws& frame_draws = ctx->view->frame.particle_draws;
     frame_draws = {};
     std::vector<ParticleDraw>& draws = frame_draws.draws;
-    sim_active = false;
     if (p_slot >= buffers.size()) return false;
     const ParticleSim& sim = ctx->view->frame.particle_sim;
     const bool simulate = sim.active && _create_states();
@@ -82,8 +81,6 @@ bool ParticleFeature::_upload(uint32_t p_slot)
         params.count = sim_spawn;
         std::memcpy(bytes.data() + params_offset, &params, sizeof(params));
         sim_spawned += sim_spawn;
-        sim_offset = params_offset;
-        sim_active = true;
         frame_draws.simulated = true;
         frame_draws.sim_count = std::min(sim_spawned, ParticleSim::CAPACITY);
         frame_draws.sim_offset = params_offset;
@@ -122,7 +119,7 @@ void ParticleFeature::_dispatch(RenderGraph::CommandList& cl, const drivers::Dev
     SimPush pc{};
     pc.camera_addr = cl.graph->buffer("Camera")->device_address;
     pc.wind_addr = cl.graph->buffer("Wind")->device_address;
-    pc.sim_addr = cl.graph->buffer(BUFFER)->device_address + sim_offset;
+    pc.sim_addr = cl.graph->buffer("Particles")->device_address + ctx->view->frame.particle_draws.sim_offset;
     pc.states_addr = states.device_address;
     pc.sdf_addr = SdfFeature::address(cl);
     auto* terrain = cl.graph->buffer("TerrainHeights") ? cl.graph->buffer("Terrain") : nullptr;
@@ -141,41 +138,41 @@ void ParticleFeature::_create_sim_passes()
     reset_pass.name = "ParticleReset";
     reset_pass.category = PASS_CATEGORY_EFFECTS;
     reset_pass.setup = [](RenderGraph::Builder& b) {
-        b.create_buffer(DRAWN, { .size = (VkDeviceSize)ParticleSim::CAPACITY * sizeof(GPUParticle), .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, .device_local = true });
-        b.create_buffer(ARGS, { .size = sizeof(VkDrawIndirectCommand), .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, .device_local = true });
-        b.write_buffer(ARGS, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+        b.create_buffer("ParticleDrawn", { .size = (VkDeviceSize)ParticleSim::CAPACITY * sizeof(GPUParticle), .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, .device_local = true });
+        b.create_buffer("ParticleArgs", { .size = sizeof(VkDrawIndirectCommand), .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, .device_local = true });
+        b.write_buffer("ParticleArgs", VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
     };
     reset_pass.execute = [this](RenderGraph::CommandList& cl) {
-        auto* drawn = cl.graph->buffer(DRAWN);
+        auto* drawn = cl.graph->buffer("ParticleDrawn");
         if (!drawn) return;
-        drivers::DeviceDriverVulkan::Buffer& frame = *cl.graph->buffer(BUFFER);
+        drivers::DeviceDriverVulkan::Buffer& frame = *cl.graph->buffer("Particles");
         cl.dd->buffer_update(frame, &drawn->device_address, sizeof(drawn->device_address), offsetof(GPUParticleFrame, particles));
         cl.dd->buffer_flush(frame, 0, sizeof(GPUParticleFrame));
         const VkDrawIndirectCommand args{ sim_vertices, 0, 0, 0 };
-        cl.update_buffer("Particle reset", *cl.graph->buffer(ARGS), &args, sizeof(args));
+        cl.update_buffer("Particle reset", *cl.graph->buffer("ParticleArgs"), &args, sizeof(args));
     };
 
     spawn_pass.name = "ParticleSpawn";
     spawn_pass.category = PASS_CATEGORY_EFFECTS;
     spawn_pass.setup = [](RenderGraph::Builder& b) {
-        b.read_buffer(BUFFER, COMPUTE, READ);
-        b.write_buffer(STATES, COMPUTE, WRITE);
+        b.read_buffer("Particles", COMPUTE, READ);
+        b.write_buffer("ParticleStates", COMPUTE, WRITE);
     };
     spawn_pass.execute = [this](RenderGraph::CommandList& cl) { _dispatch(cl, spawn_pipe, "Particle spawn", sim_spawn); };
 
     update_pass.name = "ParticleUpdate";
     update_pass.category = PASS_CATEGORY_EFFECTS;
     update_pass.setup = [](RenderGraph::Builder& b) {
-        b.read_buffer(BUFFER, COMPUTE, READ);
+        b.read_buffer("Particles", COMPUTE, READ);
         b.read_buffer("Wind", COMPUTE, READ);
         SdfFeature::read(b);
         if (b.graph->buffer_resource("TerrainHeights")) {
             b.read_buffer("Terrain", COMPUTE, VK_ACCESS_2_UNIFORM_READ_BIT);
             b.read_buffer("TerrainHeights", COMPUTE, READ);
         }
-        b.write_buffer(STATES, COMPUTE, READ | WRITE);
+        b.write_buffer("ParticleStates", COMPUTE, READ | WRITE);
     };
-    update_pass.execute = [this](RenderGraph::CommandList& cl) { _dispatch(cl, update_pipe, "Particle update", std::min(sim_spawned, ParticleSim::CAPACITY)); };
+    update_pass.execute = [this](RenderGraph::CommandList& cl) { _dispatch(cl, update_pipe, "Particle update", ctx->view->frame.particle_draws.sim_count); };
 
 }
 
@@ -199,7 +196,6 @@ void ParticleFeature::destroy_resources()
     ctx->dd->pipeline_free(spawn_pipe);
     ctx->dd->pipeline_free(update_pipe);
     if (states.buffer) ctx->dd->buffer_free(states);
-    sim_active = false;
     for (drivers::DeviceDriverVulkan::Buffer& b : buffers) {
         if (b.buffer) ctx->dd->buffer_free(b);
     }
@@ -210,9 +206,9 @@ void ParticleFeature::destroy_resources()
 void ParticleFeature::build(RenderGraph& g)
 {
     if (!_upload(g.current_frame)) return;
-    g.import_buffer(BUFFER, &buffers[g.current_frame], VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, 0);
-    if (!sim_active) return;
-    g.import_buffer(STATES, &states, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, true);
+    g.import_buffer("Particles", &buffers[g.current_frame], VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, 0);
+    if (!ctx->view->frame.particle_draws.simulated) return;
+    g.import_buffer("ParticleStates", &states, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, true);
     g.add(&reset_pass);
     if (sim_spawn > 0) g.add(&spawn_pass);
     if (sim_spawned > 0) g.add(&update_pass);

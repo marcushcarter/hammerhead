@@ -19,7 +19,7 @@ const uint TRANSLUCENCY_BINS_SHIFT = 4u;
 const uint ALPHA_MASKED = 1u;
 const uint ALPHA_BLEND = 2u;
 
-struct TranslucencyItem {
+struct TranslucentInstance {
     mat4 model;
     uint mesh;
     uint slot_base;
@@ -44,7 +44,7 @@ struct TranslucencyRegion {
     uint index_capacity;
 };
 
-layout(buffer_reference, scalar) readonly buffer TranslucencyItemBuffer { uint count; uint _pad[3]; TranslucencyItem data[]; };
+layout(buffer_reference, scalar) readonly buffer TranslucentInstanceBuffer { uint count; uint _pad[3]; TranslucentInstance data[]; };
 layout(buffer_reference, scalar) buffer TranslucencyListBuffer {
     uint cull_groups[3];
     uint _pad0;
@@ -58,7 +58,7 @@ layout(buffer_reference, scalar) buffer TranslucencyListBuffer {
 layout(buffer_reference, scalar) buffer TranslucencyIndexBuffer { uint data[]; };
 layout(buffer_reference, scalar) buffer TranslucencyMaterialBuffer { uint data[]; };
 
-uint translucency_item_bins(TranslucencyItem p_item) {
+uint translucency_item_bins(TranslucentInstance p_item) {
     return (p_item.flags >> TRANSLUCENCY_BINS_SHIFT) & ((1u << TRANSLUCENCY_BINS) - 1u);
 }
 

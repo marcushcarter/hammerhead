@@ -9,6 +9,9 @@
 
 namespace hh {
 
+static constexpr const char* DISTANCE_NAMES[SDF_CLIPMAP_LEVELS] = { "SdfDistance0", "SdfDistance1", "SdfDistance2", "SdfDistance3", "SdfDistance4" };
+static constexpr const char* MATERIAL_NAMES[SDF_CLIPMAP_LEVELS] = { "SdfMaterial0", "SdfMaterial1", "SdfMaterial2", "SdfMaterial3", "SdfMaterial4" };
+
 static constexpr VkPipelineStageFlags2 COMPUTE = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
 static constexpr VkPipelineStageFlags2 COMPUTE_TRANSFER = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_TRANSFER_BIT;
 static constexpr VkAccessFlags2 READ_UPLOAD = VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT;
@@ -46,8 +49,8 @@ static void _transfer_to_compute(RenderGraph::CommandList& cl)
 
 void SdfFeature::read(RenderGraph::Builder& b, VkPipelineStageFlags2 p_stage)
 {
-    if (!b.graph->buffer_resource(CLIPMAP_NAME)) return;
-    b.read_buffer(CLIPMAP_NAME, p_stage, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+    if (!b.graph->buffer_resource("SdfClipmap")) return;
+    b.read_buffer("SdfClipmap", p_stage, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
     for (uint32_t l = 0; l < SDF_CLIPMAP_LEVELS; l++) {
         for (const char* name : { DISTANCE_NAMES[l], MATERIAL_NAMES[l] }) {
             if (b.graph->image_resource(name)) b.read_image(name, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, p_stage, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
@@ -57,7 +60,7 @@ void SdfFeature::read(RenderGraph::Builder& b, VkPipelineStageFlags2 p_stage)
 
 VkDeviceAddress SdfFeature::address(RenderGraph::CommandList& cl)
 {
-    auto* clipmap = cl.graph->buffer(CLIPMAP_NAME);
+    auto* clipmap = cl.graph->buffer("SdfClipmap");
     return clipmap ? clipmap->device_address : 0;
 }
 
@@ -207,7 +210,6 @@ void SdfFeature::_gather_dynamic()
     FrameData& f = ctx->view->frame;
     cpu_instances.resize(static_count);
     instance_levels.resize(static_count);
-    dynamic_frame++;
     uint64_t hash = _hash_bytes(&static_count, sizeof(static_count));
     const uint32_t count = std::min((uint32_t)f.instances_scratch.size(), (uint32_t)f.transforms_scratch.size());
     for (uint32_t i = 0; i < count; i++) {
@@ -242,10 +244,10 @@ void SdfFeature::_gather_dynamic()
         }
         t.content = content;
         t.levels = mask;
-        t.seen = dynamic_frame;
+        t.seen = ctx->view->graph.epoch;
     }
     for (auto it = dynamic_tracked.begin(); it != dynamic_tracked.end();) {
-        if (it->second.seen == dynamic_frame) {
+        if (it->second.seen == ctx->view->graph.epoch) {
             ++it;
             continue;
         }
@@ -440,9 +442,9 @@ Error SdfFeature::create_resources()
         ci.size = (VkDeviceSize)std::max(material_count, 1u) * 4 * sizeof(uint32_t);
         ci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
         ci.device_local = true;
-        b.create_buffer(MATERIALS_NAME, ci);
+        b.create_buffer("SurfaceMaterials", ci);
         b.read_buffer("Geometry", COMPUTE, VK_ACCESS_2_UNIFORM_READ_BIT);
-        b.write_buffer(MATERIALS_NAME, COMPUTE, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+        b.write_buffer("SurfaceMaterials", COMPUTE, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
     };
     material_pass.execute = [this](RenderGraph::CommandList& cl) {
         struct Push {
@@ -451,7 +453,7 @@ Error SdfFeature::create_resources()
             uint32_t count;
         } pc{};
         pc.geometry = cl.graph->buffer("Geometry")->device_address;
-        pc.out_materials = cl.graph->buffer(MATERIALS_NAME)->device_address;
+        pc.out_materials = cl.graph->buffer("SurfaceMaterials")->device_address;
         pc.count = material_count;
         cl.dd->command_bind_pipeline(cl.cmd, material_pipe);
         cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
@@ -466,21 +468,21 @@ Error SdfFeature::create_resources()
         ci.size = sizeof(SdfClipmapGpu);
         ci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
         ci.device_local = true;
-        b.create_buffer(CLIPMAP_NAME, ci);
-        b.write_buffer(CLIPMAP_NAME, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+        b.create_buffer("SdfClipmap", ci);
+        b.write_buffer("SdfClipmap", VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
         if (boxes.empty()) return;
         ci.size = (VkDeviceSize)std::max<size_t>(list.size(), 1) * sizeof(uint32_t);
-        b.create_buffer(LIST_NAME, ci);
-        b.write_buffer(LIST_NAME, COMPUTE_TRANSFER, READ_UPLOAD);
+        b.create_buffer("SdfUpdateList", ci);
+        b.write_buffer("SdfUpdateList", COMPUTE_TRANSFER, READ_UPLOAD);
         ci.size = (VkDeviceSize)std::max<size_t>(gpu_boxes.size(), 1) * sizeof(UpdateBox);
-        b.create_buffer(BOXES_NAME, ci);
-        b.write_buffer(BOXES_NAME, COMPUTE_TRANSFER, READ_UPLOAD);
+        b.create_buffer("SdfUpdateBoxes", ci);
+        b.write_buffer("SdfUpdateBoxes", COMPUTE_TRANSFER, READ_UPLOAD);
         if (b.graph->buffer_resource("TerrainHeights")) {
             b.read_buffer("Terrain", COMPUTE, VK_ACCESS_2_UNIFORM_READ_BIT);
             b.read_buffer("TerrainHeights", COMPUTE, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
         }
-        if (upload_static || upload_dynamic) b.write_buffer(INSTANCES_NAME, COMPUTE_TRANSFER, READ_UPLOAD);
-        else b.read_buffer(INSTANCES_NAME, COMPUTE, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+        if (upload_static || upload_dynamic) b.write_buffer("SdfInstances", COMPUTE_TRANSFER, READ_UPLOAD);
+        else b.read_buffer("SdfInstances", COMPUTE, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
         b.read_buffer("Geometry", COMPUTE, VK_ACCESS_2_UNIFORM_READ_BIT);
         uint32_t written = 0;
         for (const Box& box : boxes) written |= 1u << box.level;
@@ -491,14 +493,14 @@ Error SdfFeature::create_resources()
         }
     };
     update_pass.execute = [this](RenderGraph::CommandList& cl) {
-        auto* clipmap = cl.graph->buffer(CLIPMAP_NAME);
+        auto* clipmap = cl.graph->buffer("SdfClipmap");
         if (!clipmap) return;
         cl.update_buffer("Sdf clipmap", *clipmap, &gpu, sizeof(gpu));
         if (boxes.empty()) return;
-        auto* list_buffer = cl.graph->buffer(LIST_NAME);
-        auto* box_buffer = cl.graph->buffer(BOXES_NAME);
+        auto* list_buffer = cl.graph->buffer("SdfUpdateList");
+        auto* box_buffer = cl.graph->buffer("SdfUpdateBoxes");
         auto* geometry = cl.graph->buffer("Geometry");
-        auto* instance_buffer = cl.graph->buffer(INSTANCES_NAME);
+        auto* instance_buffer = cl.graph->buffer("SdfInstances");
         if (!list_buffer || !box_buffer || !geometry || !instance_buffer || !group_count) return;
         if (upload_static && static_count) _upload(cl, "Sdf static instances", *instance_buffer, cpu_instances.data(), (VkDeviceSize)static_count * sizeof(SdfInstance), 0);
         if (upload_dynamic && cpu_instances.size() > static_count) _upload(cl, "Sdf dynamic instances", *instance_buffer, cpu_instances.data() + static_count, (VkDeviceSize)(cpu_instances.size() - static_count) * sizeof(SdfInstance), (VkDeviceSize)static_count * sizeof(SdfInstance));
@@ -617,7 +619,7 @@ void SdfFeature::build(RenderGraph& g)
         g.import_image(DISTANCE_NAMES[l], &distance[l], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COMPUTE, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, true);
         g.import_image(MATERIAL_NAMES[l], &material[l], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COMPUTE, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, true);
     }
-    g.import_buffer(INSTANCES_NAME, &instances, COMPUTE, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+    g.import_buffer("SdfInstances", &instances, COMPUTE, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
     g.add(&update_pass);
     material_count = (uint32_t)ctx->resources->materials.materials.size();
     if (material_count) g.add(&material_pass);

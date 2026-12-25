@@ -20,6 +20,9 @@ struct RenderResources
     TerrainCache terrain;
     StudioLight studio;
     WindNoise wind_noise;
+    drivers::DeviceDriverVulkan::Sampler material_sampler;
+    drivers::DeviceDriverVulkan::Sampler linear_sampler;
+    drivers::DeviceDriverVulkan::Sampler nearest_sampler;
 };
 
 }

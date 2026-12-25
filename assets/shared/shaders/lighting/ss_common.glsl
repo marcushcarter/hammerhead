@@ -2,15 +2,10 @@
 #define SS_COMMON_GLSL
 
 const uint SS_NONE = 0xFFFFFFFFu;
-const float SS_TRACE_FIRST_PIXELS = 0.5;
 const float SS_DEPTH_SKY = 0.0;
 const vec3 SS_LUMA = vec3(0.2126, 0.7152, 0.0722);
 const float SS_PI = 3.14159265359;
 const float SS_EDGE_PIXELS = 2.0;
-
-const int SS_TRACE_MISS = 0;
-const int SS_TRACE_HIT = 1;
-const int SS_TRACE_OFFSCREEN = 2;
 
 float ss_linear_depth(float p_raw, float p_near, float p_far) {
     return p_raw == 0.0 ? SS_DEPTH_SKY : p_near * p_far / (p_raw * (p_far - p_near) + p_near);
@@ -42,87 +37,6 @@ vec2 ss_random(ivec2 p_pixel, uint p_frame, uint p_salt) {
     const float a = ss_ign(vec2(p_pixel) + salt + 5.588238 * f);
     const float b = ss_ign(vec2(p_pixel.yx) + salt.yx + 5.588238 * f + vec2(13.0, 7.0));
     return fract(vec2(a, b) + vec2(0.7548776662, 0.5698402910) * f);
-}
-
-vec4 ss_clip_to_near(vec4 p_start, vec4 p_end, float p_near) {
-    if (p_end.w >= p_near) return p_end;
-    const float k = (p_start.w - p_near) / max(p_start.w - p_end.w, 1e-6);
-    return mix(p_start, p_end, k);
-}
-
-int ss_trace(mat4 p_view_proj, float p_near, float p_far, uint p_depth_index, ivec2 p_full, vec3 p_origin, vec3 p_dir, float p_max_t, uint p_steps, float p_exponent, float p_thickness, float p_jitter, out vec2 r_uv, out float r_free_t, out bool r_clear) {
-    r_uv = vec2(-1.0);
-    r_free_t = 0.0;
-    r_clear = true;
-    const vec4 cs = p_view_proj * vec4(p_origin, 1.0);
-    if (cs.w <= p_near) return SS_TRACE_OFFSCREEN;
-    const vec4 ce_raw = p_view_proj * vec4(p_origin + p_dir * p_max_t, 1.0);
-    const vec4 ce = ss_clip_to_near(cs, ce_raw, p_near * 1.01);
-    const float t_end = ce_raw.w >= p_near * 1.01 ? p_max_t : p_max_t * (cs.w - p_near * 1.01) / max(cs.w - ce_raw.w, 1e-6);
-    const vec2 s0 = cs.xy / cs.w * 0.5 + 0.5;
-    vec2 s1 = ce.xy / ce.w * 0.5 + 0.5;
-    const vec2 ds = s1 - s0;
-    float u_exit = 1.0;
-    if (ds.x > 0.0) u_exit = min(u_exit, (1.0 - s0.x) / ds.x);
-    if (ds.x < 0.0) u_exit = min(u_exit, -s0.x / ds.x);
-    if (ds.y > 0.0) u_exit = min(u_exit, (1.0 - s0.y) / ds.y);
-    if (ds.y < 0.0) u_exit = min(u_exit, -s0.y / ds.y);
-    u_exit = clamp(u_exit, 0.0, 1.0);
-    const float k_exit = u_exit * cs.w / max((1.0 - u_exit) * ce.w + u_exit * cs.w, 1e-6);
-    const vec4 ce_clip = mix(cs, ce, k_exit);
-    const float t_clip = t_end * k_exit;
-    s1 = s0 + ds * u_exit;
-    const float pixels = length((s1 - s0) * vec2(p_full));
-    if (pixels < 1.0) return SS_TRACE_MISS;
-    const float k_min = min(SS_TRACE_FIRST_PIXELS / pixels, 0.5);
-    float prev_k = k_min;
-    float free_k = 0.0;
-    bool clear = true;
-    bool prev_front = true;
-    for (uint i = 0u; i < p_steps; i++) {
-        const float k = k_min + (1.0 - k_min) * pow((float(i) + p_jitter) / float(p_steps), p_exponent);
-        const vec4 c = mix(cs, ce_clip, k);
-        const vec2 uv = c.xy / c.w * 0.5 + 0.5;
-        if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) {
-            r_free_t = free_k * t_clip;
-            return SS_TRACE_OFFSCREEN;
-        }
-        const float raw = texelFetch(u_textures[nonuniformEXT(p_depth_index)], ivec2(uv * vec2(p_full)), 0).r;
-        const bool front = raw == 0.0 || c.w <= ss_linear_depth(raw, p_near, p_far);
-        const bool clear_before = clear;
-        clear = clear && front;
-        if (clear) free_k = k;
-        if (!front && prev_front) {
-            float lo = prev_k;
-            float hi = k;
-            for (int r = 0; r < 6; r++) {
-                const float mid = 0.5 * (lo + hi);
-                const vec4 cm = mix(cs, ce_clip, mid);
-                const vec2 uvm = clamp(cm.xy / cm.w * 0.5 + 0.5, vec2(0.0), vec2(0.9999));
-                const float rm = texelFetch(u_textures[nonuniformEXT(p_depth_index)], ivec2(uvm * vec2(p_full)), 0).r;
-                if (rm != 0.0 && cm.w > ss_linear_depth(rm, p_near, p_far)) hi = mid;
-                else lo = mid;
-            }
-            const vec4 ch = mix(cs, ce_clip, hi);
-            const vec4 cl = mix(cs, ce_clip, lo);
-            const vec2 uvh = clamp(ch.xy / ch.w * 0.5 + 0.5, vec2(0.0), vec2(0.9999));
-            const float rh = texelFetch(u_textures[nonuniformEXT(p_depth_index)], ivec2(uvh * vec2(p_full)), 0).r;
-            if (rh != 0.0) {
-                const float scene = ss_linear_depth(rh, p_near, p_far);
-                const float start_slack = i == 0u ? abs(ch.w - cs.w) : 0.0;
-                if (ch.w - scene <= abs(ch.w - cl.w) + p_thickness * max(scene, 1.0) + start_slack) {
-                    r_uv = uvh;
-                    r_free_t = free_k * t_clip;
-                    r_clear = clear_before;
-                    return SS_TRACE_HIT;
-                }
-            }
-        }
-        prev_front = front;
-        prev_k = k;
-    }
-    r_free_t = free_k * t_clip;
-    return SS_TRACE_MISS;
 }
 
 #endif

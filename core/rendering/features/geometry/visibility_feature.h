@@ -84,7 +84,6 @@ struct VisibilityFeature : Feature
     bool freeze = false;
     bool collect_stats = false;
     bool wireframe = false;
-    bool frozen = false;
     bool frozen_ready = false;
     uint32_t frozen_instance_count = 0;
     CameraUniform frozen_camera{};
@@ -112,8 +111,6 @@ struct VisibilityFeature : Feature
     float particle_contribution_px = 0.5f;
     bool hiz_history = false;
     bool hiz_use_prev = false;
-    drivers::DeviceDriverVulkan::Sampler hiz_sampler;
-    drivers::DeviceDriverVulkan::Sampler material_sampler;
     drivers::DeviceDriverVulkan::Buffer hiz_tail_buffer;
     bool hiz_ok = false;
 

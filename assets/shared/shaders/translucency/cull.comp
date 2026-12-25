@@ -14,7 +14,7 @@ layout(local_size_x = GROUP_SIZE) in;
 layout(push_constant, scalar) uniform Push {
     CameraBuffer camera;
     GeometryBuffer geometry;
-    TranslucencyItemBuffer items;
+    TranslucentInstanceBuffer items;
     TranslucencyListBuffer list;
     uint hiz_index;
     uint hiz_mips;
@@ -23,7 +23,7 @@ layout(push_constant, scalar) uniform Push {
     vec2 screen_size;
 } pc;
 
-bool meshlet_culled(TranslucencyItem p_item, Instance p_instance, Mesh p_mesh, float p_scale, uint p_id) {
+bool meshlet_culled(TranslucentInstance p_item, Instance p_instance, Mesh p_mesh, float p_scale, uint p_id) {
     const bool hiz = pc.hiz_enabled != 0u;
     if (p_item.skin_id != SKIN_NONE) {
         SkinInstance skin = pc.camera.skins.data[p_item.skin_id];
@@ -52,7 +52,7 @@ void main() {
     if (pc.geometry.page_resident.data[entry.y] == PAGE_ABSENT) return;
     const uvec2 page = pc.geometry.page_meshlets.data[entry.y];
     if (gl_LocalInvocationID.x >= page.y) return;
-    const TranslucencyItem item = pc.items.data[entry.x];
+    const TranslucentInstance item = pc.items.data[entry.x];
     const Mesh mesh = pc.geometry.meshes.data[item.mesh];
     const bool all_slots = (item.flags & TRANSLUCENCY_ALL_SLOTS) != 0u;
     const uint bins = translucency_item_bins(item);

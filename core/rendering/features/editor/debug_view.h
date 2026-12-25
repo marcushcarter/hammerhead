@@ -22,7 +22,6 @@ enum class DebugViewOp : uint32_t {
     METALLIC = 18,
     SUN_SHADOW = 22,
     SHADOW_CASCADES = 23,
-    CONTACT_SHADOW = 27,
     TAA_HISTORY = 35,
     WORLD_REPRESENTATION = 36,
     SDF_STEPS = 37,
@@ -91,7 +90,6 @@ static constexpr DebugView DEBUG_VIEWS[] = {
     { nullptr, "Disocclusion", &DV_CAT_BUFFERS, "UpscaledColor", DebugViewOp::TAA_HISTORY, DebugViewInputs::SOURCE | DebugViewInputs::LIT },
 
     { nullptr, "Sun Shadow", &DV_CAT_SHADOWS, nullptr, DebugViewOp::SUN_SHADOW, DebugViewInputs::SHADOWS | DebugViewInputs::LIT | DebugViewInputs::DEPTH | DebugViewInputs::GBUFFER },
-    { nullptr, "Contact Shadow", &DV_CAT_SHADOWS, nullptr, DebugViewOp::CONTACT_SHADOW, DebugViewInputs::LIT | DebugViewInputs::DEPTH | DebugViewInputs::GBUFFER , true },
     { nullptr, "Shadow Cascades", &DV_CAT_SHADOWS, nullptr, DebugViewOp::SHADOW_CASCADES, DebugViewInputs::SHADOWS | DebugViewInputs::LIT | DebugViewInputs::DEPTH | DebugViewInputs::GBUFFER },
 
     { nullptr, "Screen Ambient Occlusion", &DV_CAT_GI, "SSGI_Light", DebugViewOp::GI_VISIBILITY, DebugViewInputs::SOURCE | DebugViewInputs::LIT },

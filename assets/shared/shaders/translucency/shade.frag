@@ -33,7 +33,7 @@ void main() {
     const Material m = translucency_material(v_item);
     const float coverage = translucency_coverage(m, v_uv);
 
-    const TranslucencyItem item = pc.items.data[v_item];
+    const TranslucentInstance item = pc.items.data[v_item];
     const vec4 base = unpackUnorm4x8(m.color);
     const vec4 tint = unpackUnorm4x8(item.tint);
     vec3 albedo = vec3(1.0);

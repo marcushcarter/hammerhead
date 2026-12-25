@@ -1,7 +1,5 @@
 #include <core/rendering/features/post/post_process_feature.h>
 #include <core/rendering/render_view.h>
-#include <core/rendering/features/post/upscale_feature.h>
-#include <core/rendering/features/post/motion_blur_feature.h>
 #include <core/io/embedded_resource.h>
 #include <algorithm>
 #include <cmath>
@@ -68,8 +66,8 @@ void PostProcessFeature::_create_composite_pass()
         b.create_image("DisplayColor", ci);
         b.read_image(source, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
         if (blur) {
-            b.read_image(MotionBlurFeature::NEIGHBORS, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
-            b.read_image(MotionBlurFeature::PACKED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+            b.read_image("MotionBlurNeighbors", VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+            b.read_image("MotionBlurPacked", VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
         }
         b.write_image("DisplayColor", VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
     };
@@ -96,7 +94,7 @@ void PostProcessFeature::_create_composite_pass()
             uint32_t studio;
         } pc{};
         pc.src_index = src->bindless_sampled;
-        pc.sampler_index = linear_sampler.bindless_sampler;
+        pc.sampler_index = ctx->dd->default_sampler.bindless_sampler;
         pc.out_slot = out->bindless_storage;
         pc.width = out->extent.width;
         pc.height = out->extent.height;
@@ -104,15 +102,15 @@ void PostProcessFeature::_create_composite_pass()
         pc.night = ctx->view->frame.dev || ctx->view->frame.studio ? 0.0f : ctx->view->frame.night;
         pc.studio = ctx->view->frame.studio ? 1u : 0u;
         pc.hdr_peak = ctx->view->frame.hdr_peak;
-        auto* tiles = blur ? cl.graph->image(MotionBlurFeature::NEIGHBORS) : nullptr;
-        auto* packed = blur ? cl.graph->image(MotionBlurFeature::PACKED) : nullptr;
-        if (tiles && packed && motion_blur->tile) {
+        auto* tiles = blur ? cl.graph->image("MotionBlurNeighbors") : nullptr;
+        auto* packed = blur ? cl.graph->image("MotionBlurPacked") : nullptr;
+        if (tiles && packed) {
             pc.blur_tiles_index = tiles->bindless_sampled;
             pc.blur_packed_index = packed->bindless_sampled;
             pc.render_width = packed->extent.width;
             pc.render_height = packed->extent.height;
-            pc.blur_tile = motion_blur->tile;
-            pc.frame = motion_blur->frame;
+            pc.blur_tile = ctx->view->frame.motion_blur_tile;
+            pc.frame = (uint32_t)ctx->view->graph.epoch;
         }
 
         cl.dd->command_bind_pipeline(cl.cmd, composite_pipe);
@@ -149,9 +147,7 @@ void PostProcessFeature::_exposure_update()
 {
     FrameData& frame = ctx->view->frame;
     const uint32_t slot = ctx->view->graph.current_frame;
-    const auto now = std::chrono::steady_clock::now();
-    const float dt = last_time.time_since_epoch().count() == 0 ? 0.0f : std::min(std::chrono::duration<float>(now - last_time).count(), 1.0f);
-    last_time = now;
+    const float dt = std::min(frame.dt, 1.0f);
     if (slot >= histogram_readback.size() || !histogram_written[slot]) return;
 
     histogram_written[slot] = 0;
@@ -187,14 +183,6 @@ void PostProcessFeature::_exposure_update()
 Error PostProcessFeature::create_resources()
 {
     using enum Error;
-    drivers::DeviceDriverVulkan::SamplerCreateInfo sci{};
-    sci.filter = VK_FILTER_LINEAR;
-    sci.mipmap_mode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
-    sci.address_mode = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    sci.name = "composite";
-    linear_sampler = ctx->dd->sampler_create(sci);
-    ERR_FAIL_COND_V(linear_sampler.bindless_sampler == UINT32_MAX, FAILED);
-
     const uint32_t count = ctx->view->graph.frame_count;
     histogram_readback.resize(count);
     histogram_written.assign(count, 0);
@@ -234,7 +222,6 @@ void PostProcessFeature::destroy_resources()
     for (drivers::DeviceDriverVulkan::Buffer& b : histogram_readback) ctx->dd->buffer_free(b);
     histogram_readback.clear();
     histogram_written.clear();
-    ctx->dd->sampler_free(linear_sampler);
 }
 
 void PostProcessFeature::build(RenderGraph& g)
@@ -251,8 +238,8 @@ void PostProcessFeature::build(RenderGraph& g)
             histogram_scale[slot] = ctx->view->frame.direct_light.light_scale;
         }
     }
-    source = g.image_resource(UpscaleFeature::OUTPUT) ? UpscaleFeature::OUTPUT : "SceneColor";
-    blur = motion_blur && motion_blur->tile && g.image_resource(MotionBlurFeature::NEIGHBORS);
+    source = g.image_resource("UpscaledColor") ? "UpscaledColor" : "SceneColor";
+    blur = f.motion_blur_tile && g.image_resource("MotionBlurNeighbors");
     g.add(&composite_pass);
 }
 

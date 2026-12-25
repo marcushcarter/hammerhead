@@ -144,7 +144,7 @@ void DebugViewFeature::_create_viewport_resolve_pass()
 
         if (d.inputs & DebugViewInputs::SDF) {
             SdfFeature::read(b);
-            if (b.graph->buffer_resource(SdfFeature::MATERIALS_NAME)) b.read_buffer(SdfFeature::MATERIALS_NAME, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+            if (b.graph->buffer_resource("SurfaceMaterials")) b.read_buffer("SurfaceMaterials", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
             b.read_buffer("DirectLight", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_UNIFORM_READ_BIT);
         }
 
@@ -208,7 +208,7 @@ void DebugViewFeature::_create_viewport_resolve_pass()
         uint32_t gx = (out->extent.width + 7) / 8;
         uint32_t gy = (out->extent.height + 7) / 8;
 
-        if (pc.op == (uint32_t)DebugViewOp::SUN_SHADOW || pc.op == (uint32_t)DebugViewOp::SHADOW_CASCADES || pc.op == (uint32_t)DebugViewOp::CONTACT_SHADOW) {
+        if (pc.op == (uint32_t)DebugViewOp::SUN_SHADOW || pc.op == (uint32_t)DebugViewOp::SHADOW_CASCADES) {
             struct {
                 VkDeviceAddress camera;
                 VkDeviceAddress light;
@@ -219,7 +219,6 @@ void DebugViewFeature::_create_viewport_resolve_pass()
                 uint32_t op;
                 uint32_t width;
                 uint32_t height;
-                uint32_t frame;
             } shadow_pc{};
             auto* light = cl.graph->buffer("DirectLight");
             auto* depth = cl.graph->image("G_Depth");
@@ -234,7 +233,6 @@ void DebugViewFeature::_create_viewport_resolve_pass()
             shadow_pc.op = pc.op;
             shadow_pc.width = pc.width;
             shadow_pc.height = pc.height;
-            shadow_pc.frame = (uint32_t)cl.graph->epoch;
             cl.dd->command_bind_pipeline(cl.cmd, shadow_debug_pipe);
             cl.dd->command_bind_push_constants(cl.cmd, sizeof(shadow_pc), &shadow_pc);
             cl.dispatch("Shadow debug", gx, gy);
@@ -254,7 +252,7 @@ void DebugViewFeature::_create_viewport_resolve_pass()
                 uint32_t height;
             } sdf_pc{};
             auto* light = cl.graph->buffer("DirectLight");
-            auto* materials = cl.graph->buffer(SdfFeature::MATERIALS_NAME);
+            auto* materials = cl.graph->buffer("SurfaceMaterials");
             if (!light) return;
             sdf_pc.camera = pc.camera_addr;
             sdf_pc.light = light->device_address;

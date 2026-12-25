@@ -126,6 +126,11 @@ Error Renderer::initialize(drivers::DeviceDriverVulkan& r_dd, const ProfilingSet
     err = resources.wind_noise.initialize(r_dd);
     ERR_FAIL_COND_V(err != OK, err);
 
+    resources.material_sampler = r_dd.sampler_create({ .anisotropy = 8.0f, .name = "material" });
+    resources.linear_sampler = r_dd.sampler_create({ .name = "linear" });
+    resources.nearest_sampler = r_dd.sampler_create({ .filter = VK_FILTER_NEAREST, .mipmap_mode = VK_SAMPLER_MIPMAP_MODE_NEAREST, .address_mode = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, .name = "nearest" });
+    ERR_FAIL_COND_V(!resources.material_sampler.sampler || !resources.linear_sampler.sampler || !resources.nearest_sampler.sampler, FAILED);
+
     err = main_view.graph.initialize(r_dd, frame_count);
     ERR_FAIL_COND_V(err != OK, err);
     main_view.graph.declare_image_format("Backbuffer", dd->swapchain.format);
@@ -150,6 +155,9 @@ void Renderer::shutdown()
     resources.textures.shutdown();
     resources.studio.shutdown(*dd);
     resources.wind_noise.shutdown(*dd);
+    dd->sampler_free(resources.material_sampler);
+    dd->sampler_free(resources.linear_sampler);
+    dd->sampler_free(resources.nearest_sampler);
 
     while (!views.empty()) view_destroy(*views.back());
 
@@ -651,7 +659,6 @@ static void _sun_cascade_fit(RenderView& r_view)
         light.cascade_plane_count[c] = 0;
         frame.sun_cascade_sphere[c] = vec4(0.0f);
     }
-    frame.sun_contact = false;
     if (!std::isfinite(camera.position.x + camera.position.y + camera.position.z)) return;
 
     if (enabled[SUN_NEAR_FIELD]) {
@@ -911,6 +918,10 @@ void Renderer::_frame_build(RenderView& r_view, const Scene& p_world)
     const uint32_t height = r_view.height;
     frame.reset();
 
+    const auto now = std::chrono::steady_clock::now();
+    frame.dt = r_view.last_time.time_since_epoch().count() == 0 ? 0.0f : std::chrono::duration<float>(now - r_view.last_time).count();
+    r_view.last_time = now;
+
     StaticInstances& static_insts = view_cache.static_insts;
     if (static_insts.world_version != p_world.static_version || static_insts.geometry_version != resources.geometry.version || static_insts.model_version != resources.mesh_slots.version) {
         static_insts.clear();
@@ -1059,6 +1070,7 @@ void Renderer::_frame_build(RenderView& r_view, const Scene& p_world)
         light.angular_radius = moon ? EnvironmentSettings::MOON_ANGULAR_RADIUS : EnvironmentSettings::SUN_ANGULAR_RADIUS;
         const vec3 toa = vec3(std::max(env.sun_intensity, 0.0f) * scale) * (moon ? env.moon_illumination() : 1.0f);
         light.illuminance = r_view.dev ? vec3(DEV_SUN_ILLUMINANCE) : toa * _sun_transmittance(camera.position.y, -light.direction, std::max(env.haze, 0.0f));
+        frame.prev_pre_exposure = frame.camera.pre_exposure > 0.0f ? frame.camera.pre_exposure : 1.0f;
         frame.camera.pre_exposure = r_view.dev ? FrameData::DEFAULT_EXPOSURE : frame.exposure / scale;
         light.studio = 0;
         light.sky_hidden = r_view.hide_sky ? 1.0f : 0.0f;

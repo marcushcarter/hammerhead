@@ -12,7 +12,6 @@ struct SkinningFeature : Feature
     void destroy_resources() override;
     void build(RenderGraph& g) override;
 
-    uint32_t skin_work_capacity = 0;
     RenderGraph::Pass skin_select_pass;
     RenderGraph::Pass skin_vertices_pass;
     drivers::DeviceDriverVulkan::Pipeline skin_select_pipe;

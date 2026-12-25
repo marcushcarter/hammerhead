@@ -6,7 +6,7 @@
 layout(push_constant, scalar) uniform Push {
     CameraBuffer camera;
     GeometryBuffer geometry;
-    TranslucencyItemBuffer items;
+    TranslucentInstanceBuffer items;
     TranslucencyListBuffer list;
     TranslucencyMaterialBuffer materials;
     DirectLightBuffer direct_light;

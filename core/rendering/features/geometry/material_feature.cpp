@@ -1,6 +1,6 @@
 #include <core/rendering/features/geometry/material_feature.h>
 #include <core/rendering/render_view.h>
-#include <core/rendering/features/simulation/particle_feature.h>
+#include <core/rendering/resources/render_resources.h>
 #include <core/rendering/gpu/material.h>
 #include <core/rendering/gpu/skin.h>
 #include <algorithm>
@@ -66,8 +66,8 @@ void MaterialFeature::_create_material_resolve_pass()
             b.read_buffer("Terrain", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_UNIFORM_READ_BIT);
             b.read_buffer("TerrainHeights", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
         }
-        if (b.graph->buffer_resource(ParticleFeature::BUFFER)) b.read_buffer(ParticleFeature::BUFFER, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
-        if (b.graph->buffer_resource(ParticleFeature::DRAWN)) b.read_buffer(ParticleFeature::DRAWN, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+        if (b.graph->buffer_resource("Particles")) b.read_buffer("Particles", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+        if (b.graph->buffer_resource("ParticleDrawn")) b.read_buffer("ParticleDrawn", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
         b.write_buffer("ShadingTiles", VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
 
         b.write_image("G_Normal", VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
@@ -91,7 +91,7 @@ void MaterialFeature::_create_material_resolve_pass()
         auto tiles = cl.graph->buffer("ShadingTiles");
         auto terrain = cl.graph->buffer("TerrainHeights") ? cl.graph->buffer("Terrain") : nullptr;
         auto depth = cl.graph->image("G_Depth");
-        auto particle_frame = cl.graph->buffer(ParticleFeature::BUFFER);
+        auto particle_frame = cl.graph->buffer("Particles");
         if (!tiles) return;
 
         uint32_t gx = (vis->extent.width + 7) / 8;
@@ -140,7 +140,7 @@ void MaterialFeature::_create_material_resolve_pass()
         const RenderGraph::ImageResource* motion_res = cl.graph->image_resource("G_Motion");
         pc.flags = motion_res && motion_res->read ? RESOLVE_WRITE_MOTION : 0u;
         if (ctx->view->frame.plain_materials) pc.flags |= RESOLVE_PLAIN;
-        pc.sampler_index = material_sampler.bindless_sampler;
+        pc.sampler_index = ctx->resources->material_sampler.bindless_sampler;
 
         cl.dd->command_render_set_viewport(cl.cmd, {{ {0,0}, vis->extent }});
         cl.dd->command_render_set_scissor(cl.cmd, {{ {0,0}, vis->extent }});
@@ -167,14 +167,6 @@ void MaterialFeature::_create_material_resolve_pass()
 Error MaterialFeature::create_resources()
 {
     _create_material_resolve_pass();
-    drivers::DeviceDriverVulkan::SamplerCreateInfo material_sampler_ci{};
-    material_sampler_ci.filter = VK_FILTER_LINEAR;
-    material_sampler_ci.mipmap_mode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
-    material_sampler_ci.address_mode = VK_SAMPLER_ADDRESS_MODE_REPEAT;
-    material_sampler_ci.anisotropy = 8.0f;
-    material_sampler_ci.name = "material";
-    material_sampler = ctx->dd->sampler_create(material_sampler_ci);
-    ERR_FAIL_COND_V_MSG(!material_sampler.sampler, Error::FAILED, "MaterialFeature: material sampler creation failed.");
     return Error::OK;
 }
 
@@ -192,7 +184,6 @@ void MaterialFeature::destroy_resources()
 {
     ctx->dd->pipeline_free(material_resolve_pipe);
     ctx->dd->pipeline_free(material_resolve_skin_pipe);
-    ctx->dd->sampler_free(material_sampler);
 }
 
 void MaterialFeature::build(RenderGraph& g)

@@ -46,7 +46,6 @@ struct OutlineFeature : Feature
     float hidden_alpha = 0.35f;
 
     std::vector<drivers::DeviceDriverVulkan::Buffer> mask_instances;
-    drivers::DeviceDriverVulkan::Sampler mask_sampler;
     uint32_t mask_count = 0;
     uint32_t mask_max_nodes = 0;
     bool pass_mask = false;

@@ -11,7 +11,7 @@ layout(local_size_x = GROUP_SIZE) in;
 
 layout(push_constant, scalar) uniform Push {
     GeometryBuffer geometry;
-    TranslucencyItemBuffer items;
+    TranslucentInstanceBuffer items;
     TranslucencyListBuffer list;
     TranslucencyIndexBuffer indices;
     TranslucencyMaterialBuffer materials;
@@ -27,7 +27,7 @@ void main() {
     const uint lid = gl_LocalInvocationID.x;
     const uint slot = gl_WorkGroupID.x;
     const uvec2 visible = pc.list.meshlets[slot];
-    const TranslucencyItem item = pc.items.data[visible.y];
+    const TranslucentInstance item = pc.items.data[visible.y];
     const uint tri_base = pc.geometry.meshlets.data[visible.x].index_base / 3u;
     const uint tri_count = pc.geometry.meshlets.data[visible.x].index_count / 3u;
     const uint meshlet_slot = pc.geometry.meshlet_slots.data[visible.x];

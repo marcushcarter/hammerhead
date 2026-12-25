@@ -9,7 +9,7 @@ layout(local_size_x = 1) in;
 
 layout(push_constant, scalar) uniform Push {
     GeometryBuffer geometry;
-    TranslucencyItemBuffer items;
+    TranslucentInstanceBuffer items;
     TranslucencyListBuffer list;
     uint meshlet_capacity;
     uint index_capacity;
@@ -22,7 +22,7 @@ void main() {
     uint pages = 0u;
     for (uint k = 0u; k < count; k++) {
         const uint i = pc.items.data[k].nearest;
-        const TranslucencyItem item = pc.items.data[i];
+        const TranslucentInstance item = pc.items.data[i];
         const Mesh mesh = pc.geometry.meshes.data[item.mesh];
         const uint bins = translucency_item_bins(item);
         const uint bin_count = uint(bitCount(bins));

@@ -10,13 +10,12 @@
 
 namespace hh {
 
-static constexpr const char* MAPS_NAME = "SunShadowMaps";
 static constexpr const char* CASCADE_IMAGE_NAMES[SUN_CASCADE_COUNT] = { "SunCascade0", "SunCascade1", "SunCascade2", "SunCascade3", "SunCascade4", "SunCascade5" };
 
 void SunShadowFeature::read(RenderGraph::Builder& b, VkPipelineStageFlags2 p_stage)
 {
-    if (!b.graph->buffer_resource(MAPS_NAME)) return;
-    b.read_buffer(MAPS_NAME, p_stage, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+    if (!b.graph->buffer_resource("SunShadowMaps")) return;
+    b.read_buffer("SunShadowMaps", p_stage, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
     for (const char* name : CASCADE_IMAGE_NAMES) {
         if (b.graph->image_resource(name)) b.read_image(name, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, p_stage, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
     }
@@ -24,7 +23,7 @@ void SunShadowFeature::read(RenderGraph::Builder& b, VkPipelineStageFlags2 p_sta
 
 VkDeviceAddress SunShadowFeature::address(RenderGraph::CommandList& cl)
 {
-    auto* maps = cl.graph->buffer(MAPS_NAME);
+    auto* maps = cl.graph->buffer("SunShadowMaps");
     return maps ? maps->device_address : 0;
 }
 
@@ -37,11 +36,11 @@ void SunShadowFeature::_create_maps_pass()
         ci.size = sizeof(SunShadowMapsGpu);
         ci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
         ci.device_local = true;
-        b.create_buffer(MAPS_NAME, ci);
-        b.write_buffer(MAPS_NAME, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+        b.create_buffer("SunShadowMaps", ci);
+        b.write_buffer("SunShadowMaps", VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
     };
     maps_pass.execute = [this](RenderGraph::CommandList& cl) {
-        auto* maps = cl.graph->buffer(MAPS_NAME);
+        auto* maps = cl.graph->buffer("SunShadowMaps");
         if (!maps) return;
         SunShadowMapsGpu m{};
         for (uint32_t c = 0; c < SUN_CASCADE_COUNT; c++) {
@@ -323,7 +322,7 @@ void SunShadowFeature::_create_cascade_passes(uint32_t p_cascade)
         pc.materials_addr = materials->device_address;
         pc.spill_addr = spill->device_address;
         pc.cascade = c;
-        pc.sampler_index = material_sampler.bindless_sampler;
+        pc.sampler_index = ctx->resources->linear_sampler.bindless_sampler;
         pc.mip_bias = CASCADE_MASK_MIP_BIAS[c];
 
         cl.dd->command_bind_index_buffer(cl.cmd, indices->buffer, 0, VK_INDEX_TYPE_UINT32);
@@ -482,13 +481,6 @@ void SunShadowFeature::_cascade_capacity_update(uint32_t p_cascade)
 
 Error SunShadowFeature::create_resources()
 {
-    drivers::DeviceDriverVulkan::SamplerCreateInfo sampler_ci{};
-    sampler_ci.filter = VK_FILTER_LINEAR;
-    sampler_ci.mipmap_mode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
-    sampler_ci.address_mode = VK_SAMPLER_ADDRESS_MODE_REPEAT;
-    sampler_ci.name = "sun_cascade_material";
-    material_sampler = ctx->dd->sampler_create(sampler_ci);
-    ERR_FAIL_COND_V(!material_sampler.sampler, Error::FAILED);
     drivers::DeviceDriverVulkan::SamplerCreateInfo compare_ci{};
     compare_ci.filter = VK_FILTER_LINEAR;
     compare_ci.mipmap_mode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
@@ -599,8 +591,6 @@ Error SunShadowFeature::create_pipelines()
 
 void SunShadowFeature::destroy_resources()
 {
-    ctx->dd->sampler_free(material_sampler);
-    material_sampler = {};
     ctx->dd->sampler_free(shadow_sampler);
     shadow_sampler = {};
     for (drivers::DeviceDriverVulkan::Pipeline* p : { &cascade_select_pipe, &cascade_args_pipe, &cascade_compact_pipe, &receiver_mask_pipe, &receiver_pyramid_pipe, &cascade_opaque_pipe, &cascade_masked_pipe, &cascade_two_sided_pipe, &cascade_mixed_pipe, &cascade_spill_opaque_pipe, &cascade_spill_two_sided_pipe, &cascade_spill_masked_pipe, &cascade_terrain_pipe }) {

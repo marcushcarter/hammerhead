@@ -86,7 +86,6 @@ struct SunShadowFeature : Feature
     drivers::DeviceDriverVulkan::Pipeline cascade_spill_two_sided_pipe;
     drivers::DeviceDriverVulkan::Pipeline cascade_spill_masked_pipe;
     drivers::DeviceDriverVulkan::Pipeline cascade_terrain_pipe;
-    drivers::DeviceDriverVulkan::Sampler material_sampler;
     drivers::DeviceDriverVulkan::Sampler shadow_sampler;
 
     static void read(RenderGraph::Builder& b, VkPipelineStageFlags2 p_stage = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
