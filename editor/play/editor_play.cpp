@@ -150,6 +150,7 @@ void EditorPlay::_clone()
     runtime.guid = authored->guid;
     std::memcpy((void*)&_environment, &authored->environment, sizeof(EnvironmentSettings));
     runtime.environment = authored->environment;
+    runtime.wind_scroll = authored->wind_scroll;
     _physics = authored->physics;
     runtime.physics = authored->physics;
     _terrain = authored->terrain;

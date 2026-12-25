@@ -51,6 +51,18 @@ struct CameraUniform
     vec4 ray_dy;
 };
 
+struct WindUniform
+{
+    vec3 velocity;
+    float gust_min;
+    vec4 scroll;
+    vec2 inv_tile;
+    float gust_max;
+    uint32_t noise_index;
+    uint32_t sampler_index;
+};
+static_assert(sizeof(WindUniform) == 52, "WindUniform must match common/wind.glsl");
+
 static constexpr uint32_t STUDIO_HARMONICS = 9;
 
 struct DirectLight
@@ -290,13 +302,79 @@ inline uint32_t material_surface(float p_roughness, float p_metallic, float p_ao
 
 struct IndirectDispatch { uint32_t x, y, z; };
 
+static constexpr uint32_t MAX_PARTICLES = 1u << 20;
+static constexpr uint32_t PARTICLE_FACE_CAMERA = 1u << 0;
+static constexpr uint32_t PARTICLE_SHOW_STATE = 1u << 1;
+static constexpr uint32_t PARTICLE_STATE_SIZE = 96;
+
+struct GPUParticle
+{
+    vec3 position;
+    float size;
+    vec4 rotation;
+    vec3 prev_position;
+    uint32_t type;
+    vec4 prev_rotation;
+    uint32_t tint;
+    float bend;
+    uint32_t cell;
+};
+static_assert(sizeof(GPUParticle) == 76, "GPUParticle layout changed");
+
+struct GPUParticleType
+{
+    uint32_t material;
+    uint32_t segments;
+    uint32_t flags;
+    uint32_t _pad;
+};
+static_assert(sizeof(GPUParticleType) == 16, "GPUParticleType layout changed");
+
+struct GPUParticleCell
+{
+    vec4 rect;
+    vec2 scale;
+};
+static_assert(sizeof(GPUParticleCell) == 24, "GPUParticleCell layout changed");
+
+struct GPUParticleSim
+{
+    vec3 spawn_center;
+    float spawn_radius;
+    vec3 tint_a;
+    float gravity;
+    vec3 tint_b;
+    float ground;
+    vec2 size;
+    vec2 bend;
+    vec2 drift;
+    float time;
+    float dt;
+    float lifetime;
+    uint32_t steps;
+    uint32_t capacity;
+    uint32_t first;
+    uint32_t count;
+    uint32_t cell_count;
+    uint32_t show_state;
+};
+static_assert(sizeof(GPUParticleSim) == 108, "GPUParticleSim must match particles/particle_sim.glsl");
+
+struct GPUParticleFrame
+{
+    uint64_t types;
+    uint64_t particles;
+    uint64_t cells;
+};
+static_assert(sizeof(GPUParticleFrame) == 24, "GPUParticleFrame layout changed");
+
 static constexpr uint32_t TERRAIN_PATCH_QUADS = 16;
 static constexpr uint32_t TERRAIN_QUARTER_QUADS = 8;
 static constexpr uint32_t TERRAIN_QUARTER_VERTS = (TERRAIN_QUARTER_QUADS + 1) * (TERRAIN_QUARTER_QUADS + 1);
 static constexpr uint32_t TERRAIN_QUARTER_INDICES = TERRAIN_QUARTER_QUADS * TERRAIN_QUARTER_QUADS * 6;
 static constexpr uint32_t TERRAIN_LEVELS = 5;
 static constexpr uint32_t TERRAIN_COARSE_LEVEL = TERRAIN_LEVELS - 1;
-static constexpr uint32_t TERRAIN_MAX_PATCHES = 16u * 1024;
+static constexpr uint32_t TERRAIN_MAX_PATCHES = 32u * 1024;
 static constexpr uint32_t TERRAIN_FINE_SLOTS = 32;
 static constexpr uint32_t TERRAIN_SMALL_SLOTS = 256;
 static constexpr uint32_t TERRAIN_LOD_NONE = 0xFFFFFFFFu;
@@ -307,8 +385,10 @@ struct TerrainPatch
     uint32_t origin_z;
     uint32_t tile;
     uint32_t packed;
+    float height_lo;
+    float height_hi;
 };
-static_assert(sizeof(TerrainPatch) == 16, "TerrainPatch layout changed");
+static_assert(sizeof(TerrainPatch) == 24, "TerrainPatch layout changed");
 
 struct TerrainTileGpu
 {

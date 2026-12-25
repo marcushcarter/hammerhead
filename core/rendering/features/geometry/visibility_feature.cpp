@@ -1,4 +1,5 @@
-#include <core/rendering/features/geometry/geometry_feature.h>
+#include <core/rendering/features/geometry/visibility_feature.h>
+#include <core/rendering/features/particles/particle_feature.h>
 #include <core/rendering/frame_data.h>
 #include <core/rendering/resources/geometry_pool.h>
 #include <core/rendering/resources/terrain_cache.h>
@@ -14,7 +15,7 @@ namespace hh {
 
 using namespace glm;
 
-void GeometryFeature::_compact_update(bool p_feedback, const uint64_t* p_demand)
+void VisibilityFeature::_compact_update(bool p_feedback, const uint64_t* p_demand)
 {
     const uint64_t bound = std::min<uint64_t>((uint64_t)std::max(1u, ref_capacity) * std::max(1u, ctx->geometry->max_meshlet_tris), COMPACT_INDEX_LIMIT_TRIS);
     uint32_t target[RASTER_BIN_COUNT];
@@ -59,7 +60,7 @@ void GeometryFeature::_compact_update(bool p_feedback, const uint64_t* p_demand)
     }
 }
 
-bool GeometryFeature::_compact_reserve(const uint32_t* p_bin_tris)
+bool VisibilityFeature::_compact_reserve(const uint32_t* p_bin_tris)
 {
     uint64_t total = 0;
     for (uint32_t b = 0; b < RASTER_BIN_COUNT; b++) total += p_bin_tris[b];
@@ -92,14 +93,14 @@ bool GeometryFeature::_compact_reserve(const uint32_t* p_bin_tris)
     return true;
 }
 
-void GeometryFeature::_compact_retire(drivers::DeviceDriverVulkan::Buffer& r_buffer)
+void VisibilityFeature::_compact_retire(drivers::DeviceDriverVulkan::Buffer& r_buffer)
 {
     if (!r_buffer.buffer) return;
     compact_retired.push_back({ compact_serial, r_buffer });
     r_buffer = {};
 }
 
-void GeometryFeature::_compact_collect(bool p_all)
+void VisibilityFeature::_compact_collect(bool p_all)
 {
     const uint64_t frames = ctx->dd->frame_count;
     for (size_t i = 0; i < compact_retired.size();) {
@@ -113,7 +114,7 @@ void GeometryFeature::_compact_collect(bool p_all)
     }
 }
 
-void GeometryFeature::_create_clear_visible_pass()
+void VisibilityFeature::_create_clear_visible_pass()
 {
     clear_visible_pass.name = "ClearVisibleInstances";
     clear_visible_pass.category = PASS_CATEGORY_CULLING;
@@ -139,7 +140,7 @@ void GeometryFeature::_create_clear_visible_pass()
     };
 }
 
-void GeometryFeature::_create_instance_cull_pass(RenderGraph::Pass& r_pass, bool p_late)
+void VisibilityFeature::_create_instance_cull_pass(RenderGraph::Pass& r_pass, bool p_late)
 {
     r_pass.name = p_late ? "InstanceCull2" : "InstanceCull";
     r_pass.category = PASS_CATEGORY_CULLING;
@@ -208,7 +209,7 @@ void GeometryFeature::_create_instance_cull_pass(RenderGraph::Pass& r_pass, bool
     };
 }
 
-void GeometryFeature::_create_expand_args_pass(RenderGraph::Pass& r_pass, bool p_late)
+void VisibilityFeature::_create_expand_args_pass(RenderGraph::Pass& r_pass, bool p_late)
 {
     r_pass.name = p_late ? "MeshletExpandArgs2" : "MeshletExpandArgs";
     r_pass.category = PASS_CATEGORY_CULLING;
@@ -248,7 +249,7 @@ void GeometryFeature::_create_expand_args_pass(RenderGraph::Pass& r_pass, bool p
     };
 }
 
-void GeometryFeature::_create_expand_pass(RenderGraph::Pass& r_pass, bool p_late)
+void VisibilityFeature::_create_expand_pass(RenderGraph::Pass& r_pass, bool p_late)
 {
     r_pass.name = p_late ? "MeshletExpand2" : "MeshletExpand";
     r_pass.category = PASS_CATEGORY_CULLING;
@@ -296,7 +297,7 @@ void GeometryFeature::_create_expand_pass(RenderGraph::Pass& r_pass, bool p_late
     };
 }
 
-void GeometryFeature::_create_meshlet_cull_args_pass()
+void VisibilityFeature::_create_meshlet_cull_args_pass()
 {
     meshlet_cull_args_pass.name = "MeshletCullArgs";
     meshlet_cull_args_pass.category = PASS_CATEGORY_CULLING;
@@ -381,7 +382,7 @@ void GeometryFeature::_create_meshlet_cull_args_pass()
     };
 }
 
-void GeometryFeature::_create_meshlet_cull_pass()
+void VisibilityFeature::_create_meshlet_cull_pass()
 {
     meshlet_cull_pass.name = "MeshletCull";
     meshlet_cull_pass.category = PASS_CATEGORY_CULLING;
@@ -429,105 +430,7 @@ void GeometryFeature::_create_meshlet_cull_pass()
     };
 }
 
-void GeometryFeature::_create_skin_select_pass()
-{
-    skin_select_pass.name = "SkinSelect";
-    skin_select_pass.category = PASS_CATEGORY_RASTER;
-    skin_select_pass.setup = [this](RenderGraph::Builder& b) {
-        drivers::DeviceDriverVulkan::BufferCreateInfo work_ci{};
-        work_ci.size = SKIN_WORK_HEADER_BYTES + (VkDeviceSize)std::max(1u, skin_work_capacity) * 2 * sizeof(uint32_t);
-        work_ci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-        work_ci.device_local = true;
-        b.create_buffer("SkinWork", work_ci);
-        b.read_buffer("Camera", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_UNIFORM_READ_BIT);
-        b.read_buffer("Geometry", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_UNIFORM_READ_BIT);
-        b.read_buffer("Instances", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
-        b.read_buffer("Transforms", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
-        b.write_buffer("SkinWork", VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-        b.write_buffer("SkinVerts", VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-    };
-    skin_select_pass.execute = [this](RenderGraph::CommandList& cl) {
-        FrameData& frame = *ctx->frame;
-        auto* work = cl.graph->buffer("SkinWork");
-        auto* verts = cl.graph->buffer("SkinVerts");
-        if (!work || !verts) return;
-        if (frame.skin_states_clear) {
-            cl.fill_buffer("Clear skin states", *verts, 0, SKIN_POSITIONS_BYTES + SKIN_NORMALS_BYTES, SKIN_STATES_BYTES);
-            frame.skin_states_clear = false;
-        }
-        cl.fill_buffer("Clear skin work", *work, 0, 0, 2 * sizeof(uint32_t));
-        cl.fill_buffer("Clear skin work", *work, 1, 2 * sizeof(uint32_t), 2 * sizeof(uint32_t));
-
-        struct Push {
-            VkDeviceAddress camera_addr;
-            VkDeviceAddress geometry_addr;
-            VkDeviceAddress instances_addr;
-            VkDeviceAddress transforms_addr;
-            VkDeviceAddress states_addr;
-            VkDeviceAddress work_addr;
-            uint32_t skin_count;
-            uint32_t work_capacity;
-            float px_per_unit;
-            float player_lod_density;
-        } pc{};
-        static_assert(sizeof(Push) <= drivers::DeviceDriverVulkan::BindlessHeap::PUSH_CONSTANT_SIZE);
-        pc.camera_addr = cl.graph->buffer("Camera")->device_address;
-        pc.geometry_addr = cl.graph->buffer("Geometry")->device_address;
-        pc.instances_addr = cl.graph->buffer("Instances")->device_address;
-        pc.transforms_addr = cl.graph->buffer("Transforms")->device_address;
-        pc.states_addr = verts->device_address + SKIN_POSITIONS_BYTES + SKIN_NORMALS_BYTES;
-        pc.work_addr = work->device_address;
-        pc.skin_count = (uint32_t)frame.skins_scratch.size();
-        pc.work_capacity = std::max(1u, skin_work_capacity);
-        pc.px_per_unit = frame.px_per_unit;
-        pc.player_lod_density = frame.player_lod_density;
-
-        cl.dd->command_bind_pipeline(cl.cmd, skin_select_pipe);
-        cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
-        cl.dispatch("Skin select", pc.skin_count);
-    };
-}
-
-void GeometryFeature::_create_skin_vertices_pass()
-{
-    skin_vertices_pass.name = "SkinVertices";
-    skin_vertices_pass.category = PASS_CATEGORY_RASTER;
-    skin_vertices_pass.setup = [](RenderGraph::Builder& b) {
-        b.read_buffer("Camera", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_UNIFORM_READ_BIT);
-        b.read_buffer("Geometry", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_UNIFORM_READ_BIT);
-        b.read_buffer("Instances", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
-        b.read_buffer("SkinWork", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT);
-        b.write_buffer("SkinVerts", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-    };
-    skin_vertices_pass.execute = [this](RenderGraph::CommandList& cl) {
-        auto* work = cl.graph->buffer("SkinWork");
-        auto* verts = cl.graph->buffer("SkinVerts");
-        if (!work || !verts) return;
-        struct Push {
-            VkDeviceAddress camera_addr;
-            VkDeviceAddress geometry_addr;
-            VkDeviceAddress instances_addr;
-            VkDeviceAddress work_addr;
-            VkDeviceAddress positions_addr;
-            VkDeviceAddress normals_addr;
-            uint32_t work_capacity;
-        } pc{};
-        static_assert(sizeof(Push) <= drivers::DeviceDriverVulkan::BindlessHeap::PUSH_CONSTANT_SIZE);
-        pc.camera_addr = cl.graph->buffer("Camera")->device_address;
-        pc.geometry_addr = cl.graph->buffer("Geometry")->device_address;
-        pc.instances_addr = cl.graph->buffer("Instances")->device_address;
-        pc.work_addr = work->device_address;
-        pc.positions_addr = verts->device_address;
-        pc.normals_addr = verts->device_address + SKIN_POSITIONS_BYTES;
-        pc.work_capacity = std::max(1u, skin_work_capacity);
-
-        cl.dd->command_bind_pipeline(cl.cmd, skin_vertices_pipe);
-        cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
-        cl.dispatch_indirect("Skin vertices", *work, sizeof(uint32_t));
-    };
-}
-
-void GeometryFeature::_create_hiz_pass(RenderGraph::Pass& r_build, const char* p_build_name, const char* p_args)
+void VisibilityFeature::_create_hiz_pass(RenderGraph::Pass& r_build, const char* p_build_name, const char* p_args)
 {
     r_build.name = p_build_name;
     r_build.category = PASS_CATEGORY_CULLING;
@@ -567,7 +470,7 @@ void GeometryFeature::_create_hiz_pass(RenderGraph::Pass& r_build, const char* p
     };
 }
 
-void GeometryFeature::_create_meshlet_retest_args_pass()
+void VisibilityFeature::_create_meshlet_retest_args_pass()
 {
     meshlet_retest_args_pass.name = "MeshletRetestArgs";
     meshlet_retest_args_pass.category = PASS_CATEGORY_CULLING;
@@ -614,7 +517,7 @@ void GeometryFeature::_create_meshlet_retest_args_pass()
     };
 }
 
-void GeometryFeature::_create_meshlet_retest_pass()
+void VisibilityFeature::_create_meshlet_retest_pass()
 {
     meshlet_retest_pass.name = "MeshletRetest";
     meshlet_retest_pass.category = PASS_CATEGORY_CULLING;
@@ -661,7 +564,169 @@ void GeometryFeature::_create_meshlet_retest_pass()
     };
 }
 
-void GeometryFeature::_create_draw_compact_pass(RenderGraph::Pass& r_pass, bool p_late)
+void VisibilityFeature::_create_terrain_cull_pass(RenderGraph::Pass& r_pass, bool p_late)
+{
+    r_pass.name = p_late ? "TerrainCull2" : "TerrainCull";
+    r_pass.category = PASS_CATEGORY_CULLING;
+    r_pass.setup = [p_late](RenderGraph::Builder& b) {
+        constexpr VkPipelineStageFlags2 COMPUTE = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+        constexpr VkAccessFlags2 READ_WRITE = VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+        b.read_image("HiZ", VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COMPUTE, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+        b.read_buffer("Camera", COMPUTE, VK_ACCESS_2_UNIFORM_READ_BIT);
+        b.read_buffer("Terrain", COMPUTE, VK_ACCESS_2_UNIFORM_READ_BIT);
+        if (p_late) {
+            b.read_buffer("TerrainRetest", COMPUTE, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+            b.write_buffer("TerrainVisible", COMPUTE, READ_WRITE);
+            if (b.graph->buffer_resource("HiZArgs2")) b.write_buffer("HiZArgs2", COMPUTE, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+            return;
+        }
+        drivers::DeviceDriverVulkan::BufferCreateInfo visible_ci{};
+        visible_ci.size = TERRAIN_VISIBLE_SIZE;
+        visible_ci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+        visible_ci.device_local = true;
+        b.create_buffer("TerrainVisible", visible_ci);
+        drivers::DeviceDriverVulkan::BufferCreateInfo retest_ci{};
+        retest_ci.size = ((VkDeviceSize)TERRAIN_MAX_PATCHES + 1) * sizeof(uint32_t);
+        retest_ci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+        retest_ci.device_local = true;
+        b.create_buffer("TerrainRetest", retest_ci);
+        b.write_buffer("TerrainVisible", VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT | COMPUTE, VK_ACCESS_2_TRANSFER_WRITE_BIT | READ_WRITE);
+        b.write_buffer("TerrainRetest", VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT | COMPUTE, VK_ACCESS_2_TRANSFER_WRITE_BIT | READ_WRITE);
+    };
+    r_pass.execute = [this, p_late](RenderGraph::CommandList& cl) {
+        auto* visible = cl.graph->buffer("TerrainVisible");
+        auto* retest = cl.graph->buffer("TerrainRetest");
+        auto* hiz_args = p_late ? cl.graph->buffer("HiZArgs2") : nullptr;
+        auto* hiz = cl.graph->image("HiZ");
+        auto* depth = cl.graph->image("G_Depth");
+        if (!visible || !retest) return;
+
+        if (!p_late) {
+            const VkDrawIndexedIndirectCommand draws[2] = { { TERRAIN_QUARTER_INDICES, 0, 0, 0, 0 }, { TERRAIN_QUARTER_INDICES, 0, 0, 0, 0 } };
+            cl.update_buffer("Terrain draw args", *visible, draws, sizeof(draws));
+            cl.fill_buffer("Clear terrain retest", *retest, 0, 0, sizeof(uint32_t));
+            VkMemoryBarrier2 mb{ VK_STRUCTURE_TYPE_MEMORY_BARRIER_2 };
+            mb.srcStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
+            mb.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+            mb.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+            mb.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+            VkDependencyInfo dep{ VK_STRUCTURE_TYPE_DEPENDENCY_INFO };
+            dep.memoryBarrierCount = 1;
+            dep.pMemoryBarriers = &mb;
+            vkCmdPipelineBarrier2(cl.cmd, &dep);
+        }
+
+        struct Push {
+            VkDeviceAddress camera_addr;
+            VkDeviceAddress terrain_addr;
+            VkDeviceAddress visible_addr;
+            VkDeviceAddress retest_addr;
+            VkDeviceAddress hiz_args_addr;
+            uint32_t patch_count;
+            uint32_t phase;
+            uint32_t hiz_index;
+            uint32_t hiz_mips;
+            uint32_t hiz_enabled;
+            uint32_t hiz_groups[2];
+            float screen_size[2];
+        } pc{};
+        static_assert(sizeof(Push) <= drivers::DeviceDriverVulkan::BindlessHeap::PUSH_CONSTANT_SIZE);
+        pc.camera_addr = cl.graph->buffer("Camera")->device_address;
+        pc.terrain_addr = cl.graph->buffer("Terrain")->device_address;
+        pc.visible_addr = visible->device_address;
+        pc.retest_addr = retest->device_address;
+        pc.patch_count = ctx->terrain->patch_count;
+        pc.phase = p_late ? 1u : 0u;
+        pc.hiz_index = hiz->bindless_sampled;
+        pc.hiz_mips = hiz->mip_levels;
+        pc.hiz_enabled = p_late ? ((occlusion_frame && hiz_ok) ? 1u : 0u) : (hiz_use_prev ? 1u : 0u);
+        if (hiz_args) {
+            pc.hiz_args_addr = hiz_args->device_address;
+            pc.hiz_groups[0] = hiz->extent.width / HIZ_TILE;
+            pc.hiz_groups[1] = hiz->extent.height / HIZ_TILE;
+        }
+        pc.screen_size[0] = (float)depth->extent.width;
+        pc.screen_size[1] = (float)depth->extent.height;
+
+        cl.dd->command_bind_pipeline(cl.cmd, terrain_cull_pipe);
+        cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
+        cl.dispatch(p_late ? "Terrain cull 2" : "Terrain cull", (pc.patch_count + 63) / 64);
+    };
+}
+
+void VisibilityFeature::_create_particle_passes()
+{
+    constexpr VkPipelineStageFlags2 COMPUTE = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+    constexpr VkAccessFlags2 READ = VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
+    constexpr VkAccessFlags2 WRITE = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+
+    particle_cull_pass.name = "ParticleCull";
+    particle_cull_pass.category = PASS_CATEGORY_CULLING;
+    particle_cull_pass.setup = [](RenderGraph::Builder& b) {
+        b.read_buffer(ParticleFeature::BUFFER, COMPUTE, READ);
+        b.read_buffer("Camera", COMPUTE, VK_ACCESS_2_UNIFORM_READ_BIT);
+        b.read_buffer(ParticleFeature::STATES, COMPUTE, READ);
+        b.write_buffer(ParticleFeature::DRAWN, COMPUTE, WRITE);
+        b.write_buffer(ParticleFeature::ARGS, COMPUTE, READ | WRITE);
+    };
+    particle_cull_pass.execute = [this](RenderGraph::CommandList& cl) {
+        const ParticleDraws& particles = ctx->frame->particle_draws;
+        ParticleFeature::SimPush pc{};
+        pc.camera_addr = cl.graph->buffer("Camera")->device_address;
+        pc.sim_addr = cl.graph->buffer(ParticleFeature::BUFFER)->device_address + particles.sim_offset;
+        pc.states_addr = cl.graph->buffer(ParticleFeature::STATES)->device_address;
+        pc.drawn_addr = cl.graph->buffer(ParticleFeature::DRAWN)->device_address;
+        pc.args_addr = cl.graph->buffer(ParticleFeature::ARGS)->device_address;
+        cl.dd->command_bind_pipeline(cl.cmd, particle_cull_pipe);
+        cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
+        cl.dispatch("Particle cull", (particles.sim_count + ParticleFeature::GROUP_SIZE - 1) / ParticleFeature::GROUP_SIZE);
+    };
+
+    particle_draw_pass.name = "Particles";
+    particle_draw_pass.category = PASS_CATEGORY_RASTER;
+    particle_draw_pass.setup = [](RenderGraph::Builder& b) {
+        b.color_attachment("G_Visibility", VK_ATTACHMENT_LOAD_OP_LOAD);
+        b.depth_attachment("G_Depth", VK_ATTACHMENT_LOAD_OP_LOAD);
+        b.read_buffer("Camera", VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_UNIFORM_READ_BIT);
+        b.read_buffer("Geometry", VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_UNIFORM_READ_BIT);
+        b.read_buffer(ParticleFeature::BUFFER, VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+        if (b.graph->buffer_resource(ParticleFeature::DRAWN)) {
+            b.read_buffer(ParticleFeature::DRAWN, VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+            b.read_buffer(ParticleFeature::ARGS, VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT, VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT);
+        }
+    };
+    particle_draw_pass.execute = [this](RenderGraph::CommandList& cl) { _draw_particles(cl); };
+}
+
+void VisibilityFeature::_draw_particles(RenderGraph::CommandList& cl)
+{
+    auto* vis = cl.graph->image("G_Visibility");
+    auto* camera = cl.graph->buffer("Camera");
+    auto* geometry = cl.graph->buffer("Geometry");
+    auto* frame = cl.graph->buffer(ParticleFeature::BUFFER);
+    if (!vis || !camera || !geometry || !frame) return;
+
+    struct Push {
+        VkDeviceAddress camera_addr;
+        VkDeviceAddress geometry_addr;
+        VkDeviceAddress frame_addr;
+        uint32_t sampler_index;
+        uint32_t _pad;
+    } pc{ camera->device_address, geometry->device_address, frame->device_address, material_sampler.bindless_sampler, 0u };
+
+    cl.dd->command_render_set_viewport(cl.cmd, {{ {0, 0}, vis->extent }});
+    cl.dd->command_render_set_scissor(cl.cmd, {{ {0, 0}, vis->extent }});
+    cl.dd->command_bind_pipeline(cl.cmd, wireframe ? particle_wire_pipe : particle_pipe);
+    cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
+    const ParticleDraws& particles = ctx->frame->particle_draws;
+    if (particles.simulated) {
+        cl.draw_indirect("Particles", *cl.graph->buffer(ParticleFeature::ARGS), 0, 1, sizeof(VkDrawIndirectCommand));
+        return;
+    }
+    for (const ParticleDraw& d : particles.draws) cl.draw("Particles", d.vertices, d.count, 0, d.first);
+}
+
+void VisibilityFeature::_create_draw_compact_pass(RenderGraph::Pass& r_pass, bool p_late)
 {
     r_pass.name = p_late ? "DrawCompact2" : "DrawCompact1";
     r_pass.category = PASS_CATEGORY_RASTER;
@@ -749,24 +814,7 @@ void GeometryFeature::_create_draw_compact_pass(RenderGraph::Pass& r_pass, bool 
     };
 }
 
-void GeometryFeature::_create_terrain_upload_pass()
-{
-    terrain_upload_pass.name = "TerrainUpload";
-    terrain_upload_pass.category = PASS_CATEGORY_UPLOAD;
-    terrain_upload_pass.never_cull = true;
-    terrain_upload_pass.setup = [](RenderGraph::Builder& b) {
-        b.write_buffer("TerrainHeights", VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
-    };
-    terrain_upload_pass.execute = [this](RenderGraph::CommandList& cl) {
-        const TerrainCache& t = *ctx->terrain;
-        auto* heights = cl.graph->buffer("TerrainHeights");
-        if (!heights) return;
-        const drivers::DeviceDriverVulkan::Buffer& src = t.staging[t.upload_slot];
-        for (const TerrainCache::Upload& u : t.uploads) cl.dd->command_copy_buffer(cl.cmd, src, *heights, u.size, u.src, u.dst);
-    };
-}
-
-void GeometryFeature::_create_visbuffer_compact_pass(RenderGraph::Pass& r_pass, bool p_late)
+void VisibilityFeature::_create_visbuffer_compact_pass(RenderGraph::Pass& r_pass, bool p_late)
 {
     r_pass.name = p_late ? "Visbuffer2" : "Visbuffer1";
     r_pass.category = PASS_CATEGORY_RASTER;
@@ -802,7 +850,8 @@ void GeometryFeature::_create_visbuffer_compact_pass(RenderGraph::Pass& r_pass, 
         b.read_buffer("MeshletRefs", VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
         b.read_buffer(p_late ? "VisibleMeshlets2" : "VisibleMeshlets", VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
         if (b.graph->buffer_resource("SkinVerts")) b.read_buffer("SkinVerts", VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
-        if (!p_late && b.graph->buffer_resource("TerrainHeights")) {
+        if (b.graph->buffer_resource("TerrainVisible")) {
+            b.read_buffer("TerrainVisible", VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT, VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
             b.read_buffer("Terrain", VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT, VK_ACCESS_2_UNIFORM_READ_BIT);
             b.read_buffer("TerrainHeights", VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
         }
@@ -846,16 +895,18 @@ void GeometryFeature::_create_visbuffer_compact_pass(RenderGraph::Pass& r_pass, 
         cl.dd->command_render_set_viewport(cl.cmd, {{ {0,0}, vis->extent }});
         cl.dd->command_render_set_scissor(cl.cmd, {{ {0,0}, vis->extent }});
 
-        if (!p_late && terrain_frame) {
-            const TerrainCache& t = *ctx->terrain;
+        if (auto* patches = terrain_frame ? cl.graph->buffer("TerrainVisible") : nullptr) {
             struct TerrainPush {
                 VkDeviceAddress camera_addr;
                 VkDeviceAddress terrain_addr;
-            } tp{ pc.camera_addr, cl.graph->buffer("Terrain")->device_address };
+                VkDeviceAddress visible_addr;
+                uint32_t phase;
+                uint32_t _pad;
+            } tp{ pc.camera_addr, cl.graph->buffer("Terrain")->device_address, patches->device_address, pc.phase, 0u };
             cl.dd->command_bind_pipeline(cl.cmd, wireframe ? terrain_wire_pipe : terrain_pipe);
             cl.dd->command_bind_push_constants(cl.cmd, sizeof(tp), &tp);
-            cl.dd->command_bind_index_buffer(cl.cmd, t.quarter_indices.buffer, 0, VK_INDEX_TYPE_UINT16);
-            cl.draw_indexed("Terrain", TERRAIN_QUARTER_INDICES, t.patch_count);
+            cl.dd->command_bind_index_buffer(cl.cmd, ctx->terrain->quarter_indices.buffer, 0, VK_INDEX_TYPE_UINT16);
+            cl.draw_indexed_indirect(p_late ? "Terrain 2" : "Terrain", *patches, pc.phase * sizeof(VkDrawIndexedIndirectCommand), 1, sizeof(VkDrawIndexedIndirectCommand));
         }
 
         if (indices && prims && materials) {
@@ -898,173 +949,10 @@ void GeometryFeature::_create_visbuffer_compact_pass(RenderGraph::Pass& r_pass, 
     };
 }
 
-static constexpr uint32_t RESOLVE_WRITE_MOTION = 1u << 0;
-static constexpr uint32_t RESOLVE_PLAIN = 1u << 1;
-
-void GeometryFeature::_create_material_resolve_pass()
-{
-    material_resolve_pass.name = "MaterialResolve";
-    material_resolve_pass.category = PASS_CATEGORY_MATERIAL;
-    material_resolve_pass.setup = [this](RenderGraph::Builder& b) {
-        drivers::DeviceDriverVulkan::ImageCreateInfo normal_ci{};
-        normal_ci.name = "G_Normal";
-        normal_ci.format = VK_FORMAT_R16G16_UNORM;
-        normal_ci.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-        b.create_image("G_Normal", normal_ci);
-
-        drivers::DeviceDriverVulkan::ImageCreateInfo albedo_ci{};
-        albedo_ci.name = "G_Albedo";
-        albedo_ci.format = VK_FORMAT_R8G8B8A8_UNORM;
-        albedo_ci.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-        b.create_image("G_Albedo", albedo_ci);
-
-        drivers::DeviceDriverVulkan::ImageCreateInfo surface_ci{};
-        surface_ci.name = "G_Surface";
-        surface_ci.format = VK_FORMAT_R8G8B8A8_UNORM;
-        surface_ci.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-        b.create_image("G_Surface", surface_ci);
-
-        drivers::DeviceDriverVulkan::ImageCreateInfo emissive_ci{};
-        emissive_ci.name = "G_Emissive";
-        emissive_ci.format = VK_FORMAT_R32_UINT;
-        emissive_ci.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-        b.create_image("G_Emissive", emissive_ci);
-
-        drivers::DeviceDriverVulkan::ImageCreateInfo motion_ci{};
-        motion_ci.name = "G_Motion";
-        motion_ci.format = VK_FORMAT_R16G16_SFLOAT;
-        motion_ci.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-        b.create_image("G_Motion", motion_ci);
-
-        drivers::DeviceDriverVulkan::ImageCreateInfo spec_ci{};
-        spec_ci.name = "G_SpecMask";
-        spec_ci.format = VK_FORMAT_R32_UINT;
-        spec_ci.usage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
-        spec_ci.sizing = drivers::DeviceDriverVulkan::ImageCreateInfo::Sizing::FIXED;
-        spec_ci.fixed_width = std::max((b.graph->width + 3) / 4, 1u);
-        spec_ci.fixed_height = std::max((b.graph->height + 3) / 4, 1u);
-        b.create_image("G_SpecMask", spec_ci);
-
-        drivers::DeviceDriverVulkan::BufferCreateInfo tiles_ci{};
-        tiles_ci.size = SHADING_TILES_HEADER_SIZE + (VkDeviceSize)SHADING_TILE_LISTS * shading_tile_count(b.graph->width, b.graph->height) * sizeof(uint32_t);
-        tiles_ci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
-        tiles_ci.device_local = true;
-        b.create_buffer("ShadingTiles", tiles_ci);
-
-        b.read_image("G_Visibility", VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
-        b.read_buffer("Camera", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_UNIFORM_READ_BIT);
-        b.read_buffer("Geometry", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_UNIFORM_READ_BIT);
-        b.read_buffer("Instances", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
-        b.read_buffer("Transforms", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
-        b.read_buffer("MeshletRefs", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
-        if (b.graph->buffer_resource("SkinVerts")) b.read_buffer("SkinVerts", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
-        if (b.graph->buffer_resource("TerrainHeights")) {
-            b.read_image("G_Depth", VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
-            b.read_buffer("Terrain", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_UNIFORM_READ_BIT);
-            b.read_buffer("TerrainHeights", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
-        }
-        b.write_buffer("ShadingTiles", VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-
-        b.write_image("G_Normal", VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-        b.write_image("G_Albedo", VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-        b.write_image("G_Surface", VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-        b.write_image("G_Emissive", VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-        b.write_image("G_Motion", VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-        b.write_image("G_SpecMask", VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-    };
-    material_resolve_pass.execute = [this](RenderGraph::CommandList& cl) {
-        auto vis = cl.graph->image("G_Visibility");
-        auto normal = cl.graph->image("G_Normal");
-        auto albedo = cl.graph->image("G_Albedo");
-        auto surface = cl.graph->image("G_Surface");
-        auto emissive = cl.graph->image("G_Emissive");
-        auto motion = cl.graph->image("G_Motion");
-        auto spec_mask = cl.graph->image("G_SpecMask");
-        auto camera = cl.graph->buffer("Camera");
-        auto geometry = cl.graph->buffer("Geometry");
-        auto inst = cl.graph->buffer("Instances");
-        auto xf = cl.graph->buffer("Transforms");
-        auto refs = cl.graph->buffer("MeshletRefs");
-        auto tiles = cl.graph->buffer("ShadingTiles");
-        auto terrain = cl.graph->buffer("TerrainHeights") ? cl.graph->buffer("Terrain") : nullptr;
-        auto depth = cl.graph->image("G_Depth");
-        if (!tiles) return;
-
-        uint32_t gx = (vis->extent.width + 7) / 8;
-        uint32_t gy = (vis->extent.height + 7) / 8;
-
-        struct {
-            VkDeviceAddress camera_addr;
-            VkDeviceAddress geometry_addr;
-            VkDeviceAddress instances_addr;
-            VkDeviceAddress transforms_addr;
-            VkDeviceAddress meshlet_refs_addr;
-            VkDeviceAddress shading_tiles_addr;
-            VkDeviceAddress terrain_addr;
-            uint32_t vis_index;
-            uint32_t depth_index;
-            uint32_t normal_slot;
-            uint32_t motion_slot;
-            uint32_t width;
-            uint32_t height;
-            uint32_t flags;
-            uint32_t albedo_slot;
-            uint32_t sampler_index;
-            uint32_t surface_slot;
-            uint32_t emissive_slot;
-            float mip_scale;
-            uint32_t spec_mask_slot;
-        } pc;
-        pc.camera_addr = camera->device_address;
-        pc.geometry_addr = geometry->device_address;
-        pc.instances_addr = inst->device_address;
-        pc.transforms_addr = xf->device_address;
-        pc.meshlet_refs_addr = refs->device_address;
-        pc.shading_tiles_addr = tiles->device_address;
-        pc.terrain_addr = terrain ? terrain->device_address : 0;
-        pc.mip_scale = ctx->frame ? std::exp2(ctx->frame->mip_bias) : 1.0f;
-        pc.vis_index = vis->bindless_sampled;
-        pc.depth_index = depth ? depth->bindless_sampled : 0u;
-        pc.normal_slot = normal->bindless_storage;
-        pc.motion_slot = motion->bindless_storage;
-        pc.spec_mask_slot = spec_mask->bindless_storage;
-        pc.albedo_slot = albedo->bindless_storage;
-        pc.surface_slot = surface->bindless_storage;
-        pc.emissive_slot = emissive->bindless_storage;
-        pc.width = vis->extent.width;
-        pc.height = vis->extent.height;
-        const RenderGraph::ImageResource* motion_res = cl.graph->image_resource("G_Motion");
-        pc.flags = motion_res && motion_res->read ? RESOLVE_WRITE_MOTION : 0u;
-        if (ctx->frame && ctx->frame->plain_materials) pc.flags |= RESOLVE_PLAIN;
-        pc.sampler_index = material_sampler.bindless_sampler;
-
-        cl.dd->command_render_set_viewport(cl.cmd, {{ {0,0}, vis->extent }});
-        cl.dd->command_render_set_scissor(cl.cmd, {{ {0,0}, vis->extent }});
-        cl.fill_buffer("Shading tiles clear", *tiles, 0u, 0, SHADING_TILES_HEADER_SIZE);
-        VkMemoryBarrier2 mb{ VK_STRUCTURE_TYPE_MEMORY_BARRIER_2 };
-        mb.srcStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
-        mb.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-        mb.dstStageMask = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
-        mb.dstAccessMask = VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
-        VkDependencyInfo dep{ VK_STRUCTURE_TYPE_DEPENDENCY_INFO };
-        dep.memoryBarrierCount = 1;
-        dep.pMemoryBarriers = &mb;
-        vkCmdPipelineBarrier2(cl.cmd, &dep);
-
-        const std::vector<SkinInstance>& skins = ctx->frame->skins_scratch;
-        const bool uncached = frozen || std::any_of(skins.begin(), skins.end(), [](const SkinInstance& p_skin) { return p_skin.slot == SKIN_SLOT_NONE; });
-        cl.dd->command_bind_pipeline(cl.cmd, uncached ? material_resolve_skin_pipe : material_resolve_pipe);
-        cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
-        const uint32_t groups = gx * gy;
-        cl.dispatch("Material resolve", std::min(groups, 65535u), (groups + 65534u) / 65535u);
-    };
-}
-
-void GeometryFeature::_create_compact_feedback_pass()
+void VisibilityFeature::_create_compact_feedback_pass()
 {
     compact_feedback_pass.name = "CompactFeedback";
     compact_feedback_pass.category = PASS_CATEGORY_RASTER;
-    compact_feedback_pass.never_cull = true;
     compact_feedback_pass.setup = [](RenderGraph::Builder& b) {
         b.read_buffer("CompactDrawArgs", VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
         b.write_buffer("CompactFeedbackReadback", VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
@@ -1087,11 +975,10 @@ void GeometryFeature::_create_compact_feedback_pass()
     };
 }
 
-void GeometryFeature::_create_ref_feedback_pass()
+void VisibilityFeature::_create_ref_feedback_pass()
 {
     ref_feedback_pass.name = "MeshletRefFeedback";
     ref_feedback_pass.category = PASS_CATEGORY_CULLING;
-    ref_feedback_pass.never_cull = true;
     ref_feedback_pass.setup = [](RenderGraph::Builder& b) {
         b.read_buffer("MeshletRefs", VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
         b.write_buffer("RefFeedbackReadback", VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
@@ -1113,11 +1000,10 @@ void GeometryFeature::_create_ref_feedback_pass()
     };
 }
 
-void GeometryFeature::_create_freeze_capture_pass()
+void VisibilityFeature::_create_freeze_capture_pass()
 {
     freeze_capture_pass.name = "FreezeCapture";
     freeze_capture_pass.category = PASS_CATEGORY_CULLING;
-    freeze_capture_pass.never_cull = true;
     freeze_capture_pass.setup = [this](RenderGraph::Builder& b) {
         b.read_buffer("MeshletRefs", VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
         b.read_buffer("VisibleMeshlets", VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
@@ -1127,6 +1013,10 @@ void GeometryFeature::_create_freeze_capture_pass()
         b.write_buffer("FrozenVisible", VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
         b.write_buffer("FrozenVisible2", VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
         b.write_buffer("FrozenRetest", VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+        if (b.graph->buffer_resource("FrozenTerrain")) {
+            b.read_buffer("TerrainVisible", VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+            b.write_buffer("FrozenTerrain", VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+        }
     };
     freeze_capture_pass.execute = [this](RenderGraph::CommandList& cl) {
         auto copy = [&](const char* p_src, const char* p_dst) {
@@ -1140,10 +1030,11 @@ void GeometryFeature::_create_freeze_capture_pass()
         copy("VisibleMeshlets", "FrozenVisible");
         copy("VisibleMeshlets2", "FrozenVisible2");
         copy("MeshletRetest", "FrozenRetest");
+        copy("TerrainVisible", "FrozenTerrain");
     };
 }
 
-bool GeometryFeature::_frozen_allocate()
+bool VisibilityFeature::_frozen_allocate()
 {
     _frozen_release();
     const VkBufferUsageFlags usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
@@ -1153,7 +1044,9 @@ bool GeometryFeature::_frozen_allocate()
     frozen_visible = ctx->dd->buffer_create({ .size = list_size, .usage = usage, .device_local = true, .name = "frozen_visible_meshlets" });
     frozen_visible2 = ctx->dd->buffer_create({ .size = list_size, .usage = usage, .device_local = true, .name = "frozen_visible_meshlets_2" });
     frozen_retest = ctx->dd->buffer_create({ .size = list_size, .usage = usage, .device_local = true, .name = "frozen_meshlet_retest" });
-    bool ok = frozen_refs.buffer && frozen_visible.buffer && frozen_visible2.buffer && frozen_retest.buffer;
+    if (terrain_frame) frozen_terrain = ctx->dd->buffer_create({ .size = TERRAIN_VISIBLE_SIZE, .usage = usage, .device_local = true, .name = "frozen_terrain_patches" });
+    frozen_terrain_patches = terrain_frame ? ctx->terrain->patch_count : 0u;
+    bool ok = frozen_refs.buffer && frozen_visible.buffer && frozen_visible2.buffer && frozen_retest.buffer && (!terrain_frame || frozen_terrain.buffer);
     if (!ok) {
         _frozen_release();
         return false;
@@ -1163,16 +1056,17 @@ bool GeometryFeature::_frozen_allocate()
     return true;
 }
 
-void GeometryFeature::_frozen_release()
+void VisibilityFeature::_frozen_release()
 {
     _compact_retire(frozen_refs);
     _compact_retire(frozen_visible);
     _compact_retire(frozen_visible2);
     _compact_retire(frozen_retest);
+    _compact_retire(frozen_terrain);
     frozen_ready = false;
 }
 
-void GeometryFeature::_frozen_import(RenderGraph& g, bool p_capture)
+void VisibilityFeature::_frozen_import(RenderGraph& g, bool p_capture)
 {
     const VkPipelineStageFlags2 stage = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
     const VkAccessFlags2 access = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
@@ -1180,9 +1074,10 @@ void GeometryFeature::_frozen_import(RenderGraph& g, bool p_capture)
     g.import_buffer(p_capture ? "FrozenVisible" : "VisibleMeshlets", &frozen_visible, stage, access, true);
     g.import_buffer(p_capture ? "FrozenVisible2" : "VisibleMeshlets2", &frozen_visible2, stage, access, true);
     g.import_buffer(p_capture ? "FrozenRetest" : "MeshletRetest", &frozen_retest, stage, access, true);
+    if (p_capture ? frozen_terrain.buffer != VK_NULL_HANDLE : terrain_replay) g.import_buffer(p_capture ? "FrozenTerrain" : "TerrainVisible", &frozen_terrain, stage, access, true);
 }
 
-void GeometryFeature::_ref_update(uint32_t p_slot)
+void VisibilityFeature::_ref_update(uint32_t p_slot)
 {
     const uint32_t worst = std::max(1u, ctx->frame->meshlet_ref_capacity);
     if (p_slot < ref_feedback.size() && ref_feedback_written[p_slot]) {
@@ -1209,11 +1104,10 @@ void GeometryFeature::_ref_update(uint32_t p_slot)
     if (p_slot < ref_feedback_capacity.size()) ref_feedback_capacity[p_slot] = ref_capacity;
 }
 
-void GeometryFeature::_create_stats_pass()
+void VisibilityFeature::_create_stats_pass()
 {
     stats_pass.name = "MeshletCullStats";
     stats_pass.category = PASS_CATEGORY_PROFILING;
-    stats_pass.never_cull = true;
     stats_pass.setup = [](RenderGraph::Builder& b) {
         b.read_buffer("MeshletRefs", VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
         b.read_buffer("VisibleMeshlets", VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
@@ -1222,6 +1116,7 @@ void GeometryFeature::_create_stats_pass()
         b.read_buffer("VisibleInstances", VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
         b.read_buffer("OccludedInstances", VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
         b.read_buffer("VisibleInstances2", VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+        if (b.graph->buffer_resource("TerrainVisible")) b.read_buffer("TerrainVisible", VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
         b.write_buffer("CullStatsReadback", VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
     };
     stats_pass.execute = [this](RenderGraph::CommandList& cl) {
@@ -1229,6 +1124,9 @@ void GeometryFeature::_create_stats_pass()
         const char* src_names[7] = { "MeshletRefs", "VisibleMeshlets", "MeshletRetest", "VisibleMeshlets2", "VisibleInstances", "OccludedInstances", "VisibleInstances2" };
         for (uint32_t i = 0; i < 7; i++) {
             if (const auto* src = cl.graph->buffer(src_names[i])) cl.dd->command_copy_buffer(cl.cmd, *src, dst, sizeof(uint32_t), 0, i * sizeof(uint32_t));
+        }
+        if (const auto* src = cl.graph->buffer("TerrainVisible")) {
+            for (uint32_t i = 0; i < 2; i++) cl.dd->command_copy_buffer(cl.cmd, *src, dst, sizeof(uint32_t), i * sizeof(VkDrawIndexedIndirectCommand) + offsetof(VkDrawIndexedIndirectCommand, instanceCount), offsetof(CullStats, terrain_visible) + i * sizeof(uint32_t));
         }
 
         VkMemoryBarrier2 mb{ VK_STRUCTURE_TYPE_MEMORY_BARRIER_2 };
@@ -1243,7 +1141,7 @@ void GeometryFeature::_create_stats_pass()
     };
 }
 
-Error GeometryFeature::create_resources()
+Error VisibilityFeature::create_resources()
 {
     _create_clear_visible_pass();
     _create_instance_cull_pass(instance_cull_pass, false);
@@ -1253,23 +1151,23 @@ Error GeometryFeature::create_resources()
     _create_expand_pass(expand_pass_2, true);
     _create_meshlet_cull_args_pass();
     _create_meshlet_cull_pass();
-    _create_skin_select_pass();
-    _create_skin_vertices_pass();
     _create_hiz_pass(hiz_build_pass, "HiZBuild1", nullptr);
     _create_instance_cull_pass(instance_cull_pass_2, true);
     _create_meshlet_retest_args_pass();
     _create_meshlet_retest_pass();
     _create_draw_compact_pass(draw_compact_pass, false);
     _create_draw_compact_pass(draw_compact_pass_2, true);
-    _create_terrain_upload_pass();
     _create_visbuffer_compact_pass(visbuffer_compact_pass, false);
     _create_visbuffer_compact_pass(visbuffer_compact_pass_2, true);
     _create_hiz_pass(hiz_build_pass_2, "HiZBuild2", "HiZArgs2");
     _create_freeze_capture_pass();
-    _create_material_resolve_pass();
     _create_stats_pass();
     _create_compact_feedback_pass();
     _create_ref_feedback_pass();
+    _create_terrain_cull_pass(terrain_cull_pass, false);
+    _create_terrain_cull_pass(terrain_cull_pass_2, true);
+    _create_particle_passes();
+    for (RenderGraph::Pass* p : { &clear_visible_pass, &instance_cull_pass, &expand_args_pass, &expand_pass, &meshlet_cull_args_pass, &meshlet_cull_pass, &hiz_build_pass, &instance_cull_pass_2, &expand_args_pass_2, &expand_pass_2, &meshlet_retest_args_pass, &meshlet_retest_pass, &hiz_build_pass_2, &draw_compact_pass, &draw_compact_pass_2, &visbuffer_compact_pass, &visbuffer_compact_pass_2, &compact_feedback_pass, &stats_pass, &ref_feedback_pass, &freeze_capture_pass, &terrain_cull_pass, &terrain_cull_pass_2, &particle_cull_pass, &particle_draw_pass }) p->never_cull = true;
 
     drivers::DeviceDriverVulkan::SamplerCreateInfo hiz_sampler_ci{};
     hiz_sampler_ci.filter = VK_FILTER_NEAREST;
@@ -1277,7 +1175,7 @@ Error GeometryFeature::create_resources()
     hiz_sampler_ci.address_mode = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     hiz_sampler_ci.name = "hiz_gather";
     hiz_sampler = ctx->dd->sampler_create(hiz_sampler_ci);
-    ERR_FAIL_COND_V_MSG(!hiz_sampler.sampler, Error::FAILED, "GeometryFeature: HiZ sampler creation failed.");
+    ERR_FAIL_COND_V_MSG(!hiz_sampler.sampler, Error::FAILED, "VisibilityFeature: HiZ sampler creation failed.");
 
     drivers::DeviceDriverVulkan::SamplerCreateInfo material_sampler_ci{};
     material_sampler_ci.filter = VK_FILTER_LINEAR;
@@ -1286,20 +1184,20 @@ Error GeometryFeature::create_resources()
     material_sampler_ci.anisotropy = 8.0f;
     material_sampler_ci.name = "material";
     material_sampler = ctx->dd->sampler_create(material_sampler_ci);
-    ERR_FAIL_COND_V_MSG(!material_sampler.sampler, Error::FAILED, "GeometryFeature: material sampler creation failed.");
+    ERR_FAIL_COND_V_MSG(!material_sampler.sampler, Error::FAILED, "VisibilityFeature: material sampler creation failed.");
 
     const VkDeviceSize tail_size = sizeof(uint32_t) * 4 + sizeof(float) * HIZ_TAIL_MAX * HIZ_TAIL_MAX;
     hiz_tail_buffer = ctx->dd->buffer_create({ .size = tail_size, .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, .device_local = true, .name = "hiz_tail" });
-    ERR_FAIL_COND_V_MSG(!hiz_tail_buffer.buffer, Error::FAILED, "GeometryFeature: HiZ tail buffer allocation failed.");
+    ERR_FAIL_COND_V_MSG(!hiz_tail_buffer.buffer, Error::FAILED, "VisibilityFeature: HiZ tail buffer allocation failed.");
     const uint32_t zero_counter[4] = {};
     const drivers::DeviceDriverVulkan::BufferUpload tail_init{ &hiz_tail_buffer, zero_counter, sizeof(zero_counter), 0 };
-    ERR_FAIL_COND_V_MSG(ctx->dd->buffer_upload_batch(&tail_init, 1) != Error::OK, Error::FAILED, "GeometryFeature: HiZ tail buffer init failed.");
+    ERR_FAIL_COND_V_MSG(ctx->dd->buffer_upload_batch(&tail_init, 1) != Error::OK, Error::FAILED, "VisibilityFeature: HiZ tail buffer init failed.");
 
     stats_readback.resize(ctx->dd->frame_count);
     stats_written.assign(ctx->dd->frame_count, 0);
     for (drivers::DeviceDriverVulkan::Buffer& b : stats_readback) {
         b = ctx->dd->buffer_create({ .size = sizeof(CullStats), .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT, .device_local = false, .host_visible = true, .cpu_read = true, .pool = ctx->dd->readback_pool, .name = "meshlet_cull_stats" });
-        ERR_FAIL_COND_V_MSG(!b.buffer, Error::FAILED, "GeometryFeature: stats readback allocation failed.");
+        ERR_FAIL_COND_V_MSG(!b.buffer, Error::FAILED, "VisibilityFeature: stats readback allocation failed.");
     }
 
 
@@ -1308,19 +1206,19 @@ Error GeometryFeature::create_resources()
     ref_feedback_capacity.assign(ctx->dd->frame_count, 0);
     for (drivers::DeviceDriverVulkan::Buffer& b : ref_feedback) {
         b = ctx->dd->buffer_create({ .size = sizeof(RefFeedback), .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT, .device_local = false, .host_visible = true, .cpu_read = true, .pool = ctx->dd->readback_pool, .name = "meshlet_ref_feedback" });
-        ERR_FAIL_COND_V_MSG(!b.buffer, Error::FAILED, "GeometryFeature: meshlet ref feedback allocation failed.");
+        ERR_FAIL_COND_V_MSG(!b.buffer, Error::FAILED, "VisibilityFeature: meshlet ref feedback allocation failed.");
     }
 
     compact_feedback.resize(ctx->dd->frame_count);
     compact_feedback_written.assign(ctx->dd->frame_count, 0);
     for (drivers::DeviceDriverVulkan::Buffer& b : compact_feedback) {
         b = ctx->dd->buffer_create({ .size = sizeof(CompactFeedback), .usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT, .device_local = false, .host_visible = true, .cpu_read = true, .pool = ctx->dd->readback_pool, .name = "compact_feedback" });
-        ERR_FAIL_COND_V_MSG(!b.buffer, Error::FAILED, "GeometryFeature: compact feedback readback allocation failed.");
+        ERR_FAIL_COND_V_MSG(!b.buffer, Error::FAILED, "VisibilityFeature: compact feedback readback allocation failed.");
     }
     return Error::OK;
 };
 
-Error GeometryFeature::create_pipelines()
+Error VisibilityFeature::create_pipelines()
 {
     using enum Error;
 
@@ -1332,14 +1230,36 @@ Error GeometryFeature::create_pipelines()
     hiz_build_pipe = _compute_pipeline(L"SHADERS_CULLING_HIZ_BUILD_COMP", "culling/hiz_build.comp");
     meshlet_retest_args_pipe = _compute_pipeline(L"SHADERS_CULLING_MESHLET_RETEST_ARGS_COMP", "culling/meshlet_retest_args.comp");
     meshlet_retest_pipe = _compute_pipeline(L"SHADERS_CULLING_MESHLET_RETEST_COMP", "culling/meshlet_retest.comp");
-    const VkSpecializationMapEntry resolve_entry{ 0, 0, sizeof(VkBool32) };
-    const VkBool32 skin_fallback[2] = { VK_FALSE, VK_TRUE };
-    const VkSpecializationInfo resolve_spec[2] = { { 1, &resolve_entry, sizeof(VkBool32), &skin_fallback[0] }, { 1, &resolve_entry, sizeof(VkBool32), &skin_fallback[1] } };
-    material_resolve_pipe = _compute_pipeline(L"SHADERS_MATERIAL_MATERIAL_RESOLVE_COMP", "material/material_resolve.comp", &resolve_spec[0]);
-    material_resolve_skin_pipe = _compute_pipeline(L"SHADERS_MATERIAL_MATERIAL_RESOLVE_COMP", "material/material_resolve.comp (uncached skin)", &resolve_spec[1]);
     draw_compact_pipe = _compute_pipeline(L"SHADERS_RASTER_DRAW_COMPACT_COMP", "raster/draw_compact.comp");
-    skin_select_pipe = _compute_pipeline(L"SHADERS_RASTER_SKIN_SELECT_COMP", "raster/skin_select.comp");
-    skin_vertices_pipe = _compute_pipeline(L"SHADERS_RASTER_SKIN_VERTICES_COMP", "raster/skin_vertices.comp");
+    terrain_cull_pipe = _compute_pipeline(L"SHADERS_CULLING_TERRAIN_CULL_COMP", "culling/terrain_cull.comp");
+    particle_cull_pipe = _compute_pipeline(L"SHADERS_PARTICLES_CULL_COMP", "particles/cull.comp");
+
+    {
+    ctx->graph->declare_image_format("G_Visibility", VK_FORMAT_R32_UINT);
+    ctx->graph->declare_image_format("G_Depth", VK_FORMAT_D32_SFLOAT);
+
+    EmbeddedResource::Blob vs_blob = EmbeddedResource::load(L"SHADERS_RASTER_PARTICLE_VERT");
+    EmbeddedResource::Blob fs_blob = EmbeddedResource::load(L"SHADERS_RASTER_PARTICLE_FRAG");
+    VkShaderModule particle_vs = ctx->dd->shader_create({ .stage = drivers::DeviceDriverVulkan::ShaderStage::VERTEX, .glsl = (const char*)vs_blob.data, .glsl_size = vs_blob.size, .name = "raster/particle.vert" });
+    VkShaderModule particle_fs = ctx->dd->shader_create({ .stage = drivers::DeviceDriverVulkan::ShaderStage::FRAGMENT, .glsl = (const char*)fs_blob.data, .glsl_size = fs_blob.size, .name = "raster/particle.frag" });
+
+    drivers::DeviceDriverVulkan::GraphicsPipelineCreateInfo ci{};
+    ci.vertex_shader = particle_vs;
+    ci.fragment_shader = particle_fs;
+    ci.render_pass = ctx->graph->acquire_render_pass(particle_draw_pass);
+    ci.cull_mode = VK_CULL_MODE_NONE;
+    ci.depth_test = true;
+    ci.depth_write = true;
+    ci.depth_compare = VK_COMPARE_OP_GREATER_OR_EQUAL;
+    ci.name = "raster/particle";
+    particle_pipe = ctx->dd->graphics_pipeline_create(ci);
+    ci.polygon_mode = VK_POLYGON_MODE_LINE;
+    ci.name = "raster/particle_wire";
+    particle_wire_pipe = ctx->dd->graphics_pipeline_create(ci);
+
+    ctx->dd->shader_free(particle_vs);
+    ctx->dd->shader_free(particle_fs);
+    }
 
     {
     VkRenderPass rp = ctx->graph->acquire_render_pass(visbuffer_compact_pass);
@@ -1410,7 +1330,7 @@ Error GeometryFeature::create_pipelines()
     return OK;
 }
 
-void GeometryFeature::destroy_resources()
+void VisibilityFeature::destroy_resources()
 {
     ctx->dd->pipeline_free(terrain_pipe);
     terrain_pipe = {};
@@ -1424,11 +1344,11 @@ void GeometryFeature::destroy_resources()
     ctx->dd->pipeline_free(hiz_build_pipe);
     ctx->dd->pipeline_free(meshlet_retest_args_pipe);
     ctx->dd->pipeline_free(meshlet_retest_pipe);
-    ctx->dd->pipeline_free(material_resolve_pipe);
-    ctx->dd->pipeline_free(material_resolve_skin_pipe);
     ctx->dd->pipeline_free(draw_compact_pipe);
-    ctx->dd->pipeline_free(skin_select_pipe);
-    ctx->dd->pipeline_free(skin_vertices_pipe);
+    ctx->dd->pipeline_free(terrain_cull_pipe);
+    ctx->dd->pipeline_free(particle_cull_pipe);
+    ctx->dd->pipeline_free(particle_pipe);
+    ctx->dd->pipeline_free(particle_wire_pipe);
     for (drivers::DeviceDriverVulkan::Pipeline& p : visbuffer_compact_pipes) ctx->dd->pipeline_free(p);
     for (drivers::DeviceDriverVulkan::Pipeline& p : visbuffer_spill_pipes) ctx->dd->pipeline_free(p);
     for (drivers::DeviceDriverVulkan::Pipeline& p : visbuffer_compact_wire_pipes) ctx->dd->pipeline_free(p);
@@ -1461,32 +1381,26 @@ void GeometryFeature::destroy_resources()
     }
 }
 
-void GeometryFeature::build(RenderGraph& g)
+void VisibilityFeature::build(RenderGraph& g)
 {
+    ctx->frame->culling_frozen = false;
     if (!enabled) {
         hiz_history = false;
         return;
     }
 
     const uint32_t slot = ctx->graph->current_frame;
-    TerrainCache* terrain = ctx->terrain;
-    terrain_frame = false;
-    if (terrain && terrain->owner == ctx->frame && terrain->frame_active) {
-        g.import_buffer("TerrainHeights", &terrain->heights, VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, 0);
-        g.import_buffer("Terrain", &terrain->uniform_buffers[terrain->upload_slot], VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, 0);
-        if (!terrain->uploads.empty()) g.add(&terrain_upload_pass);
-        terrain_frame = terrain->patch_count > 0;
-    }
+    terrain_frame = g.buffer_resource("TerrainHeights") && ctx->terrain->patch_count > 0;
     constexpr bool MESH_PATH_READY = false;
     bool ms_active = MESH_PATH_READY && mesh_shading && ctx->dd->capabilities.mesh.mesh_shader;
     bool task_active = ms_active && task_shading && ctx->dd->capabilities.mesh.task_shader;
     compact_raster_frame = !ms_active;
-    skin_frame = !ctx->frame->skins_scratch.empty() && ctx->frame->skin_verts && ctx->frame->skin_verts->buffer;
-    skin_work_capacity = ctx->frame->skin_work_capacity;
 
     const bool replay = freeze && frozen_ready && compact_raster_frame && ctx->frame->instance_count >= frozen_instance_count;
     if (!replay && (frozen_ready || frozen_refs.buffer)) _frozen_release();
     frozen = replay;
+    ctx->frame->culling_frozen = frozen;
+    terrain_replay = frozen && terrain_frame && frozen_terrain.buffer && frozen_terrain_patches == ctx->terrain->patch_count;
     if (!frozen) _ref_update(slot);
 
     const bool want_stats = collect_stats || (ctx->profiling && ctx->profiling->gpu_on());
@@ -1500,7 +1414,7 @@ void GeometryFeature::build(RenderGraph& g)
 
     const drivers::DeviceDriverVulkan::Image* hiz = g.image("HiZ");
     hiz_ok = hiz && hiz->image && hiz->mip_levels >= HIZ_TILE_MIPS && hiz->mip_levels <= 16 && hiz->extent.width % HIZ_TILE == 0 && hiz->extent.height % HIZ_TILE == 0 && hiz->extent.width / HIZ_TILE <= HIZ_TAIL_MAX && hiz->extent.height / HIZ_TILE <= HIZ_TAIL_MAX;
-    const bool occluders = ctx->frame->candidate_count >= OCCLUSION_MIN_INSTANCES || ctx->frame->meshlet_ref_capacity >= OCCLUSION_MIN_MESHLETS;
+    const bool occluders = ctx->frame->candidate_count >= OCCLUSION_MIN_INSTANCES || ctx->frame->meshlet_ref_capacity >= OCCLUSION_MIN_MESHLETS || (terrain_frame && ctx->terrain->patch_count >= OCCLUSION_MIN_PATCHES);
     occlusion_frame = occlusion && occluders && !frozen;
     const bool late = occlusion_frame || freeze;
     hiz_use_prev = occlusion_frame && hiz_ok && hiz_history && ctx->frame->hiz_history_valid;
@@ -1537,11 +1451,6 @@ void GeometryFeature::build(RenderGraph& g)
     const bool capture = freeze && !frozen && compact_raster_frame && _frozen_allocate();
     if (frozen) _frozen_import(g, false);
 
-    if (skin_frame) {
-        g.import_buffer("SkinVerts", ctx->frame->skin_verts, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT, true);
-        g.add(&skin_select_pass);
-        g.add(&skin_vertices_pass);
-    }
     g.add(&clear_visible_pass);
     auto add_expand = [&](bool p_late) {
         g.add(p_late ? &expand_args_pass_2 : &expand_args_pass);
@@ -1554,6 +1463,7 @@ void GeometryFeature::build(RenderGraph& g)
     }
     g.add(&meshlet_cull_args_pass);
     if (!frozen) g.add(&meshlet_cull_pass);
+    if (terrain_frame && !terrain_replay) g.add(&terrain_cull_pass);
     if (task_active) {
 
     } else if (ms_active) {
@@ -1572,6 +1482,7 @@ void GeometryFeature::build(RenderGraph& g)
     }
     if (late) g.add(&meshlet_retest_args_pass);
     if (late && !frozen) g.add(&meshlet_retest_pass);
+    if (terrain_frame && hiz_use_prev) g.add(&terrain_cull_pass_2);
     if (task_active) {
 
     } else if (ms_active) {
@@ -1593,10 +1504,10 @@ void GeometryFeature::build(RenderGraph& g)
         g.add(&freeze_capture_pass);
         frozen_ready = true;
     }
-    if (ctx->frame->ray_tracing) {
-        if (!ctx->frame->dev) g.add(&material_resolve_pass);
-    } else {
-        if (!ctx->frame->dev) g.add(&material_resolve_pass);
+    const ParticleDraws& particles = ctx->frame->particle_draws;
+    if ((particles.simulated || !particles.draws.empty()) && g.buffer_resource(ParticleFeature::BUFFER)) {
+        if (particles.simulated && particles.sim_count > 0) g.add(&particle_cull_pass);
+        g.add(&particle_draw_pass);
     }
     if (slot < ref_feedback.size()) {
         if (frozen) {

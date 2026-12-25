@@ -11,6 +11,8 @@
 #include <core/settings/settings_apply.h>
 #include <core/settings/user_settings.h>
 #include <core/assets/mesh.h>
+#include <core/assets/particle.h>
+#include <editor/documents/particle/particle_document.h>
 #include <core/scene/template.h>
 #include <cfloat>
 #include <editor/ui/ui_style.h>
@@ -485,6 +487,19 @@ bool ThumbnailCache::_resolve(EditorContext& ctx, Guid p_guid, AssetType p_type,
             r_job.model = r_job.pieces.front().model;
             r_job.mesh = r_job.pieces.front().mesh;
         } break;
+        case AssetType::PARTICLE: {
+            const std::filesystem::path file = _asset_file(ctx, p_guid);
+            const uint64_t stamp = _stamp(file);
+            ParticleAsset asset;
+            if (stamp == STAMP_MISSING || asset.load(file) != Error::OK) return false;
+            key = _mix(key, stamp);
+            if (asset.material.valid()) {
+                add_material(asset.material);
+                r_job.materials = { asset.material };
+            }
+            r_job.radius = ParticleDocument::radius(asset);
+            r_job.particles.push_back(ParticleDocument::single(asset, 0, vec3(0.0f)));
+        } break;
         case AssetType::ANIMATION: {
             uint64_t stamp = STAMP_MISSING;
             const ParsedAnimation* a = _parsed_animation(ctx, p_guid, stamp);
@@ -508,7 +523,8 @@ ThumbnailCache::Readiness ThumbnailCache::_ready(EditorContext& ctx, const Job& 
     using enum Readiness;
     Renderer& r = *ctx.renderer;
 
-    std::vector<Guid> meshes{ p_job.mesh };
+    std::vector<Guid> meshes;
+    if (p_job.type != AssetType::PARTICLE) meshes.push_back(p_job.mesh);
     std::vector<Guid> model_list;
     if (p_job.type == AssetType::MESH) model_list.push_back(p_job.model);
     for (const Piece& piece : p_job.pieces) {
@@ -577,6 +593,7 @@ bool ThumbnailCache::supports(AssetType p_type)
         case AssetType::MATERIAL:
         case AssetType::ANIMATION:
         case AssetType::TEMPLATE:
+        case AssetType::PARTICLE:
             return true;
         default:
             return false;
@@ -663,13 +680,14 @@ void ThumbnailCache::_start_next(EditorContext& ctx)
         if (_ensure_view(ctx) != Error::OK) return;
 
         const bool tmpl = next.type == AssetType::TEMPLATE;
+        const bool particle = next.type == AssetType::PARTICLE;
         rig.invalidate();
-        rig.refresh(ctx, tmpl ? Guid{} : next.mesh);
+        rig.refresh(ctx, tmpl || particle ? Guid{} : next.mesh);
         if (next.type == AssetType::ANIMATION) _pose_animation(next.guid);
         rig.apply(world, entity);
         vec3 center(0.0f);
-        float bounds_radius = 0.0f;
-        const bool has_mesh = tmpl ? _template_bounds(ctx, next, center, bounds_radius) : rig.bounds(r.geometry, next.mesh, center, bounds_radius);
+        float bounds_radius = next.radius;
+        const bool has_mesh = particle ? true : tmpl ? _template_bounds(ctx, next, center, bounds_radius) : rig.bounds(r.geometry, next.mesh, center, bounds_radius);
         if (!has_mesh) continue;
         const float fov = glm::radians(CAMERA_FOV_DEG);
         if (next.type == AssetType::MATERIAL) bounds_radius = BuiltinMeshes::SPHERE_RADIUS;
@@ -684,7 +702,7 @@ void ThumbnailCache::_start_next(EditorContext& ctx)
         next.camera.near_z = std::max(distance - radius * 1.5f, distance * 0.01f);
         next.camera.far_z = distance + radius * 2.0f;
 
-        if (next.type != AssetType::MESH && !tmpl) r.mesh_slots.set(next.model, next.mesh, next.materials);
+        if (next.type != AssetType::MESH && !tmpl && !particle) r.mesh_slots.set(next.model, next.mesh, next.materials);
         if (MeshInstanceComponent* mc = world.try_get<MeshInstanceComponent>(entity); mc && mc->mesh != next.model) {
             mc->mesh = next.model;
             world.touch(entity);
@@ -740,6 +758,7 @@ void ThumbnailCache::_render(EditorContext& ctx)
 {
     Renderer& r = *ctx.renderer;
     render_view.camera = job.camera;
+    render_view.frame.particles = job.particles;
     if (job.warm == 0) {
         render_view.camera_cut_pending = true;
         path->capture.restart = true;

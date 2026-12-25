@@ -166,6 +166,10 @@ void serialize(Archive& a, EnvironmentSettings& r_c)
     a.field("haze", r_c.haze);
     a.field("moon_phase", r_c.moon_phase);
     a.field("day_cycle_speed", r_c.day_cycle_speed);
+    a.field("wind_heading", r_c.wind_heading);
+    a.field("wind_speed", r_c.wind_speed);
+    a.field("gust_size", r_c.gust_size);
+    a.field("gust_strength", r_c.gust_strength);
     a.field("exposure_compensation", r_c.exposure_compensation);
     a.field("exposure_adapt_range", r_c.exposure_adapt_range);
     a.field("night_exposure", r_c.night_exposure);

@@ -47,7 +47,7 @@ shared uint s_hover;
 uint entity_at(ivec2 p_vis_pixel) {
     if (texelFetch(u_textures[nonuniformEXT(pc.depth_index)], p_vis_pixel, 0).r == 0.0) return 0u;
     const uint v = texelFetch(u_textures_uint[nonuniformEXT(pc.vis_index)], p_vis_pixel, 0).r;
-    if (vis_is_empty(v) || vis_is_terrain(v)) return 0u;
+    if (!vis_is_meshlet(v)) return 0u;
     return pc.instances.data[pc.meshlet_refs.data[vis_meshlet_ref(v)].x].entity_id + 1u;
 }
 

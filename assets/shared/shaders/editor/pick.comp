@@ -33,7 +33,7 @@ void main() {
     float depth = texelFetch(u_textures[nonuniformEXT(pc.depth_index)], coord, 0).r;
     if (depth != 0.0) {
         uint v = texelFetch(u_textures_uint[nonuniformEXT(pc.vis_index)], coord, 0).x;
-        if (!vis_is_terrain(v)) {
+        if (vis_is_meshlet(v)) {
             uvec2 ref = pc.meshlet_refs.data[vis_meshlet_ref(v)];
             entity = pc.instances.data[ref.x].entity_id;
         }

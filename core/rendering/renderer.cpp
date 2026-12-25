@@ -33,6 +33,7 @@ Error Renderer::_view_create_buffers(RenderView& r_view)
     r_view.transform_buffers.resize(frame_count);
     r_view.camera_buffers.resize(frame_count);
     r_view.direct_light_buffers.resize(frame_count);
+    r_view.wind_buffers.resize(frame_count);
     r_view.skin_buffers.resize(frame_count);
     r_view.joint_buffers.resize(frame_count);
     r_view.skin_cache_headers.resize(frame_count);
@@ -43,6 +44,7 @@ Error Renderer::_view_create_buffers(RenderView& r_view)
         r_view.transform_buffers[i] = dd->buffer_create({.size = (VkDeviceSize)MAX_INSTANCES * sizeof(Transform),.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,.device_local = false,.host_visible = true,.pool = dd->bar_pool(),.name = "transforms"});
         r_view.camera_buffers[i] = dd->buffer_create({.size = sizeof(CameraUniform),.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,.device_local = false,.host_visible = true,.pool = dd->bar_pool(),.name = "camera"});
         r_view.direct_light_buffers[i] = dd->buffer_create({.size = sizeof(DirectLight),.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,.device_local = false,.host_visible = true,.pool = dd->bar_pool(),.name = "direct_light"});
+        r_view.wind_buffers[i] = dd->buffer_create({.size = sizeof(WindUniform),.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,.device_local = false,.host_visible = true,.pool = dd->bar_pool(),.name = "wind"});
         r_view.skin_buffers[i] = dd->buffer_create({.size = (VkDeviceSize)MAX_SKINNED_INSTANCES * sizeof(SkinInstance),.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,.device_local = false,.host_visible = true,.pool = dd->bar_pool(),.name = "skins"});
         r_view.joint_buffers[i] = dd->buffer_create({.size = (VkDeviceSize)MAX_SKIN_JOINTS * sizeof(JointMatrices),.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,.device_local = false,.host_visible = true,.pool = dd->bar_pool(),.name = "joints"});
         r_view.skin_cache_headers[i] = dd->buffer_create({.size = sizeof(SkinCacheHeader),.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,.device_local = false,.host_visible = true,.pool = dd->bar_pool(),.name = "skin_cache_header"});
@@ -59,6 +61,7 @@ void Renderer::_view_destroy_buffers(RenderView& r_view)
         dd->buffer_free(r_view.transform_buffers[i]);
         dd->buffer_free(r_view.camera_buffers[i]);
         dd->buffer_free(r_view.direct_light_buffers[i]);
+        dd->buffer_free(r_view.wind_buffers[i]);
         dd->buffer_free(r_view.skin_buffers[i]);
         dd->buffer_free(r_view.joint_buffers[i]);
         dd->buffer_free(r_view.skin_cache_headers[i]);
@@ -71,6 +74,7 @@ void Renderer::_view_destroy_buffers(RenderView& r_view)
     r_view.transform_buffers.clear();
     r_view.camera_buffers.clear();
     r_view.direct_light_buffers.clear();
+    r_view.wind_buffers.clear();
     r_view.skin_buffers.clear();
     r_view.joint_buffers.clear();
 }
@@ -120,6 +124,9 @@ Error Renderer::initialize(drivers::DeviceDriverVulkan& r_dd, const ProfilingSet
     err = terrain.initialize(r_dd, frame_count);
     ERR_FAIL_COND_V(err != OK, err);
 
+    err = wind_noise.initialize(r_dd);
+    ERR_FAIL_COND_V(err != OK, err);
+
     err = main_view.graph.initialize(r_dd, frame_count);
     ERR_FAIL_COND_V(err != OK, err);
     main_view.graph.declare_image_format("Backbuffer", dd->swapchain.format);
@@ -143,6 +150,7 @@ void Renderer::shutdown()
     geometry.shutdown();
     textures.shutdown();
     studio.shutdown(*dd);
+    wind_noise.shutdown(*dd);
 
     while (!views.empty()) view_destroy(*views.back());
 
@@ -1037,6 +1045,15 @@ void Renderer::_frame_build(RenderView& r_view, const Scene& p_world)
         }
         frame.plain_materials = env.plain_materials || r_view.dev;
         frame.reflections = env.reflections && !r_view.dev;
+
+        const float gust = std::clamp(env.gust_strength, 0.0f, 1.0f);
+        frame.wind.velocity = env.wind();
+        frame.wind.gust_min = 1.0f - gust;
+        frame.wind.gust_max = 1.0f + gust;
+        frame.wind.scroll = p_world.wind_scroll.offset;
+        frame.wind.inv_tile = WindScroll::inv_tile(env);
+        frame.wind.noise_index = wind_noise.image.bindless_sampled;
+        frame.wind.sampler_index = wind_noise.sampler.bindless_sampler;
     }
     frame.dev = r_view.dev;
     frame.ray_tracing = r_view.ray_tracing;
@@ -1136,6 +1153,10 @@ void Renderer::_frame_upload(RenderView& r_view)
     drivers::DeviceDriverVulkan::Buffer& lb = r_view.direct_light_buffers[current_frame];
     dd->buffer_update(lb, &frame.direct_light, sizeof(DirectLight));
     dd->buffer_flush(lb, 0, sizeof(DirectLight));
+
+    drivers::DeviceDriverVulkan::Buffer& wb = r_view.wind_buffers[current_frame];
+    dd->buffer_update(wb, &frame.wind, sizeof(WindUniform));
+    dd->buffer_flush(wb, 0, sizeof(WindUniform));
 }
 
 void Renderer::_gpu_time_read()
@@ -1246,6 +1267,7 @@ void Renderer::_view_begin(RenderView& r_view, const Scene& p_world)
 
     graph.import_buffer("Camera", &r_view.camera_buffers[current_frame], VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, 0);
     graph.import_buffer("DirectLight", &r_view.direct_light_buffers[current_frame], VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, 0);
+    graph.import_buffer("Wind", &r_view.wind_buffers[current_frame], VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, 0);
     graph.import_buffer("Geometry", &geometry.address_buffer(current_frame), VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, 0);
     graph.import_buffer("Instances", &r_view.instance_buffers[current_frame], VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, 0);
     graph.import_buffer("InstanceCandidates", &r_view.candidate_buffers[current_frame], VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, 0);

@@ -17,15 +17,15 @@ namespace hh {
 
 struct EditorPlay;
 struct RenderView;
-struct GeometryFeature;
+struct VisibilityFeature;
 
-enum class ViewOverlay : uint8_t { NONE, COLLISION, BONES, DEBUG_LINES, COUNT };
+enum class ViewOverlay : uint8_t { COLLISION, BONES, WIND, PARTICLES, COUNT };
 enum class ViewAction : uint8_t { SELECT, MOVE, ROTATE, SCALE, ALL, COUNT };
 enum class SimTool : uint8_t { SELECT, SPAWN, GRAB, COUNT };
 
 struct ViewportView
 {
-    ViewOverlay overlay = ViewOverlay::NONE;
+    bool overlays[(size_t)ViewOverlay::COUNT] = {};
     bool wireframe = false;
     int debug_view = 0;
     bool culling_paused = false;
@@ -33,13 +33,14 @@ struct ViewportView
     ViewAction action = ViewAction::MOVE;
     SimTool sim_tool = SimTool::SELECT;
     SpawnShape spawn_shape = SpawnShape::RANDOM;
+
+    bool& overlay(ViewOverlay p_overlay) { return overlays[(size_t)p_overlay]; }
+    bool overlay(ViewOverlay p_overlay) const { return overlays[(size_t)p_overlay]; }
 };
 
 uint8_t view_action_gizmo_parts(ViewAction p_action);
 
 const char* view_overlay_name(ViewOverlay p_overlay);
-uint32_t view_overlay_kinds(ViewOverlay p_overlay);
-bool view_overlay_lines(ViewOverlay p_overlay);
 
 ViewportView& viewport_view();
 
@@ -127,7 +128,7 @@ struct Viewport
     int axis_press = -1;
 
     bool _draw_axis_gizmo(EditorContext& ctx, ImVec2 p_pos, ImVec2 p_size, bool p_hover_ok);
-    static void draw_stats(EditorContext& ctx, ImVec2 p_pos, const RenderView& p_view, const GeometryFeature* p_geometry);
+    static void draw_stats(EditorContext& ctx, ImVec2 p_pos, const RenderView& p_view, const VisibilityFeature* p_visibility);
     void _draw_image(EditorContext& ctx, ImVec2 p_pos, ImVec2 p_size);
     void _asset_drop(EditorContext& ctx, ImVec2 p_pos, ImVec2 p_size);
 

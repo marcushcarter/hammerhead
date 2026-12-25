@@ -27,6 +27,8 @@
 #include <editor/documents/material/material_document.h>
 #include <editor/documents/mesh/mesh_document.h>
 #include <editor/ui/ui_style.h>
+#include <core/assets/particle.h>
+#include <editor/documents/particle/particle_document.h>
 #include <editor/ui/ui_widgets.h>
 #include <toml++/toml.hpp>
 #include <imgui.h>
@@ -53,6 +55,7 @@ static const NewAssetDesc NEW_ASSETS[] = {
     { "Template", "New Template", ".template" },
     { "Material", "New Material", ".material" },
     { "Locomotion Set", "New Locomotion Set", ".locomotion" },
+    { "Particle", "New Particle", ".particle" },
 };
 static_assert(std::size(NEW_ASSETS) == (size_t)ContentBrowserPanel::NewAsset::COUNT);
 
@@ -67,7 +70,7 @@ static std::filesystem::path _unique_path(const std::filesystem::path& p_parent,
 static bool _duplicable(const std::filesystem::path& p_path)
 {
     const std::filesystem::path ext = p_path.extension();
-    return ext == ".material" || ext == ".scene" || ext == ".template" || ext == ".locomotion";
+    return ext == ".material" || ext == ".scene" || ext == ".template" || ext == ".locomotion" || ext == ".particle";
 }
 
 static void _copy_content(const std::filesystem::path& p_from, const std::filesystem::path& p_to, Guid p_guid)
@@ -126,6 +129,7 @@ const char* ContentBrowserPanel::icon_for(const std::filesystem::path& p_path, b
     if (ext == ".scene") return ICON_FA_EARTH_AMERICAS;
     if (ext == ".template") return ICON_FA_BOX;
     if (ext == ".locomotion") return ICON_FA_PERSON_WALKING;
+    if (ext == ".particle") return ParticleDocument::ICON;
     return ICON_FA_FILE;
 }
 
@@ -139,6 +143,7 @@ std::string ContentBrowserPanel::type_name(std::string p_ext)
     if (p_ext == ".scene") return "Scene";
     if (p_ext == ".template") return "Template";
     if (p_ext == ".locomotion") return "Locomotion Set";
+    if (p_ext == ".particle") return "Particle";
     if (!p_ext.empty() && p_ext[0] == '.') p_ext.erase(0, 1);
     for (char& c : p_ext) c = (char)std::toupper((unsigned char)c);
     return p_ext;
@@ -153,6 +158,7 @@ bool ContentBrowserPanel::open_entry(EditorContext& ctx, const std::filesystem::
         case AssetType::ANIMATION:
         case AssetType::MESH:
         case AssetType::MATERIAL:
+        case AssetType::PARTICLE:
             if (!ctx.view_asset) return false;
             ctx.view_asset(info.type, info.guid, p_path);
             break;
@@ -1078,6 +1084,7 @@ void ContentBrowserPanel::_create_asset(EditorContext& ctx, NewAsset p_kind)
         } break;
         case NewAsset::MATERIAL: { Material a; a.guid = Guid::generate(); err = a.save(path); } break;
         case NewAsset::LOCOMOTION: { LocomotionSet a; a.guid = Guid::generate(); err = a.save(path); } break;
+        case NewAsset::PARTICLE: { ParticleAsset a; a.guid = Guid::generate(); err = a.save(path); } break;
         case NewAsset::COUNT: break;
     }
     if (err != Error::OK) {

@@ -1,7 +1,7 @@
 #include <core/rendering/features/lighting/radiance_cache_feature.h>
 #include <core/rendering/features/lighting/gi_common.h>
 #include <core/rendering/features/lighting/sun_shadow_feature.h>
-#include <core/rendering/features/lighting/sdf_feature.h>
+#include <core/rendering/features/geometry/sdf_feature.h>
 #include <core/rendering/frame_data.h>
 #include <algorithm>
 

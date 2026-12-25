@@ -32,7 +32,7 @@
 
 namespace hh {
 
-static constexpr const char* VIEW_OVERLAY_NAMES[] = { "None", "Collision", "Bones", "Debug Lines" };
+static constexpr const char* VIEW_OVERLAY_NAMES[] = { "Collision", "Bones", "Wind", "Particle State" };
 static_assert(std::size(VIEW_OVERLAY_NAMES) == (size_t)ViewOverlay::COUNT);
 static constexpr uint32_t EDITOR_LINE_MASK = (uint32_t)DebugCategory::GENERAL | (uint32_t)DebugCategory::COLLISION | (uint32_t)DebugCategory::BONES;
 
@@ -138,20 +138,6 @@ const char* view_overlay_name(ViewOverlay p_overlay)
     return VIEW_OVERLAY_NAMES[std::min((size_t)p_overlay, std::size(VIEW_OVERLAY_NAMES) - 1)];
 }
 
-uint32_t view_overlay_kinds(ViewOverlay p_overlay)
-{
-    switch (p_overlay) {
-        case ViewOverlay::COLLISION: return ENTITY_DEBUG_COLLISION;
-        case ViewOverlay::BONES: return ENTITY_DEBUG_BONES;
-        default: return 0;
-    }
-}
-
-bool view_overlay_lines(ViewOverlay p_overlay)
-{
-    return p_overlay == ViewOverlay::DEBUG_LINES;
-}
-
 void Viewport::_submit_debug_draw(EditorContext& ctx, bool p_live)
 {
     const ViewportView& view = viewport_view();
@@ -161,13 +147,14 @@ void Viewport::_submit_debug_draw(EditorContext& ctx, bool p_live)
     if (!scene) return;
 
     const EntityDebugSource source{ .renderer = *ctx.renderer, .project = ctx.project, .meshes = &collision_meshes };
-    debug_draw_nearby(debug_draw(), *scene, source, view_overlay_kinds(view.overlay), ctx.renderer->main_view.camera);
+    const uint32_t kinds = (view.overlay(ViewOverlay::COLLISION) ? ENTITY_DEBUG_COLLISION : 0u) | (view.overlay(ViewOverlay::BONES) ? ENTITY_DEBUG_BONES : 0u);
+    debug_draw_nearby(debug_draw(), *scene, source, kinds, ctx.renderer->main_view.camera);
 }
 
 void Viewport::_draw_cull_frustum(EditorContext& ctx)
 {
-    if (!ctx.render_path || !ctx.render_path->geometry.frozen) return;
-    const CameraUniform& cam = ctx.render_path->geometry.frozen_camera;
+    if (!ctx.render_path || !ctx.render_path->visibility.frozen) return;
+    const CameraUniform& cam = ctx.render_path->visibility.frozen_camera;
     const vec3 eye = vec3(cam.position);
     const float t = CULL_FRUSTUM_DISTANCE / cam.far_z;
     vec3 near_pts[4];
@@ -190,19 +177,20 @@ void Viewport::_draw_cull_frustum(EditorContext& ctx)
     draw.point(eye, 4.0f, style);
 }
 
-void Viewport::draw_stats(EditorContext& ctx, ImVec2 p_pos, const RenderView& p_view, const GeometryFeature* p_geometry)
+void Viewport::draw_stats(EditorContext& ctx, ImVec2 p_pos, const RenderView& p_view, const VisibilityFeature* p_visibility)
 {
     const UiStyle& ui = ui_style();
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const RenderView& v = p_view;
     const float ms = ctx.frame_stats ? ctx.frame_stats->frame_avg : 0.0f;
     const TerrainCache& terrain = ctx.renderer->terrain;
-    const uint32_t patches = terrain.owner == &v.frame && terrain.frame_active ? terrain.patch_count : 0u;
+    const bool has_patches = p_visibility && terrain.owner == &v.frame && terrain.active();
+    const uint32_t patches = has_patches ? p_visibility->stats.terrain_visible[0] + p_visibility->stats.terrain_visible[1] : 0u;
     const uint64_t terrain_tris = (uint64_t)patches * TERRAIN_QUARTER_QUADS * TERRAIN_QUARTER_QUADS * 2u;
     uint64_t mesh_tris = 0;
     uint32_t meshlets = 0;
-    if (p_geometry) {
-        const GeometryFeature& geo = *p_geometry;
+    if (p_visibility) {
+        const VisibilityFeature& geo = *p_visibility;
         if (geo.compact_raster_frame) mesh_tris = geo.compact_demand;
         meshlets = geo.stats.phase1_visible + geo.stats.phase2_visible;
     }
@@ -314,6 +302,7 @@ void Viewport::_draw_image(EditorContext& ctx, ImVec2 p_pos, ImVec2 p_size)
         grid.axis_x_color = vec4(xc.x, xc.y, xc.z, xc.w);
         grid.axis_z_color = vec4(zc.x, zc.y, zc.z, zc.w);
         ctx.render_path->lines.mask = EDITOR_LINE_MASK;
+        ctx.render_path->wind_overlay.show = view.overlay(ViewOverlay::WIND);
         _submit_debug_draw(ctx, live);
     }
 
@@ -351,7 +340,7 @@ void Viewport::_draw_image(EditorContext& ctx, ImVec2 p_pos, ImVec2 p_size)
     const ImVec2 mouse = ImGui::GetMousePos();
     if (!playing) _asset_drop(ctx, p_pos, p_size);
     if (!ImGui::GetDragDropPayload()) ghost.placed = false;
-    if (view.stats) draw_stats(ctx, p_pos, ctx.renderer->main_view, ctx.render_path ? &ctx.render_path->geometry : nullptr);
+    if (view.stats) draw_stats(ctx, p_pos, ctx.renderer->main_view, ctx.render_path ? &ctx.render_path->visibility : nullptr);
     if (ctx.editor_camera && ctx.editor_camera->fly && ImGui::GetTime() - ctx.editor_camera->speed_changed < SPEED_TOAST_S) {
         const float style_pad = ImGui::GetStyle().FramePadding.x;
         char text[32];
@@ -419,9 +408,9 @@ void Viewport::_draw_image(EditorContext& ctx, ImVec2 p_pos, ImVec2 p_size)
     popup_open_last_frame = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
 
     if (ctx.render_path) {
-        ctx.render_path->geometry.freeze = view.culling_paused;
-        ctx.render_path->geometry.collect_stats = view.stats;
-        ctx.render_path->geometry.wireframe = view.wireframe;
+        ctx.render_path->visibility.freeze = view.culling_paused;
+        ctx.render_path->visibility.collect_stats = view.stats;
+        ctx.render_path->visibility.wireframe = view.wireframe;
         ctx.renderer->terrain.freeze = view.culling_paused;
         ctx.render_path->debug.view = (uint32_t)std::clamp(view.debug_view, 0, DEBUG_VIEW_COUNT - 1);
     }

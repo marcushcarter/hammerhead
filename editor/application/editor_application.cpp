@@ -278,7 +278,7 @@ void EditorApplication::_save_focused()
     workspace.save(ctx);
 }
 
-void EditorApplication::on_update(float)
+void EditorApplication::on_update(float p_dt)
 {
     run.poll();
     _draw_top_bar();
@@ -294,6 +294,7 @@ void EditorApplication::on_update(float)
         documents.update(ctx);
         workspace.tick(ctx);
         workspace.scene.bind(ctx);
+        if (!play.active() && ctx.scene) ctx.scene->wind_scroll.advance(ctx.scene->environment, p_dt);
         workspace.draw(ctx);
         settings_detect_support(dd);
         _apply_game_settings();
@@ -542,13 +543,14 @@ static const char* _document_kind_name(DocumentKind p_kind)
         case DocumentKind::VERSION_CONTROL: return "version_control";
         case DocumentKind::GPU_PROFILER: return "gpu_profiler";
         case DocumentKind::MEMORY: return "memory";
+        case DocumentKind::PARTICLE: return "particle";
     }
     return "mesh";
 }
 
 static bool _document_kind_from_string(const std::string& p_name, DocumentKind& r_kind)
 {
-    static constexpr DocumentKind ALL[] = { DocumentKind::EDITOR_SETTINGS, DocumentKind::PROJECT_SETTINGS, DocumentKind::MATERIAL, DocumentKind::MESH, DocumentKind::ANIMATION, DocumentKind::VERSION_CONTROL, DocumentKind::GPU_PROFILER, DocumentKind::MEMORY };
+    static constexpr DocumentKind ALL[] = { DocumentKind::EDITOR_SETTINGS, DocumentKind::PROJECT_SETTINGS, DocumentKind::MATERIAL, DocumentKind::MESH, DocumentKind::ANIMATION, DocumentKind::VERSION_CONTROL, DocumentKind::GPU_PROFILER, DocumentKind::MEMORY, DocumentKind::PARTICLE };
     for (DocumentKind k : ALL) {
         if (p_name != _document_kind_name(k)) continue;
         r_kind = k;

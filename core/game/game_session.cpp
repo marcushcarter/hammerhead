@@ -41,6 +41,7 @@ void GameSession::update(float p_dt)
     frame++;
     EnvironmentSettings& env = world->environment;
     if (env.day_cycle_speed != 0.0f) env.time_of_day = std::fmod(std::fmod(env.time_of_day + p_dt * env.day_cycle_speed, 24.0f) + 24.0f, 24.0f);
+    world->wind_scroll.advance(env, p_dt);
     CpuProfiler& cpu = cpu_profiler();
     cpu.zone_begin("Game Update");
     for (GameSystem* s : systems) {

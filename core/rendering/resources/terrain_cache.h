@@ -124,9 +124,9 @@ struct TerrainCache
     void _release_slot(uint32_t p_slot, uint64_t p_frame_number);
     bool _stage(const void* p_data, VkDeviceSize p_bytes, VkDeviceSize p_dst);
     static void _build_grads(const uint16_t* p_heights, uint32_t p_w, uint32_t p_h, uint32_t* r_grads);
-    void _select(const CameraUniform& p_camera);
-    bool _select_node(const CameraUniform& p_camera, uint32_t p_tile, uint32_t p_level, uint32_t p_i, uint32_t p_j, bool p_root);
-    void _emit(uint32_t p_tile, uint32_t p_level, uint32_t p_i, uint32_t p_j, uint32_t p_quarter);
+    void _select(const vec3& p_camera);
+    bool _select_node(const vec3& p_camera, uint32_t p_tile, uint32_t p_level, uint32_t p_i, uint32_t p_j, bool p_root);
+    void _emit(uint32_t p_tile, uint32_t p_level, uint32_t p_i, uint32_t p_j, uint32_t p_quarter, float p_height_lo, float p_height_hi);
     void _node_box(uint32_t p_tile, uint32_t p_level, uint32_t p_i, uint32_t p_j, vec3& r_min, vec3& r_max) const;
     VkDeviceSize _slot_word(uint32_t p_slot) const;
 };

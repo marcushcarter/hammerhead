@@ -68,6 +68,8 @@ struct ThumbnailCache
         std::vector<Guid> materials;
         std::vector<Guid> textures;
         std::vector<Piece> pieces;
+        std::vector<ParticleBatch> particles;
+        float radius = 0.0f;
         JobState state = JobState::NONE;
         uint64_t frame = 0;
         uint64_t ticket = 0;

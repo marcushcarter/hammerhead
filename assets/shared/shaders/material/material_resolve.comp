@@ -19,6 +19,7 @@
 #include "common/terrain.glsl"
 #include "common/color.glsl"
 #include "common/gi_params.glsl"
+#include "common/particles.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -43,6 +44,7 @@ layout(push_constant) uniform Push {
     MeshletRefsBuffer meshlet_refs;
     ShadingTileBuffer shading_tiles;
     TerrainBuffer terrain;
+    ParticleFrameBuffer particles;
     uint vis_index;
     uint depth_index;
     uint normal_slot;
@@ -114,6 +116,7 @@ float spec_aa_roughness(float p_roughness, vec3 p_dndx, vec3 p_dndy) {
 
 #include "material/eye.glsl"
 #include "material/hair.glsl"
+#include "material/particle.glsl"
 
 struct Object {
     vec3 m0;
@@ -445,8 +448,11 @@ bool resolve_pixel(ivec2 coord, out Surface s) {
         return false;
     }
 
+    const vec3 ddx = pc.camera.ray_dx.xyz * (2.0 / float(pc.width));
+    const vec3 ddy = pc.camera.ray_dy.xyz * (2.0 / float(pc.height));
     if (vis_is_terrain(v)) resolve_terrain(v, coord, ndc, write_motion, s);
-    else resolve_surface(v, ndc, dir, pc.camera.ray_dx.xyz * (2.0 / float(pc.width)), pc.camera.ray_dy.xyz * (2.0 / float(pc.height)), write_motion, s);
+    else if (vis_is_particle(v)) resolve_particle(v, ndc, dir, ddx, ddy, write_motion, s);
+    else resolve_surface(v, ndc, dir, ddx, ddy, write_motion, s);
 
     return true;
 }

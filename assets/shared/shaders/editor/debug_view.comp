@@ -45,7 +45,7 @@ bool sample_vis(ivec2 coord, out uvec2 v, out uvec2 ref) {
     float d = texelFetch(u_textures[nonuniformEXT(pc.depth_index)], coord, 0).r;
     if (d == 0.0) return false;
     const uint raw = texelFetch(u_textures_uint[nonuniformEXT(pc.vis_index)], coord, 0).x;
-    if (vis_is_empty(raw) || vis_is_terrain(raw)) return false;
+    if (!vis_is_meshlet(raw)) return false;
     ref = pc.meshlet_refs.data[vis_meshlet_ref(raw)];
     v = uvec2(raw, vis_triangle(raw));
     return true;
@@ -133,6 +133,8 @@ void main() {
                     const TerrainPatch tp = pc.terrain.patches.data[vis_terrain_patch(raw)];
                     color = hash_color(hash2(hash2(tp.origin_x, tp.origin_z), (tp.packed & 0xFFu) * 256u + vis_triangle(raw)));
                 }
+            } else if (vis_is_particle(raw)) {
+                color = hash_color(hash2(vis_particle(raw), vis_triangle(raw)));
             } else {
                 const uvec2 ref = pc.meshlet_refs.data[vis_meshlet_ref(raw)];
                 color = hash_color(hash2(ref.y, vis_triangle(raw)));
@@ -143,7 +145,7 @@ void main() {
         color = vec3(0);
         if (sample_raw(coord, raw)) {
             color = OTHER_GEOMETRY;
-            if (!vis_is_terrain(raw)) {
+            if (vis_is_meshlet(raw)) {
                 const uvec2 ref = pc.meshlet_refs.data[vis_meshlet_ref(raw)];
                 const Instance inst = pc.instances.data[ref.x];
                 const Mesh mesh = pc.geometry.meshes.data[inst.mesh_id];
@@ -165,7 +167,7 @@ void main() {
         color = vec3(0);
         if (sample_raw(coord, raw)) {
             color = OTHER_GEOMETRY;
-            if (!vis_is_terrain(raw)) {
+            if (vis_is_meshlet(raw)) {
                 const uvec2 ref = pc.meshlet_refs.data[vis_meshlet_ref(raw)];
                 const Instance inst = pc.instances.data[ref.x];
                 const Mesh mesh = pc.geometry.meshes.data[inst.mesh_id];

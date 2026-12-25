@@ -265,6 +265,19 @@ void PropertiesPanel::_draw_scene(EditorContext& ctx, Scene& world)
         _name("Moon Phase (0 new, 0.5 full)");
         ImGui::DragFloat("##moon_phase", &env.moon_phase, 0.005f, 0.0f, 1.0f, "%.3f");
     }
+    if (_section("Wind")) {
+        _name("Heading");
+        ImGui::DragFloat("##wind_heading", &env.wind_heading, 0.5f, -180.0f, 180.0f, "%.1f deg");
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Where the wind blows to. 0 is +Z, 90 is +X.");
+        _name("Speed");
+        ImGui::DragFloat("##wind_speed", &env.wind_speed, 0.05f, 0.0f, 60.0f, "%.2f m/s");
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Average wind speed. Gusts also travel at this speed.");
+        _name("Gust Size");
+        ImGui::DragFloat("##gust_size", &env.gust_size, 0.1f, WindScroll::MIN_GUST_SIZE, 500.0f, "%.1f m");
+        _name("Gust Strength");
+        ImGui::DragFloat("##gust_strength", &env.gust_strength, 0.005f, 0.0f, 1.0f, "%.2f");
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("0 is steady wind. 1 swings between calm and double speed.");
+    }
     if (_section("Exposure")) {
         _name("Compensation");
         ImGui::DragFloat("##exposure_compensation", &env.exposure_compensation, 0.02f, -8.0f, 8.0f, "%.2f EV");

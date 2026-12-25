@@ -1,0 +1,164 @@
+#version 460
+#extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_samplerless_texture_functions : require
+#include "particles/particle_sim.glsl"
+#include "particles/particle_collision.glsl"
+
+layout(local_size_x = 64) in;
+
+const float NORMAL_DRAG = 4.6;
+const float EDGE_DRAG = 0.42;
+const float PRESSURE_OFFSET = 0.17;
+const float FLUTTER_BIAS = 26.0;
+const float SPIN_DAMPING = 1.6;
+const float SPIN_AIR_DAMPING = 0.55;
+const float MAX_SPIN = 34.0;
+const float FRICTION = 0.45;
+const float LIFT_SPEED_MIN = 1.2;
+const float LIFT_SPEED_RANGE = 6.0;
+const float LIFT_GROUND_WIND = 0.3;
+const float LIFT_SPIN = 14.0;
+const float REST_SPEED = 0.22;
+const float REST_SPIN = 3.2;
+const float REST_TIME = 0.28;
+const float REST_GAP = 0.15;
+const float REST_ON_GROUND = 1.0;
+const float REST_ON_MESH = 2.0;
+const float GROUND_TILT = 0.62;
+
+vec4 quat_mul(vec4 p_a, vec4 p_b) {
+    return vec4(p_a.w * p_b.xyz + p_b.w * p_a.xyz + cross(p_a.xyz, p_b.xyz), p_a.w * p_b.w - dot(p_a.xyz, p_b.xyz));
+}
+
+vec3 swirl(vec3 p_position) {
+    const float t = pc.sim.time;
+    const vec3 a = p_position * 1.15 - vec3(pc.sim.drift.x, 0.0, pc.sim.drift.y) * 0.8;
+    const vec3 b = p_position * 2.7 + vec3(4.0, t * 0.4, 1.0);
+    const vec3 large = vec3(sin(a.y + t * 0.5) + cos(a.z * 1.3 - t * 0.4), sin(a.z + t * 0.6) * 0.8 + cos(a.x * 1.2) * 0.8, sin(a.x * 0.9 - t * 0.3) + cos(a.y * 1.4));
+    const vec3 small = vec3(sin(b.z + t) + cos(b.y), sin(b.x - t) + cos(b.z), sin(b.y + t * 0.7) + cos(b.x));
+    return large + small * 0.55;
+}
+
+vec3 air_at(vec3 p_position, vec3 p_wind, float p_above) {
+    const float above = max(p_above, 0.0);
+    const float speed = length(p_wind);
+    const float near_ground = mix(0.16, 1.0, smoothstep(0.0, 1.7, above));
+    return p_wind * near_ground + swirl(p_position) * (0.16 + 0.13 * speed) * mix(0.25, 1.0, smoothstep(0.0, 0.8, above));
+}
+
+void main() {
+    const uint i = gl_GlobalInvocationID.x;
+    if (i >= min(pc.sim.first + pc.sim.count, pc.sim.capacity)) return;
+    ParticleState s = pc.states.data[i];
+    if (s.status == PARTICLE_DEAD) return;
+    s.prev_position = s.position;
+    s.prev_rotation = s.rotation;
+
+    const float dt = pc.sim.dt;
+    if (dt <= 0.0) {
+        pc.states.data[i] = s;
+        return;
+    }
+    s.age += dt;
+    if (s.age >= pc.sim.lifetime) {
+        s.status = PARTICLE_DEAD;
+        pc.states.data[i] = s;
+        return;
+    }
+
+    const vec3 wind = wind_at(pc.wind, s.position);
+    const uint seed = s.seed;
+    const ParticleSurface surface = particle_surface(s.position);
+    if (s.status == PARTICLE_RESTING) {
+        const float k = particle_random(seed, RANDOM_LIFT);
+        const float flicker = 1.0 + 0.25 * sin(pc.sim.time * 2.3 + particle_random(seed, RANDOM_LAYER) * 40.0);
+        const bool moved = abs(surface.distance) > REST_GAP && (s.rest < REST_ON_MESH || surface.mesh_known);
+        if (!moved && length(wind) * LIFT_GROUND_WIND * flicker < LIFT_SPEED_MIN + LIFT_SPEED_RANGE * k * k) {
+            pc.states.data[i] = s;
+            return;
+        }
+        s.status = PARTICLE_FALLING;
+        s.rest = 0.0;
+        s.spin = (particle_random3(seed ^ floatBitsToUint(s.age), RANDOM_SPIN) - 0.5) * (moved ? 0.0 : LIFT_SPIN);
+    }
+
+    const float radius = particle_size(seed) * 0.5;
+    const float inertia = 0.25 * radius * radius;
+    const float normal_drag = NORMAL_DRAG * (0.75 + 0.5 * particle_random(seed, RANDOM_DRAG));
+    const float bias = particle_random(seed, RANDOM_BIAS) - 0.5;
+    const float layer_random = particle_random(seed, RANDOM_LAYER);
+    const float layer = 0.006 + 0.03 * layer_random * layer_random;
+    const vec3 tilt_offset = vec3(particle_random(seed, RANDOM_TILT) - 0.5, 0.0, particle_random(seed, RANDOM_TILT + 1u) - 0.5) * GROUND_TILT;
+    const vec3 ground_n = normalize(surface.normal + tilt_offset - surface.normal * dot(tilt_offset, surface.normal));
+    const float ground_offset = dot(s.position, surface.normal) - surface.distance + layer;
+    const vec3 air = air_at(s.position, wind, surface.distance);
+    const float h = dt / float(max(pc.sim.steps, 1u));
+    bool touching = false;
+
+    for (uint k = 0u; k < pc.sim.steps; ++k) {
+        const vec3 n = particle_rotate(s.rotation, vec3(0.0, 1.0, 0.0));
+        s.velocity.y -= pc.sim.gravity * h;
+
+        const vec3 rel = air - s.velocity;
+        const float speed = length(rel);
+        const float along_n = dot(rel, n);
+        const vec3 along_edge = rel - n * along_n;
+        const vec3 push = n * along_n * (1.0 - exp(-normal_drag * speed * h));
+        s.velocity += push + along_edge * (1.0 - exp(-EDGE_DRAG * speed * h));
+
+        const float edge_speed = length(along_edge);
+        if (edge_speed > 0.01) {
+            const vec3 center = -along_edge / edge_speed * radius * PRESSURE_OFFSET * min(1.0, edge_speed / (abs(along_n) + 0.3));
+            s.spin += cross(center, push) / inertia;
+        }
+        s.spin += n * bias * speed * h * FLUTTER_BIAS;
+        s.spin *= exp(-(SPIN_DAMPING + SPIN_AIR_DAMPING * speed) * h);
+        const float spin = length(s.spin);
+        if (spin > MAX_SPIN) s.spin *= MAX_SPIN / spin;
+        s.position += s.velocity * h;
+
+        const vec3 down = -(ground_n - n * dot(n, ground_n));
+        const float tilt = length(down);
+        const vec3 rim = tilt > 1e-4 ? down / tilt * radius * 0.85 * smoothstep(0.0, 0.22, tilt) : vec3(0.0);
+        const float depth = -dot(surface.normal * (dot(s.position, surface.normal) - ground_offset) + rim, ground_n);
+        if (depth > 0.0) {
+            touching = true;
+            const vec3 contact_v = s.velocity + cross(s.spin, rim);
+            const float into = dot(contact_v, ground_n);
+            const vec3 arm = cross(rim, ground_n);
+            const float mass = 1.0 + dot(arm, arm) / inertia;
+            float impulse = 0.0;
+            if (into < 0.0) {
+                impulse = -into * 1.08 / mass;
+                s.velocity += ground_n * impulse;
+                s.spin += cross(rim, ground_n * impulse) / inertia;
+            }
+            const vec3 slide = contact_v - ground_n * into;
+            const float slide_speed = length(slide);
+            if (slide_speed > 0.001) {
+                const vec3 friction = slide / slide_speed * min(slide_speed * FRICTION / mass, impulse * 0.55 + 0.012);
+                s.velocity -= friction;
+                s.spin -= cross(rim, friction) / inertia;
+            }
+            s.position += ground_n * min(depth, 0.03) * 0.7;
+            const float lying = 1.0 - smoothstep(0.05, 0.5, tilt);
+            s.spin *= exp(-(3.0 + 16.0 * lying) * h);
+            s.velocity *= exp(-(1.0 + 7.0 * lying) * h);
+        }
+        s.rotation = normalize(s.rotation + 0.5 * h * quat_mul(vec4(s.spin, 0.0), s.rotation));
+    }
+
+    if (any(isnan(s.position)) || any(isnan(s.rotation)) || any(isinf(s.position))) s.status = PARTICLE_DEAD;
+    if (touching && length(s.velocity) < REST_SPEED && length(s.spin) < REST_SPIN) {
+        s.rest += dt;
+        if (s.rest > REST_TIME) {
+            s.status = PARTICLE_RESTING;
+            s.rest = surface.mesh ? REST_ON_MESH : REST_ON_GROUND;
+            s.velocity = vec3(0.0);
+            s.spin = vec3(0.0);
+        }
+    } else {
+        s.rest = touching ? s.rest + dt * 0.12 : 0.0;
+    }
+    pc.states.data[i] = s;
+}

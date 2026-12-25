@@ -18,6 +18,8 @@ struct TerrainPatch {
     uint origin_z;
     uint tile;
     uint packed;
+    float height_lo;
+    float height_hi;
 };
 
 struct TerrainTile {

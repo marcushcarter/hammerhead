@@ -1,4 +1,5 @@
 #pragma once
+#include <core/rendering/frame_data.h>
 #include <core/scene/scene.h>
 #include <editor/layout/document_layout.h>
 #include <editor/documents/editor_document.h>
@@ -7,6 +8,7 @@
 #include <editor/viewport/preview_viewport.h>
 #include <filesystem>
 #include <string>
+#include <vector>
 
 namespace hh {
 
@@ -53,6 +55,7 @@ struct AssetDocument : EditorDocument
     void destroy(EditorContext& ctx) override;
     void on_tick(EditorContext& ctx) override;
     void on_update(EditorContext& ctx, float p_dt) override;
+    virtual void draw_particles(FrameData& r_frame) { (void)r_frame; }
     virtual void tick(EditorContext& ctx, float p_dt) = 0;
     Panel* details() const { return layout.panels.empty() ? nullptr : layout.panels.front().get(); }
 };

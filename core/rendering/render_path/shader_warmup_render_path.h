@@ -5,6 +5,7 @@
 #include <core/rendering/features/editor/outline_feature.h>
 #include <core/rendering/features/editor/path_trace_feature.h>
 #include <core/rendering/features/editor/pick_feature.h>
+#include <core/rendering/features/editor/wind_overlay_feature.h>
 #include <core/rendering/features/editor/preview_output_feature.h>
 #include <core/rendering/features/editor/thumbnail_capture_feature.h>
 
@@ -15,6 +16,7 @@ struct ShaderWarmupRenderPath : SceneRenderPath
     DebugViewFeature debug;
     GridFeature grid;
     OutlineFeature outline;
+    WindOverlayFeature wind_overlay;
     PickFeature pick;
     PreviewOutputFeature preview;
     ThumbnailCaptureFeature thumbnail;
@@ -24,6 +26,7 @@ struct ShaderWarmupRenderPath : SceneRenderPath
         SceneRenderPath::_register_features();
         features.push_back(&debug);
         features.push_back(&grid);
+        features.push_back(&wind_overlay);
         features.push_back(&lines);
         features.push_back(&outline);
         features.push_back(&pick);

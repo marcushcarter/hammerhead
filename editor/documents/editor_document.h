@@ -12,7 +12,7 @@ struct Scene;
 struct Camera;
 struct DocumentLayout;
 
-enum class DocumentKind : uint8_t { EDITOR_SETTINGS, PROJECT_SETTINGS, MATERIAL, MESH, ANIMATION, VERSION_CONTROL, GPU_PROFILER, MEMORY };
+enum class DocumentKind : uint8_t { EDITOR_SETTINGS, PROJECT_SETTINGS, MATERIAL, MESH, ANIMATION, VERSION_CONTROL, GPU_PROFILER, MEMORY, PARTICLE };
 
 struct EditorDocument
 {

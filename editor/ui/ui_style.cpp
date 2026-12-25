@@ -434,6 +434,7 @@ void UiStyle::_build_colors()
     color.asset_scene = IM_COL32(122, 156, 240, 255);
     color.asset_terrain = IM_COL32(150, 186, 104, 255);
     color.asset_template = IM_COL32(92, 196, 214, 255);
+    color.asset_particle = IM_COL32(232, 124, 72, 255);
 
     color.overlay = ui_hex(0x16181b99);
     color.overlay_hover = ui_hex_over(0xffffff1a, p.VIEWPORT_BACK);

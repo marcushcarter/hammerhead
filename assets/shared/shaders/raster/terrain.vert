@@ -4,10 +4,13 @@
 
 #include "common/camera.glsl"
 #include "common/terrain.glsl"
+#include "common/terrain_draw.glsl"
 
 layout(push_constant, scalar) uniform Push {
     CameraBuffer camera;
     TerrainBuffer terrain;
+    TerrainVisibleBuffer visible;
+    uint phase;
 } pc;
 
 layout(location = 0) flat out uint v_patch;
@@ -15,7 +18,8 @@ layout(location = 0) flat out uint v_patch;
 const uint QUARTER_ROW = TERRAIN_QUARTER_QUADS + 1u;
 
 void main() {
-    const TerrainPatch tp = pc.terrain.patches.data[gl_InstanceIndex];
+    const uint patch_index = pc.visible.data[pc.phase * TERRAIN_MAX_PATCHES + uint(gl_InstanceIndex)];
+    const TerrainPatch tp = pc.terrain.patches.data[patch_index];
     TerrainBuffer t = pc.terrain;
     const uint level = tp.packed & 15u;
     const uint quarter = (tp.packed >> 4u) & 3u;
@@ -40,6 +44,6 @@ void main() {
         }
     }
 
-    v_patch = uint(gl_InstanceIndex);
+    v_patch = patch_index;
     gl_Position = pc.camera.curr_view_proj * vec4(origin + vec3(p.x * spacing, h, p.y * spacing), 1.0);
 }

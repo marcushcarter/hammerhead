@@ -7,6 +7,7 @@
 #include <core/rendering/resources/mesh_slot_cache.h>
 #include <core/rendering/resources/material_cache.h>
 #include <core/rendering/resources/studio_light.h>
+#include <core/rendering/resources/wind_noise.h>
 #include <core/rendering/resources/skeleton_cache.h>
 #include <core/rendering/resources/terrain_cache.h>
 #include <core/rendering/frame_data.h>
@@ -36,6 +37,7 @@ struct Renderer
     SkeletonCache skeletons;
     TerrainCache terrain;
     StudioLight studio;
+    WindNoise wind_noise;
 
     uint32_t frame_count = 1;
     uint32_t current_frame = 0;

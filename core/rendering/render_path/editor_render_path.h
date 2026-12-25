@@ -5,6 +5,7 @@
 #include <core/rendering/frame_data.h>
 #include <core/rendering/features/editor/grid_feature.h>
 #include <core/rendering/features/editor/pick_feature.h>
+#include <core/rendering/features/editor/wind_overlay_feature.h>
 #include <core/rendering/features/editor/outline_feature.h>
 #include <core/rendering/features/present/imgui_feature.h>
 
@@ -16,6 +17,7 @@ struct EditorRenderPath : SceneRenderPath
     GridFeature grid;
     PickFeature pick;
     OutlineFeature outline;
+    WindOverlayFeature wind_overlay;
 
     ImGuiFeature ui;
 
@@ -36,6 +38,7 @@ struct EditorRenderPath : SceneRenderPath
         ui.viewport_fallback = "DisplayColor";
         features.push_back(&debug);
         features.push_back(&grid);
+        features.push_back(&wind_overlay);
         features.push_back(&lines);
         features.push_back(&outline);
         features.push_back(&pick);

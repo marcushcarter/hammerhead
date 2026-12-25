@@ -58,7 +58,7 @@ void GpuProfilerPanel::_copy_report(EditorContext& ctx)
     str_appendf(out, "GPU profiling: %s, pipeline stats: %s, breadcrumbs: %s, frozen: %s\n", ctx.profiling && ctx.profiling->gpu ? "on" : "off", prof.stats_active ? "on" : "off", v.graph.breadcrumbs ? "on" : "off", prof.frozen ? "yes" : "no");
     str_appendf(out, "LOD bias: %.2f\n", v.lod_bias);
     if (ctx.render_path) {
-        const GeometryFeature& geo = ctx.render_path->geometry;
+        const VisibilityFeature& geo = ctx.render_path->visibility;
         str_appendf(out, "Occlusion: %s (HiZ ok %s, phase-1 history %s), contribution culling: %s (%.2f px)\n", geo.occlusion ? "on" : "off", geo.hiz_ok ? "yes" : "no", geo.hiz_use_prev ? "yes" : "no", geo.contribution_culling ? "on" : "off", geo.contribution_px);
         const uint32_t view = ctx.render_path->debug.view;
         str_appendf(out, "Debug view: %s\n", view < (uint32_t)DEBUG_VIEW_COUNT ? DEBUG_VIEWS[view].name : "?");
@@ -73,13 +73,13 @@ void GpuProfilerPanel::_copy_report(EditorContext& ctx)
         str_appendf(out, "Streaming frame: requests %u, loads %u, evictions %u, uploaded %.1f KB\n", st.requests, st.loads, st.evictions, (double)st.uploaded_bytes / 1024.0);
     }
     if (ctx.render_path && ctx.profiling && ctx.profiling->gpu_on()) {
-        const GeometryFeature::CullStats& s = ctx.render_path->geometry.stats;
+        const VisibilityFeature::CullStats& s = ctx.render_path->visibility.stats;
         str_appendf(out, "Cull: refs %u, phase1 visible %u, retest %u, phase2 visible %u, instances visible %u / occluded %u / recovered %u\n", s.refs, s.phase1_visible, s.retest, s.phase2_visible, s.instances_visible, s.instances_occluded, s.instances_recovered);
     } else {
         str_appendf(out, "Cull stats: off (enable pipeline statistics)\n");
     }
-    if (ctx.render_path && ctx.render_path->geometry.compact_raster_frame) {
-        const GeometryFeature& geo = ctx.render_path->geometry;
+    if (ctx.render_path && ctx.render_path->visibility.compact_raster_frame) {
+        const VisibilityFeature& geo = ctx.render_path->visibility;
         str_appendf(out, "Compact raster: capacity %u tris (%.1f MB), demand %u tris, spilled meshlets %u, resizes %u\n", geo.compact_capacity, (double)geo.compact_capacity * 16.0 / (1024.0 * 1024.0), geo.compact_demand, geo.compact_spilled, geo.compact_resizes);
         str_appendf(out, "Raster bins (capacity/demand tris): opaque %u/%u, two-sided %u/%u, masked %u/%u, masked two-sided %u/%u\n", geo.compact_bin_capacity[0], geo.compact_bin_demand[0], geo.compact_bin_capacity[1], geo.compact_bin_demand[1], geo.compact_bin_capacity[2], geo.compact_bin_demand[2], geo.compact_bin_capacity[3], geo.compact_bin_demand[3]);
     }

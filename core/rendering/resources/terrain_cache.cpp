@@ -27,16 +27,6 @@ static float _box_distance(const vec3& p_point, const vec3& p_min, const vec3& p
     return length(glm::max(glm::max(p_min - p_point, vec3(0.0f)), p_point - p_max));
 }
 
-static bool _box_visible(const vec4* p_planes, const vec3& p_min, const vec3& p_max)
-{
-    for (uint32_t p = 0; p < 6; p++) {
-        const vec3 n = vec3(p_planes[p]);
-        const vec3 v(n.x >= 0.0f ? p_max.x : p_min.x, n.y >= 0.0f ? p_max.y : p_min.y, n.z >= 0.0f ? p_max.z : p_min.z);
-        if (dot(n, v) + p_planes[p].w < 0.0f) return false;
-    }
-    return true;
-}
-
 Error TerrainCache::initialize(drivers::DeviceDriverVulkan& r_dd, uint32_t p_frame_count)
 {
     using enum Error;
@@ -386,36 +376,34 @@ void TerrainCache::_node_box(uint32_t p_tile, uint32_t p_level, uint32_t p_i, ui
     r_max = origin + vec3((x0 + size) * h.spacing, hi, (z0 + size) * h.spacing);
 }
 
-void TerrainCache::_emit(uint32_t p_tile, uint32_t p_level, uint32_t p_i, uint32_t p_j, uint32_t p_quarter)
+void TerrainCache::_emit(uint32_t p_tile, uint32_t p_level, uint32_t p_i, uint32_t p_j, uint32_t p_quarter, float p_height_lo, float p_height_hi)
 {
     if (patch_count >= TERRAIN_MAX_PATCHES) return;
     const TerrainPayloadHeader& h = source.header;
     const uint32_t size = TERRAIN_PATCH_QUADS << p_level;
-    patches[patch_count++] = { (p_tile % h.tiles_x) * TERRAIN_TILE_QUADS + p_i * size, (p_tile / h.tiles_x) * TERRAIN_TILE_QUADS + p_j * size, p_tile, p_level | (p_quarter << 4) };
+    patches[patch_count++] = { (p_tile % h.tiles_x) * TERRAIN_TILE_QUADS + p_i * size, (p_tile / h.tiles_x) * TERRAIN_TILE_QUADS + p_j * size, p_tile, p_level | (p_quarter << 4), p_height_lo, p_height_hi };
 }
 
-bool TerrainCache::_select_node(const CameraUniform& p_camera, uint32_t p_tile, uint32_t p_level, uint32_t p_i, uint32_t p_j, bool p_root)
+bool TerrainCache::_select_node(const vec3& p_camera, uint32_t p_tile, uint32_t p_level, uint32_t p_i, uint32_t p_j, bool p_root)
 {
     vec3 lo, hi;
     _node_box(p_tile, p_level, p_i, p_j, lo, hi);
-    const vec3 cam = vec3(p_camera.position);
-    const float dist = _box_distance(cam, lo, hi);
+    const float dist = _box_distance(p_camera, lo, hi);
     if (!p_root && dist >= ranges[p_level]) return false;
-    if (!_box_visible(p_camera.frustum_planes, lo, hi)) return true;
 
     const uint32_t lod = tiles[p_tile].lod;
     const bool can_refine = p_level > 0 && lod != TERRAIN_LOD_NONE && lod <= p_level - 1;
     if (!can_refine || dist >= ranges[p_level - 1]) {
-        for (uint32_t q = 0; q < 4; q++) _emit(p_tile, p_level, p_i, p_j, q);
+        for (uint32_t q = 0; q < 4; q++) _emit(p_tile, p_level, p_i, p_j, q, lo.y, hi.y);
         return true;
     }
     for (uint32_t q = 0; q < 4; q++) {
-        if (!_select_node(p_camera, p_tile, p_level - 1, p_i * 2 + (q & 1), p_j * 2 + (q >> 1), false)) _emit(p_tile, p_level, p_i, p_j, q);
+        if (!_select_node(p_camera, p_tile, p_level - 1, p_i * 2 + (q & 1), p_j * 2 + (q >> 1), false)) _emit(p_tile, p_level, p_i, p_j, q, lo.y, hi.y);
     }
     return true;
 }
 
-void TerrainCache::_select(const CameraUniform& p_camera)
+void TerrainCache::_select(const vec3& p_camera)
 {
     patch_count = 0;
     if (coarse_pending) return;
@@ -462,7 +450,7 @@ void TerrainCache::update(Guid p_terrain, const CameraUniform& p_camera, uint64_
         _receive(p_frame_number);
         _plan_streaming(cam);
         patches.resize(TERRAIN_MAX_PATCHES);
-        _select(p_camera);
+        _select(cam);
         frozen_camera = cam;
         frozen_count = patch_count;
         frozen = freeze;

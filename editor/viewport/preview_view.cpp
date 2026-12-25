@@ -76,9 +76,9 @@ void PreviewView::draw(EditorContext& ctx, const Scene& p_scene, const Camera& p
     path->grid.axis_z_color = vec4(zc.x, zc.y, zc.z, zc.w);
     path->lines.mask = (uint32_t)DebugCategory::GENERAL | (uint32_t)DebugCategory::COLLISION | (uint32_t)DebugCategory::BONES;
     path->debug.view = debug_view < (uint32_t)DEBUG_VIEW_COUNT ? debug_view : 0;
-    path->geometry.wireframe = wireframe;
-    path->geometry.freeze = freeze;
-    path->geometry.collect_stats = collect_stats;
+    path->visibility.wireframe = wireframe;
+    path->visibility.freeze = freeze;
+    path->visibility.collect_stats = collect_stats;
     path->outline.enabled = highlight_slot != NO_SLOT && highlight_entity.index != Entity::INVALID_INDEX;
     path->outline.slot_filter = highlight_slot;
     if (path->outline.enabled && _outlined != highlight_entity) {

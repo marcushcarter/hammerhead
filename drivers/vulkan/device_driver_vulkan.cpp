@@ -1354,6 +1354,7 @@ static uint32_t _bc_block_bytes(VkFormat p_format)
         case VK_FORMAT_BC5_UNORM_BLOCK: return 16;
         case VK_FORMAT_BC7_UNORM_BLOCK:
         case VK_FORMAT_BC7_SRGB_BLOCK:  return 16;
+        case VK_FORMAT_R8_UNORM: return 1;
         case VK_FORMAT_R8G8B8A8_UNORM:
         case VK_FORMAT_E5B9G9R9_UFLOAT_PACK32: return 4;
         default:                        return 16;
@@ -1366,7 +1367,7 @@ DeviceDriverVulkan::Image DeviceDriverVulkan::image_create_texture_mips(VkFormat
 
     const uint32_t mip_count = p_mip_count ? p_mip_count : 1;
     const uint32_t block_bytes = _bc_block_bytes(p_format);
-    const uint32_t block_size = p_format == VK_FORMAT_E5B9G9R9_UFLOAT_PACK32 || p_format == VK_FORMAT_R8G8B8A8_UNORM ? 1 : 4;
+    const uint32_t block_size = p_format == VK_FORMAT_E5B9G9R9_UFLOAT_PACK32 || p_format == VK_FORMAT_R8G8B8A8_UNORM || p_format == VK_FORMAT_R8_UNORM ? 1 : 4;
 
     ImageCreateInfo ci{};
     ci.format = p_format;

@@ -1,4 +1,5 @@
 #pragma once
+#include <editor/documents/particle/particle_test.h>
 #include <core/assets/guid.h>
 #include <editor/assets/texture_viewer.h>
 #include <editor/layout/panel.h>
@@ -18,9 +19,10 @@ struct ToolbarRow;
 struct AssetDocument;
 struct AnimationDocument;
 struct MeshDocument;
+struct ParticleDocument;
 struct RigPreview;
 
-enum class ViewerKind : uint8_t { NONE, TEXTURE, ANIMATION, MESH };
+enum class ViewerKind : uint8_t { NONE, TEXTURE, ANIMATION, MESH, PARTICLE };
 
 struct ResourceViewerPanel : Panel
 {
@@ -44,6 +46,7 @@ struct ResourceViewerPanel : Panel
         uint32_t chosen_expression = 0;
         int32_t chosen_breathing = -1;
         bool talking = false;
+        ParticleTest particle;
     };
 
     ViewerKind kind = ViewerKind::NONE;
@@ -94,6 +97,7 @@ struct ResourceViewerPanel : Panel
     void reload(EditorContext& ctx);
     AnimationDocument* animation() const;
     MeshDocument* mesh() const;
+    ParticleDocument* particle() const;
     const RigPreview* rig() const;
     ViewportView* view();
     void draw_tools(EditorContext& ctx, ToolbarRow& r_row);
@@ -113,6 +117,7 @@ struct ResourceViewerPanel : Panel
 
     void _draw_document_canvas(EditorContext& ctx, ImVec2 p_min, ImVec2 p_max);
     void _draw_mesh_strip(ImVec2 p_origin);
+    void _draw_particle_strip(ImVec2 p_origin);
     void _draw_caption(const char* p_text, ImVec2 p_min, ImVec2 p_max);
     void _draw_animation_controls(ToolbarRow& r_bar, float p_reserve);
 

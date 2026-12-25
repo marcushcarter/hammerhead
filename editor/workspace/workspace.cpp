@@ -50,6 +50,7 @@ bool Workspace::view_asset(EditorContext& ctx, AssetType p_type, Guid p_guid, co
         case AssetType::TEXTURE: ok = resource_viewer.open_texture(ctx, p_guid, p_path); break;
         case AssetType::ANIMATION: ok = resource_viewer.open_document(ctx, ViewerKind::ANIMATION, p_guid, p_path); break;
         case AssetType::MESH: ok = resource_viewer.open_document(ctx, ViewerKind::MESH, p_guid, p_path); break;
+        case AssetType::PARTICLE: ok = resource_viewer.open_document(ctx, ViewerKind::PARTICLE, p_guid, p_path); break;
         default: break;
     }
     if (!ok) return false;

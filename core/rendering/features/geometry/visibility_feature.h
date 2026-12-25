@@ -4,7 +4,7 @@
 
 namespace hh {
 
-struct GeometryFeature : Feature
+struct VisibilityFeature : Feature
 {
     static constexpr uint32_t HIZ_TILE = 64;
     static constexpr uint32_t HIZ_TILE_MIPS = 7;
@@ -21,7 +21,8 @@ struct GeometryFeature : Feature
     static constexpr uint32_t COMPACT_GRANULE_TRIS = 64u * 1024;
     static constexpr uint32_t COMPACT_SHRINK_FRAMES = 300;
     static constexpr uint64_t COMPACT_INDEX_LIMIT_TRIS = 0xFFFFFFFFull / 3ull;
-    static constexpr VkDeviceSize SKIN_WORK_HEADER_BYTES = 4 * sizeof(uint32_t);
+    static constexpr VkDeviceSize TERRAIN_VISIBLE_HEADER = 48;
+    static constexpr VkDeviceSize TERRAIN_VISIBLE_SIZE = TERRAIN_VISIBLE_HEADER + (VkDeviceSize)TERRAIN_MAX_PATCHES * 2 * sizeof(uint32_t);
     static constexpr uint32_t REF_MIN = 64u * 1024;
     static constexpr uint32_t REF_GRANULE = 64u * 1024;
     static constexpr uint32_t REF_SHRINK_FRAMES = 300;
@@ -39,6 +40,7 @@ struct GeometryFeature : Feature
         uint32_t instances_visible;
         uint32_t instances_occluded;
         uint32_t instances_recovered;
+        uint32_t terrain_visible[2];
     };
 
     struct CompactFeedback {
@@ -72,6 +74,7 @@ struct GeometryFeature : Feature
     bool occlusion_frame = true;
     static constexpr uint32_t OCCLUSION_MIN_INSTANCES = 32;
     static constexpr uint32_t OCCLUSION_MIN_MESHLETS = 65536;
+    static constexpr uint32_t OCCLUSION_MIN_PATCHES = 256;
     bool hiz_build_frame = true;
     bool freeze = false;
     bool collect_stats = false;
@@ -84,12 +87,13 @@ struct GeometryFeature : Feature
     drivers::DeviceDriverVulkan::Buffer frozen_visible;
     drivers::DeviceDriverVulkan::Buffer frozen_visible2;
     drivers::DeviceDriverVulkan::Buffer frozen_retest;
+    drivers::DeviceDriverVulkan::Buffer frozen_terrain;
+    uint32_t frozen_terrain_patches = 0;
+    bool terrain_replay = false;
     bool contribution_culling = true;
     bool mesh_shading = true;
     bool task_shading = true;
     bool compact_raster_frame = true;
-    bool skin_frame = false;
-    uint32_t skin_work_capacity = 0;
     uint32_t ref_capacity = 1;
     uint32_t ref_target = 0;
     uint32_t ref_demand = 0;
@@ -133,8 +137,6 @@ struct GeometryFeature : Feature
     RenderGraph::Pass expand_pass;
     RenderGraph::Pass meshlet_cull_args_pass;
     RenderGraph::Pass meshlet_cull_pass;
-    RenderGraph::Pass skin_select_pass;
-    RenderGraph::Pass skin_vertices_pass;
     RenderGraph::Pass hiz_build_pass;
     RenderGraph::Pass instance_cull_pass_2;
     RenderGraph::Pass expand_args_pass_2;
@@ -147,11 +149,13 @@ struct GeometryFeature : Feature
     RenderGraph::Pass visbuffer_compact_pass;
     RenderGraph::Pass visbuffer_compact_pass_2;
     RenderGraph::Pass compact_feedback_pass;
-    RenderGraph::Pass material_resolve_pass;
     RenderGraph::Pass stats_pass;
     RenderGraph::Pass ref_feedback_pass;
     RenderGraph::Pass freeze_capture_pass;
-    RenderGraph::Pass terrain_upload_pass;
+    RenderGraph::Pass terrain_cull_pass;
+    RenderGraph::Pass terrain_cull_pass_2;
+    RenderGraph::Pass particle_cull_pass;
+    RenderGraph::Pass particle_draw_pass;
     bool terrain_frame = false;
 
     drivers::DeviceDriverVulkan::Pipeline instance_cull_pipe;
@@ -168,10 +172,10 @@ struct GeometryFeature : Feature
     drivers::DeviceDriverVulkan::Pipeline visbuffer_compact_wire_pipes[RASTER_BIN_COUNT];
     drivers::DeviceDriverVulkan::Pipeline visbuffer_spill_wire_pipes[RASTER_BIN_COUNT];
     drivers::DeviceDriverVulkan::Pipeline terrain_wire_pipe;
-    drivers::DeviceDriverVulkan::Pipeline material_resolve_pipe;
-    drivers::DeviceDriverVulkan::Pipeline material_resolve_skin_pipe;
-    drivers::DeviceDriverVulkan::Pipeline skin_select_pipe;
-    drivers::DeviceDriverVulkan::Pipeline skin_vertices_pipe;
+    drivers::DeviceDriverVulkan::Pipeline terrain_cull_pipe;
+    drivers::DeviceDriverVulkan::Pipeline particle_cull_pipe;
+    drivers::DeviceDriverVulkan::Pipeline particle_pipe;
+    drivers::DeviceDriverVulkan::Pipeline particle_wire_pipe;
     drivers::DeviceDriverVulkan::Pipeline terrain_pipe;
 
     void _compact_update(bool p_feedback, const uint64_t* p_demand);
@@ -185,16 +189,15 @@ struct GeometryFeature : Feature
     void _create_expand_pass(RenderGraph::Pass& r_pass, bool p_late);
     void _create_meshlet_cull_args_pass();
     void _create_meshlet_cull_pass();
-    void _create_skin_select_pass();
-    void _create_skin_vertices_pass();
+    void _create_terrain_cull_pass(RenderGraph::Pass& r_pass, bool p_late);
+    void _create_particle_passes();
+    void _draw_particles(RenderGraph::CommandList& cl);
     void _create_hiz_pass(RenderGraph::Pass& r_build, const char* p_build_name, const char* p_args);
     void _create_meshlet_retest_args_pass();
     void _create_meshlet_retest_pass();
     void _create_draw_compact_pass(RenderGraph::Pass& r_pass, bool p_late);
-    void _create_terrain_upload_pass();
     void _create_visbuffer_compact_pass(RenderGraph::Pass& r_pass, bool p_late);
     void _create_compact_feedback_pass();
-    void _create_material_resolve_pass();
     void _create_stats_pass();
     void _create_ref_feedback_pass();
     void _create_freeze_capture_pass();

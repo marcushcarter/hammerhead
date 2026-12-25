@@ -74,17 +74,18 @@ void ViewportPanel::_draw_shading(ToolbarRow& r_row, ViewportView& r_view)
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Debug view");
 }
 
-void ViewportPanel::_draw_overlays(ToolbarRow& r_row, ViewportView& r_view, bool p_asset)
+void ViewportPanel::_draw_overlays(ToolbarRow& r_row, ViewportView& r_view, uint32_t p_overlays)
 {
     ViewportView& view = r_view;
     if (r_row.dropdown("##overlays", ICON_FA_LAYER_GROUP)) {
         for (int i = 0; i < (int)ViewOverlay::COUNT; i++) {
-            if (p_asset && (ViewOverlay)i != ViewOverlay::NONE && (ViewOverlay)i != ViewOverlay::BONES) continue;
-            if (ImGui::MenuItem(view_overlay_name((ViewOverlay)i), nullptr, (int)view.overlay == i)) view.overlay = (ViewOverlay)i;
+            const ViewOverlay overlay = (ViewOverlay)i;
+            if (!(p_overlays & (1u << i))) continue;
+            ImGui::Checkbox(view_overlay_name(overlay), &view.overlay(overlay));
         }
         ImGui::Separator();
-        ImGui::MenuItem(ICON_FA_SNOWFLAKE "  Freeze Culling", nullptr, &view.culling_paused);
-        ImGui::MenuItem(ICON_FA_GAUGE "  Frame Stats", nullptr, &view.stats);
+        ImGui::Checkbox("Freeze Culling", &view.culling_paused);
+        ImGui::Checkbox("Frame Stats", &view.stats);
         r_row.end_dropdown();
     }
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Overlays");
@@ -134,7 +135,7 @@ void ViewportPanel::draw_header(EditorContext& ctx, ToolbarRow& r_row)
         ResourceViewerPanel& viewer = workspace.resource_viewer;
         if (ViewportView* view = viewer.view()) {
             _draw_shading(r_row, *view);
-            _draw_overlays(r_row, *view, true);
+            _draw_overlays(r_row, *view, 1u << (viewer.particle() ? (uint32_t)ViewOverlay::PARTICLES : (uint32_t)ViewOverlay::BONES));
         }
         viewer.draw_tools(ctx, r_row);
         return;
@@ -142,7 +143,7 @@ void ViewportPanel::draw_header(EditorContext& ctx, ToolbarRow& r_row)
     const bool scene_view = !workspace.active_document;
     if (scene_view) _draw_mode(r_row);
     _draw_shading(r_row, viewport_view());
-    _draw_overlays(r_row, viewport_view(), false);
+    _draw_overlays(r_row, viewport_view(), ~(1u << (uint32_t)ViewOverlay::PARTICLES));
     if (scene_view) _draw_play(ctx, r_row);
     _draw_camera(ctx, r_row);
 }
@@ -159,7 +160,7 @@ void ViewportPanel::_draw_document(EditorContext& ctx, EditorDocument& r_documen
         if (lock) ImGui::BeginDisabled();
         r_document.on_update(ctx, ImGui::GetIO().DeltaTime);
         if (lock) ImGui::EndDisabled();
-        if (viewport_view().stats && r_document.preview_scene()) Viewport::draw_stats(ctx, p_min, ctx.renderer->main_view, ctx.render_path ? &ctx.render_path->geometry : nullptr);
+        if (viewport_view().stats && r_document.preview_scene()) Viewport::draw_stats(ctx, p_min, ctx.renderer->main_view, ctx.render_path ? &ctx.render_path->visibility : nullptr);
         ImGui::Dummy(ImVec2(0.0f, 0.0f));
     }
     ImGui::EndChild();

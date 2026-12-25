@@ -1,4 +1,5 @@
 #include <editor/assets/content_cooker.h>
+#include <core/assets/particle.h>
 #include <core/assets/material.h>
 #include <core/assets/locomotion.h>
 #include <core/assets/mesh.h>
@@ -109,6 +110,7 @@ ContentCooker::Result ContentCooker::cook(const Project& p_project)
         else if (ext == SceneFile::EXTENSION) _cook_copy(p_project, it->path(), SceneFile::EXTENSION, result);
         else if (ext == TemplateLibrary::EXTENSION) _cook_copy(p_project, it->path(), TemplateLibrary::EXTENSION, result);
         else if (ext == LocomotionSet::EXTENSION) _cook_copy(p_project, it->path(), LocomotionSet::EXTENSION, result);
+        else if (ext == ParticleAsset::EXTENSION) _cook_copy(p_project, it->path(), ParticleAsset::EXTENSION, result);
     }
     if (ec) {
         log_write("Cook: couldn't scan '%s' (%s).", p_project.assets_dir.string().c_str(), ec.message().c_str());

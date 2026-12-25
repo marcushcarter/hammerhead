@@ -3,6 +3,7 @@
 #include <core/rendering/scene_gpu.h>
 #include <core/rendering/debug_draw.h>
 #include <core/rendering/instance_bvh.h>
+#include <core/rendering/particle_batch.h>
 #include <core/assets/guid.h>
 #include <core/scene/scene_settings.h>
 #include <core/base/error.h>
@@ -123,6 +124,7 @@ struct FrameData
     bool ray_tracing = true;
     bool gi_dense = false;
     bool world_sdf = false;
+    bool culling_frozen = false;
     bool hiz_history_valid = false;
 
     uint32_t output_width = 0;
@@ -138,8 +140,12 @@ struct FrameData
     ShadowTuning shadow;
 
     CameraUniform camera{};
+    WindUniform wind{};
 
     std::vector<DebugLine> debug_lines;
+    std::vector<ParticleBatch> particles;
+    ParticleSim particle_sim;
+    ParticleDraws particle_draws;
 
     struct EntityCache {
         mat4 prev_mtx;

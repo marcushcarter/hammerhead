@@ -222,6 +222,7 @@ struct UiStyle
         ImU32 asset_scene;
         ImU32 asset_terrain;
         ImU32 asset_template;
+        ImU32 asset_particle;
 
         ImU32 overlay;
         ImU32 overlay_hover;

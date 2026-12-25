@@ -29,6 +29,11 @@ struct EnvironmentSettings
     float moon_phase = 0.5f;
     float day_cycle_speed = 0.1f;
 
+    float wind_heading = 0.0f;
+    float wind_speed = 4.0f;
+    float gust_size = 25.0f;
+    float gust_strength = 0.6f;
+
     float exposure_compensation = 0.0f;
     float exposure_adapt_range = 1.0f;
     float night_exposure = -1.0f;
@@ -70,7 +75,37 @@ struct EnvironmentSettings
     bool moon_casts() const { return -sun_direction().y < MOON_SWITCH_SIN; }
     vec3 light_direction() const { return moon_casts() ? moon_direction() : sun_direction(); }
 
+    vec3 wind() const
+    {
+        const float a = radians(wind_heading);
+        return vec3(sin(a), 0.0f, cos(a)) * std::max(wind_speed, 0.0f);
+    }
+
     bool operator==(const EnvironmentSettings&) const = default;
+};
+
+struct WindScroll
+{
+    static constexpr uint32_t GUSTS_PER_TILE = 4;
+    static constexpr float SMALL_GUST_SCALE = 0.29f;
+    static constexpr float SMALL_GUST_SPEED = 1.3f;
+    static constexpr float MIN_GUST_SIZE = 1.0f;
+
+    vec4 offset = vec4(0.0f);
+
+    static vec2 inv_tile(const EnvironmentSettings& p_env)
+    {
+        const float tile = std::max(p_env.gust_size, MIN_GUST_SIZE) * (float)GUSTS_PER_TILE;
+        return vec2(1.0f / tile, 1.0f / (tile * SMALL_GUST_SCALE));
+    }
+
+    void advance(const EnvironmentSettings& p_env, float p_dt)
+    {
+        const vec3 wind = p_env.wind();
+        const vec2 move = vec2(wind.x, wind.z) * p_dt;
+        const vec2 scale = inv_tile(p_env);
+        offset = fract(offset + vec4(move * scale.x, move * scale.y * SMALL_GUST_SPEED));
+    }
 };
 
 struct PhysicsSettings

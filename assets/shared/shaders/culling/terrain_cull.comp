@@ -1,0 +1,61 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_scalar_block_layout : require
+#extension GL_EXT_samplerless_texture_functions : require
+#extension GL_EXT_nonuniform_qualifier : require
+
+#include "common/camera.glsl"
+#include "common/terrain.glsl"
+#include "common/terrain_draw.glsl"
+#include "common/hiz.glsl"
+
+layout(local_size_x = 64) in;
+
+layout(buffer_reference, scalar) buffer TerrainRetestBuffer { uint count; uint data[]; };
+layout(buffer_reference, scalar) writeonly buffer HiZArgsBuffer { uvec3 build; };
+
+layout(push_constant, scalar) uniform Push {
+    CameraBuffer camera;
+    TerrainBuffer terrain;
+    TerrainVisibleBuffer visible;
+    TerrainRetestBuffer retest;
+    HiZArgsBuffer hiz_args;
+    uint patch_count;
+    uint phase;
+    uint hiz_index;
+    uint hiz_mips;
+    uint hiz_enabled;
+    uvec2 hiz_groups;
+    vec2 screen_size;
+} pc;
+
+bool box_outside_frustum(vec3 p_min, vec3 p_max) {
+    for (int i = 0; i < 6; i++) {
+        const vec4 plane = pc.camera.frustum_planes[i];
+        if (dot(plane.xyz, mix(p_min, p_max, greaterThanEqual(plane.xyz, vec3(0.0)))) + plane.w < 0.0) return true;
+    }
+    return false;
+}
+
+void main() {
+    const uint id = gl_GlobalInvocationID.x;
+    const bool late = pc.phase != 0u;
+    if (id >= (late ? pc.retest.count : pc.patch_count)) return;
+    const uint index = late ? pc.retest.data[id] : id;
+
+    const TerrainPatch tp = pc.terrain.patches.data[index];
+    const vec4 origin = pc.terrain.origin_spacing;
+    const uint quarter = (tp.packed >> 4u) & 3u;
+    const uint quads = TERRAIN_QUARTER_QUADS << (tp.packed & 15u);
+    const vec2 corner = origin.xz + vec2(uvec2(tp.origin_x, tp.origin_z) + uvec2(quarter & 1u, quarter >> 1u) * quads) * origin.w;
+    const vec3 box_min = vec3(corner.x, tp.height_lo, corner.y);
+    const vec3 extent = vec3(float(quads) * origin.w, tp.height_hi - tp.height_lo, float(quads) * origin.w);
+
+    if (!late && box_outside_frustum(box_min, box_min + extent)) return;
+    if (pc.hiz_enabled != 0u && hiz_occluded_box(pc.hiz_index, pc.hiz_mips, pc.screen_size, late ? pc.camera.curr_view_proj : pc.camera.prev_view_proj, mat4(1.0), box_min, extent)) {
+        if (!late) pc.retest.data[atomicAdd(pc.retest.count, 1u)] = index;
+        return;
+    }
+    pc.visible.data[pc.phase * TERRAIN_MAX_PATCHES + atomicAdd(pc.visible.draws[pc.phase].instance_count, 1u)] = index;
+    if (late && pc.hiz_groups.x != 0u) pc.hiz_args.build = uvec3(pc.hiz_groups, 1u);
+}

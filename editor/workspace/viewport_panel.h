@@ -21,7 +21,7 @@ struct ViewportPanel : Panel
 
     void _draw_mode(ToolbarRow& r_row);
     void _draw_shading(ToolbarRow& r_row, ViewportView& r_view);
-    void _draw_overlays(ToolbarRow& r_row, ViewportView& r_view, bool p_asset);
+    void _draw_overlays(ToolbarRow& r_row, ViewportView& r_view, uint32_t p_overlays);
     void _draw_play(EditorContext& ctx, ToolbarRow& r_row);
     void _draw_camera(EditorContext& ctx, ToolbarRow& r_row);
     void _draw_document(EditorContext& ctx, EditorDocument& r_document, ImVec2 p_min, ImVec2 p_max);

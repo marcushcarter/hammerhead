@@ -1,6 +1,6 @@
 #include <core/rendering/features/editor/debug_view_feature.h>
 #include <core/rendering/features/lighting/sun_shadow_feature.h>
-#include <core/rendering/features/lighting/sdf_feature.h>
+#include <core/rendering/features/geometry/sdf_feature.h>
 #include <core/rendering/features/lighting/radiance_cache_feature.h>
 #include <core/rendering/features/editor/debug_view.h>
 #include <core/rendering/features/post/post_process_feature.h>

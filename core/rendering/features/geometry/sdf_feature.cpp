@@ -1,4 +1,4 @@
-#include <core/rendering/features/lighting/sdf_feature.h>
+#include <core/rendering/features/geometry/sdf_feature.h>
 #include <core/rendering/frame_data.h>
 #include <core/rendering/resources/geometry_pool.h>
 #include <core/rendering/resources/material_cache.h>
@@ -573,11 +573,17 @@ void SdfFeature::destroy_resources()
     _invalidate();
 }
 
+bool SdfFeature::wanted() const
+{
+    const FrameData* f = ctx->frame;
+    if (!enabled || !f || f->dev) return false;
+    return f->world_sdf || f->particle_sim.active || (gi && f->lit && f->ray_tracing);
+}
+
 void SdfFeature::build(RenderGraph& g)
 {
     active = false;
-    const FrameData* f = ctx->frame;
-    if (!enabled || !f || f->dev || !(f->world_sdf || (f->lit && f->ray_tracing))) return;
+    if (!wanted()) return;
     if (!update_pipe.pipeline || !ctx->geometry || !sampler.sampler) {
         _invalidate();
         return;

@@ -9,6 +9,7 @@
 #include <editor/assets/asset_field.h>
 #include <editor/documents/document_manager.h>
 #include <editor/documents/mesh/mesh_document.h>
+#include <editor/documents/particle/particle_document.h>
 #include <editor/documents/scene/editor_selection.h>
 #include <editor/ui/ui_widgets.h>
 #include <core/base/strings.h>
@@ -206,6 +207,7 @@ bool ResourceViewerPanel::open_document(EditorContext& ctx, ViewerKind p_kind, G
     switch (p_kind) {
         case ViewerKind::ANIMATION: doc = _make_document<AnimationDocument>(); break;
         case ViewerKind::MESH: doc = _make_document<MeshDocument>(); break;
+        case ViewerKind::PARTICLE: doc = _make_document<ParticleDocument>(); break;
         default: return false;
     }
     doc->guid = p_guid;
@@ -218,7 +220,7 @@ bool ResourceViewerPanel::open_document(EditorContext& ctx, ViewerKind p_kind, G
     doc->viewport.drag.left_rotate = false;
     doc->viewport.drag.keys = false;
     doc->viewport.drag.can_pan = p_kind == ViewerKind::MESH;
-    doc->viewport.drag.can_zoom = p_kind == ViewerKind::MESH;
+    doc->viewport.drag.can_zoom = p_kind == ViewerKind::MESH || p_kind == ViewerKind::PARTICLE;
     document = std::move(doc);
     if (tab < 0) {
         tabs.push_back({ p_kind, p_guid, p_path, nullptr });
@@ -230,6 +232,8 @@ bool ResourceViewerPanel::open_document(EditorContext& ctx, ViewerKind p_kind, G
         m.idle.chosen_expression = (FaceAnimator::Expression)tabs[tab].chosen_expression;
         m.idle.talking = tabs[tab].talking;
         m.idle.face.chosen_breathing = tabs[tab].chosen_breathing;
+    } else if (p_kind == ViewerKind::PARTICLE) {
+        static_cast<ParticleDocument&>(*document).test = tabs[tab].particle;
     }
     kind = p_kind;
     guid = p_guid;
@@ -270,6 +274,11 @@ void ResourceViewerPanel::reload(EditorContext& ctx)
 AnimationDocument* ResourceViewerPanel::animation() const
 {
     return kind == ViewerKind::ANIMATION ? static_cast<AnimationDocument*>(document.get()) : nullptr;
+}
+
+ParticleDocument* ResourceViewerPanel::particle() const
+{
+    return kind == ViewerKind::PARTICLE ? static_cast<ParticleDocument*>(document.get()) : nullptr;
 }
 
 MeshDocument* ResourceViewerPanel::mesh() const
@@ -513,8 +522,12 @@ void ResourceViewerPanel::_draw_document_canvas(EditorContext& ctx, ImVec2 p_min
     preview.collect_stats = settings && settings->stats;
     preview.highlight_entity = doc._preview_entity;
     preview.highlight_slot = mesh() ? mesh()->highlighted_slot() : PreviewView::NO_SLOT;
-    if (const RigPreview* r = rig(); r && settings && settings->overlay == ViewOverlay::BONES) r->draw_bones(preview.lines);
+    if (const RigPreview* r = rig(); r && settings && settings->overlay(ViewOverlay::BONES)) r->draw_bones(preview.lines);
     if (doc.viewport.debug_lines) doc.viewport.debug_lines(preview.lines);
+    preview.view.frame.particles.clear();
+    preview.view.frame.particle_sim = {};
+    if (ParticleDocument* p = particle()) p->show_state = settings && settings->overlay(ViewOverlay::PARTICLES);
+    doc.draw_particles(preview.view.frame);
     preview.draw(ctx, doc.preview, doc.orbit.camera, p_min, p_max);
 
     doc.viewport.input(p_min, p_max);
@@ -523,11 +536,15 @@ void ResourceViewerPanel::_draw_document_canvas(EditorContext& ctx, ImVec2 p_min
     doc.tick(ctx, ImGui::GetIO().DeltaTime);
 
     const bool stats = settings && settings->stats && preview.path;
-    if (stats) Viewport::draw_stats(ctx, p_min, preview.view, &preview.path->geometry);
+    if (stats) Viewport::draw_stats(ctx, p_min, preview.view, &preview.path->visibility);
     const float header_h = stats ? ImGui::GetTextLineHeight() * 2.0f + ui.space.xs : 0.0f;
     if (const MeshDocument* m = mesh(); m && m->idle.ready) {
         _draw_mesh_strip(ImVec2(p_min.x, p_min.y + header_h));
         if (m->character && m->idle.caption) _draw_caption(m->idle.caption, p_min, p_max);
+        return;
+    }
+    if (particle()) {
+        _draw_particle_strip(ImVec2(p_min.x, p_min.y + header_h));
         return;
     }
     if (stats || _title.empty()) return;
@@ -535,6 +552,32 @@ void ResourceViewerPanel::_draw_document_canvas(EditorContext& ctx, ImVec2 p_min
     dl->PushClipRect(p_min, p_max, true);
     dl->AddText(ImVec2(p_min.x + ui.space.md, p_min.y + ui.space.md), ui.color.text_dim, _title.c_str());
     dl->PopClipRect();
+}
+
+void ResourceViewerPanel::_draw_particle_strip(ImVec2 p_origin)
+{
+    ParticleDocument* p = particle();
+    if (!p) return;
+    ToolStrip strip;
+    strip.begin(p_origin);
+    if (strip.button("##particle_single", ParticleDocument::ICON, "Single: one particle. Click again to reframe", !p->test.simulate)) {
+        if (!p->test.simulate) p->reframe();
+        p->set_simulate(false);
+    }
+    if (strip.button("##particle_simulate", ICON_FA_WIND, "Simulate: particles fall, blow and land. Click again to reframe", p->test.simulate)) {
+        if (p->test.simulate) p->reframe();
+        p->set_simulate(true);
+    }
+    strip.separator();
+    if (p->test.simulate) {
+        if (strip.button("##particle_play", p->playing ? ICON_FA_PAUSE : ICON_FA_PLAY, p->playing ? "Pause" : "Play", false)) p->playing = !p->playing;
+        if (strip.button("##particle_restart", ICON_FA_ROTATE_LEFT, "Restart: clear all particles", false)) p->restart();
+        if (strip.button("##particle_drop", ICON_FA_ANGLES_DOWN, "Drop 200 at once", false)) p->drop();
+    } else if (strip.button("##particle_reroll", ICON_FA_DICE, "Reroll: new random leaf, size, bend and tint", false)) {
+        p->reroll();
+    }
+    strip.end();
+    if (const int tab = _find_tab(guid); tab >= 0) tabs[tab].particle = p->test;
 }
 
 void ResourceViewerPanel::_draw_caption(const char* p_text, ImVec2 p_min, ImVec2 p_max)
