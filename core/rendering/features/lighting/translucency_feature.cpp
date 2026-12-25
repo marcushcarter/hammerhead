@@ -1,5 +1,5 @@
 #include <core/rendering/features/lighting/translucency_feature.h>
-#include <core/rendering/render_view.h>
+#include <core/rendering/view/render_view.h>
 #include <core/rendering/resources/render_resources.h>
 #include <core/rendering/features/lighting/sun_shadow_feature.h>
 #include <core/rendering/resources/geometry_pool.h>
@@ -78,7 +78,7 @@ void TranslucencyFeature::_gather()
     const MeshSlotCache& slots = ctx->resources->mesh_slots;
 
     if (slots.any_translucent) {
-        const StaticInstances& st = ctx->view->cache.static_insts;
+        const StaticInstanceCache& st = ctx->view->static_instances;
         const uint32_t base = (uint32_t)st.instances.size();
         for (uint32_t i : f.candidates) {
             const bool fixed = i < base;

@@ -1,5 +1,5 @@
 #include <core/rendering/features/editor/pick_feature.h>
-#include <core/rendering/render_view.h>
+#include <core/rendering/view/render_view.h>
 #include <core/io/embedded_resource.h>
 #include <algorithm>
 

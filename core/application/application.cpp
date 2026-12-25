@@ -69,6 +69,7 @@ Error Application::_initialize(const ApplicationCreateInfo& p_create_info)
     render_path = create_render_path();
     render_path->ctx = renderer.make_context();
     render_path->ctx.imgui = &imgui;
+    renderer.main_view.path = render_path;
     err = render_path->create_resources();
     ERR_FAIL_COND_V(err != OK, err);
 
@@ -125,6 +126,7 @@ void Application::shutdown()
         render_path->destroy_resources();
         delete render_path;
         render_path = nullptr;
+        renderer.main_view.path = nullptr;
     }
     delete pending_render_path;
     pending_render_path = nullptr;
@@ -218,7 +220,7 @@ Error Application::_frame()
     imgui.render();
     cpu.zone_end();
 
-    debug_draw().consume(renderer.main_view.frame.debug_lines, (float)delta);
+    debug_draw().consume(renderer.main_view.debug_lines, (float)delta);
 
     cpu.zone_begin("Record");
     err = renderer.record();
@@ -379,6 +381,7 @@ Error Application::_apply_pending_render_path()
     pending_render_path = nullptr;
     render_path->ctx = renderer.make_context();
     render_path->ctx.imgui = &imgui;
+    renderer.main_view.path = render_path;
     Error err = render_path->create_resources();
     ERR_FAIL_COND_V_MSG(err != OK, err, "Application: render path create_resources failed.");
     dd.pipeline_cache_save();

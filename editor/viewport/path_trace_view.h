@@ -1,6 +1,6 @@
 #pragma once
 #include <core/base/error.h>
-#include <core/rendering/render_view.h>
+#include <core/rendering/view/render_view.h>
 #include <core/rendering/gpu/material.h>
 #include <core/scene/scene.h>
 #include <drivers/vulkan/device_driver_vulkan.h>

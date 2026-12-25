@@ -1,5 +1,5 @@
 #include <core/rendering/features/debug/debug_lines_feature.h>
-#include <core/rendering/render_view.h>
+#include <core/rendering/view/render_view.h>
 #include <core/rendering/features/editor/editor_overlay.h>
 #include <core/base/debug_draw.h>
 #include <core/io/embedded_resource.h>
@@ -12,7 +12,7 @@ static constexpr uint32_t ALL_CATEGORIES = (uint32_t)DebugCategory::GENERAL | (u
 
 uint32_t DebugLinesFeature::_upload(drivers::DeviceDriverVulkan::Buffer& r_buffer)
 {
-    const std::vector<DebugLine>& src = ctx->view->frame.debug_lines;
+    const std::vector<DebugLine>& src = ctx->view->debug_lines;
     if (src.empty()) return 0;
 
     const uint32_t count = std::min((uint32_t)src.size(), DebugDraw::MAX_LINES);

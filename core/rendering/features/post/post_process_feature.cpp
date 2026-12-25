@@ -1,5 +1,5 @@
 #include <core/rendering/features/post/post_process_feature.h>
-#include <core/rendering/render_view.h>
+#include <core/rendering/view/render_view.h>
 #include <core/io/embedded_resource.h>
 #include <algorithm>
 #include <cmath>
@@ -99,7 +99,7 @@ void PostProcessFeature::_create_composite_pass()
         pc.width = out->extent.width;
         pc.height = out->extent.height;
         pc.contrast = ctx->view->contrast;
-        pc.night = ctx->view->frame.dev || ctx->view->frame.studio ? 0.0f : ctx->view->frame.night;
+        pc.night = ctx->view->frame.dev || ctx->view->frame.studio ? 0.0f : ctx->view->night;
         pc.studio = ctx->view->frame.studio ? 1u : 0u;
         pc.hdr_peak = ctx->view->frame.hdr_peak;
         auto* tiles = blur ? cl.graph->image("MotionBlurNeighbors") : nullptr;
@@ -167,7 +167,7 @@ void PostProcessFeature::_exposure_update()
         if (!reference_valid) reference_log = reference_ev;
         else reference_log += (reference_ev - reference_log) * (1.0f - std::exp(-dt * REFERENCE_SPEED));
         reference_valid = true;
-        frame.light_reference = std::exp2(reference_log);
+        ctx->view->light_reference = std::exp2(reference_log);
         const float range = std::max(env.exposure_adapt_range, 0.0f);
         target = std::clamp(measured, reference_ev - range, reference_ev + range);
     }
@@ -176,8 +176,8 @@ void PostProcessFeature::_exposure_update()
     else adapted_ev += (target - adapted_ev) * (1.0f - std::exp(-dt * std::max(env.exposure_speed, 0.0f)));
     adapted_valid = true;
     const float t = std::clamp((NIGHT_EV_START - adapted_ev) / (NIGHT_EV_START - NIGHT_EV_END), 0.0f, 1.0f);
-    frame.night = t * t * (3.0f - 2.0f * t);
-    frame.exposure = EXPOSURE_KEY * std::exp2(env.exposure_compensation + env.night_exposure * frame.night - adapted_ev);
+    ctx->view->night = t * t * (3.0f - 2.0f * t);
+    ctx->view->exposure = EXPOSURE_KEY * std::exp2(env.exposure_compensation + env.night_exposure * ctx->view->night - adapted_ev);
 }
 
 Error PostProcessFeature::create_resources()

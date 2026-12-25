@@ -60,10 +60,10 @@ Error ParticleDocument::save(EditorContext& ctx)
     return OK;
 }
 
-void ParticleDocument::draw_particles(FrameData& r_frame)
+void ParticleDocument::draw_particles(RenderView& r_view)
 {
-    if (test.simulate) r_frame.particle_sim = _take_sim();
-    else r_frame.particles.push_back(single(asset, seed, _position, cell));
+    if (test.simulate) r_view.particle_sim = _take_sim();
+    else r_view.particles.push_back(single(asset, seed, _position, cell));
 }
 
 void ParticleDocument::set_simulate(bool p_simulate)

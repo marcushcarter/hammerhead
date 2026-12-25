@@ -1,5 +1,5 @@
 #include <core/rendering/features/lighting/diffuse_gi_feature.h>
-#include <core/rendering/render_view.h>
+#include <core/rendering/view/render_view.h>
 #include <algorithm>
 
 namespace hh {

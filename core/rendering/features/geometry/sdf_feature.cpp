@@ -1,5 +1,5 @@
 #include <core/rendering/features/geometry/sdf_feature.h>
-#include <core/rendering/render_view.h>
+#include <core/rendering/view/render_view.h>
 #include <core/rendering/resources/render_resources.h>
 #include <core/rendering/resources/geometry_pool.h>
 #include <core/rendering/resources/material_cache.h>
@@ -154,15 +154,15 @@ bool SdfFeature::_make_instance(const Instance& p_inst, const mat4& p_model, Sdf
 
 void SdfFeature::_gather_static()
 {
-    const uint32_t count = std::min(ctx->view->cache.static_insts.count(), (uint32_t)ctx->view->cache.static_insts.transforms.size());
+    const uint32_t count = std::min(ctx->view->static_instances.count(), (uint32_t)ctx->view->static_instances.transforms.size());
     cpu_instances.clear();
     instance_levels.clear();
     static_to_cpu.assign(count, UINT32_MAX);
     _scratch_tracked.clear();
     for (uint32_t i = 0; i < count; i++) {
-        const Instance& inst = ctx->view->cache.static_insts.instances[i];
+        const Instance& inst = ctx->view->static_instances.instances[i];
         SdfInstance s;
-        if (!_make_instance(inst, ctx->view->cache.static_insts.transforms[i].curr_mtx, s)) continue;
+        if (!_make_instance(inst, ctx->view->static_instances.transforms[i].curr_mtx, s)) continue;
         const uint32_t mask = _instance_levels(s, false);
         static_to_cpu[i] = (uint32_t)cpu_instances.size();
         cpu_instances.push_back(s);
@@ -331,7 +331,7 @@ void SdfFeature::_add_box(uint32_t p_level, glm::ivec3 p_min, glm::uvec3 p_size)
             vec4(0.0f, 0.0f, 1.0f, -lo.z), vec4(0.0f, 0.0f, -1.0f, hi.z),
         };
         _candidates.clear();
-        ctx->view->cache.static_insts.bvh.cull(planes, _candidates);
+        ctx->view->static_instances.bvh.cull(planes, _candidates);
         for (uint32_t c : _candidates) {
             if (c < static_to_cpu.size() && static_to_cpu[c] != UINT32_MAX) test(static_to_cpu[c]);
         }
@@ -579,7 +579,7 @@ bool SdfFeature::wanted() const
 {
     const FrameData& f = ctx->view->frame;
     if (!enabled || f.dev) return false;
-    return f.world_sdf || f.particle_sim.active;
+    return f.world_sdf || ctx->view->particle_sim.active;
 }
 
 void SdfFeature::build(RenderGraph& g)
@@ -594,8 +594,8 @@ void SdfFeature::build(RenderGraph& g)
         _invalidate();
         return;
     }
-    if (ctx->view->cache.static_insts.version != static_version || ctx->resources->geometry.version != geometry_version) {
-        static_version = ctx->view->cache.static_insts.version;
+    if (ctx->view->static_instances.version != static_version || ctx->resources->geometry.version != geometry_version) {
+        static_version = ctx->view->static_instances.version;
         geometry_version = ctx->resources->geometry.version;
         _gather_static();
     }

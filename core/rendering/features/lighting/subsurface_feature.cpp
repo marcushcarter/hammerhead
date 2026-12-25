@@ -1,5 +1,5 @@
 #include <core/rendering/features/lighting/subsurface_feature.h>
-#include <core/rendering/render_view.h>
+#include <core/rendering/view/render_view.h>
 #include <core/rendering/gpu/material.h>
 
 namespace hh {

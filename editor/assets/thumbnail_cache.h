@@ -1,5 +1,5 @@
 #pragma once
-#include <core/rendering/render_view.h>
+#include <core/rendering/view/render_view.h>
 #include <core/rendering/render_path/thumbnail_render_path.h>
 #include <core/assets/asset_common.h>
 #include <core/assets/anim.h>

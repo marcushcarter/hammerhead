@@ -1,7 +1,7 @@
 #pragma once
 #include <drivers/vulkan/device_driver_vulkan.h>
 #include <core/rendering/render_graph.h>
-#include <core/rendering/render_view.h>
+#include <core/rendering/view/render_view.h>
 #include <core/rendering/render_context.h>
 #include <core/rendering/resources/render_resources.h>
 #include <core/scene/camera.h>

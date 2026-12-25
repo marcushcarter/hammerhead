@@ -1,5 +1,5 @@
 #pragma once
-#include <core/rendering/render_view.h>
+#include <core/rendering/view/render_view.h>
 #include <core/scene/scene.h>
 #include <editor/layout/document_layout.h>
 #include <editor/documents/editor_document.h>
@@ -55,7 +55,7 @@ struct AssetDocument : EditorDocument
     void destroy(EditorContext& ctx) override;
     void on_tick(EditorContext& ctx) override;
     void on_update(EditorContext& ctx, float p_dt) override;
-    virtual void draw_particles(FrameData& r_frame) { (void)r_frame; }
+    virtual void draw_particles(RenderView& r_view) { (void)r_view; }
     virtual void tick(EditorContext& ctx, float p_dt) = 0;
     Panel* details() const { return layout.panels.empty() ? nullptr : layout.panels.front().get(); }
 };

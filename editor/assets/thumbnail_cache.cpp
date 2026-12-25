@@ -757,7 +757,7 @@ void ThumbnailCache::_render(EditorContext& ctx)
 {
     Renderer& r = *ctx.renderer;
     render_view.camera = job.camera;
-    render_view.frame.particles = job.particles;
+    render_view.particles = job.particles;
     if (job.warm == 0) {
         render_view.camera_cut_pending = true;
         path->capture.restart = true;

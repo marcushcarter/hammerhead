@@ -1,5 +1,5 @@
 #include <core/rendering/features/editor/grid_feature.h>
-#include <core/rendering/render_view.h>
+#include <core/rendering/view/render_view.h>
 #include <core/rendering/features/editor/editor_overlay.h>
 #include <core/rendering/gpu/camera.h>
 #include <algorithm>

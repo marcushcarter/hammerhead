@@ -67,7 +67,7 @@ struct ParticleDocument : AssetDocument
     bool dirty() const override { return asset != saved; }
     Error create(EditorContext& ctx) override;
     Error save(EditorContext& ctx) override;
-    void draw_particles(FrameData& r_frame) override;
+    void draw_particles(RenderView& r_view) override;
     void tick(EditorContext& ctx, float p_dt) override;
 };
 

@@ -1,28 +1,20 @@
 #pragma once
-#include <core/base/debug_draw.h>
-#include <core/base/error.h>
-#include <core/rendering/features/simulation/particle_batch.h>
 #include <core/rendering/gpu/camera.h>
 #include <core/rendering/gpu/direct_light.h>
 #include <core/rendering/gpu/instance.h>
 #include <core/rendering/gpu/skin.h>
 #include <core/rendering/gpu/wind.h>
-#include <core/rendering/render_graph.h>
-#include <core/rendering/view_cache.h>
-#include <core/scene/camera.h>
 #include <core/scene/scene_settings.h>
 #include <drivers/vulkan/device_driver_vulkan.h>
-#include <chrono>
 #include <cstdint>
 #include <glm/glm.hpp>
-#include <utility>
 #include <vector>
 
 namespace hh {
 
+using namespace glm;
+
 struct PoseComponent;
-struct RenderPath;
-struct Scene;
 
 struct ShadowTuning
 {
@@ -64,16 +56,12 @@ struct FrameData
     uint32_t candidate_count = 0;
     uint32_t meshlet_ref_capacity = 0;
 
-    static constexpr float DEFAULT_EXPOSURE = 0.5f;
     static constexpr float HDR_PAPER_NITS = 203.0f;
 
     DirectLight direct_light{ vec3(0.0f, -1.0f, 0.0f), 0.0f, vec3(0.0f) };
     EnvironmentSettings environment;
     float dt = 0.0f;
-    float exposure = DEFAULT_EXPOSURE;
     float prev_pre_exposure = 1.0f;
-    float light_reference = 0.0f;
-    float night = 0.0f;
 
     uint32_t player_instance = UINT32_MAX;
     float player_lod_density = 0.0f;
@@ -114,9 +102,6 @@ struct FrameData
     CameraUniform camera{};
     WindUniform wind{};
 
-    std::vector<DebugLine> debug_lines;
-    std::vector<ParticleBatch> particles;
-    ParticleSim particle_sim;
     ParticleDraws particle_draws;
 
     struct SkinJob {
@@ -134,55 +119,6 @@ struct FrameData
     drivers::DeviceDriverVulkan::Buffer* skin_verts = nullptr;
 
     void reset();
-};
-
-struct RenderView
-{
-    static constexpr float MIN_RENDER_SCALE = 0.25f;
-    static constexpr float MAX_RENDER_SCALE = 2.0f;
-
-    FrameData frame;
-    ViewCache cache;
-    RenderGraph graph;
-    RenderPath* path = nullptr;
-
-    uint32_t width = 0;
-    uint32_t height = 0;
-    uint32_t output_width = 0;
-    uint32_t output_height = 0;
-    float render_scale = 1.0f;
-    drivers::Upscaler upscaler = drivers::Upscaler::OFF;
-    drivers::UpscaleQuality upscale_quality = drivers::UpscaleQuality::NATIVE_AA;
-    uint32_t jitter_index = 0;
-
-    std::vector<drivers::DeviceDriverVulkan::Buffer> instance_buffers;
-    std::vector<drivers::DeviceDriverVulkan::Buffer> candidate_buffers;
-    std::vector<drivers::DeviceDriverVulkan::Buffer> transform_buffers;
-    std::vector<drivers::DeviceDriverVulkan::Buffer> camera_buffers;
-    std::vector<drivers::DeviceDriverVulkan::Buffer> direct_light_buffers;
-    std::vector<drivers::DeviceDriverVulkan::Buffer> wind_buffers;
-    std::vector<drivers::DeviceDriverVulkan::Buffer> skin_buffers;
-    std::vector<drivers::DeviceDriverVulkan::Buffer> joint_buffers;
-    std::vector<drivers::DeviceDriverVulkan::Buffer> skin_cache_headers;
-    drivers::DeviceDriverVulkan::Buffer skin_verts;
-
-    drivers::DeviceDriverVulkan::Image hiz_pyramid;
-    std::vector<std::pair<uint64_t, drivers::DeviceDriverVulkan::Image>> hiz_retired;
-
-    const Scene* _last_scene = nullptr;
-    std::chrono::steady_clock::time_point last_time{};
-    Camera camera;
-    float lod_bias = 1.0f;
-    float contrast = 1.0f;
-    float motion_blur = 0.0f;
-    ShadowTuning shadow;
-    bool near_field_only = false;
-    bool hide_sky = false;
-    bool studio = false;
-    bool dev = false;
-    bool camera_cut_pending = true;
-    bool hiz_reset_pending = true;
-    bool scene_skipped = false;
 };
 
 }

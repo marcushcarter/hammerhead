@@ -1,5 +1,5 @@
 #include <core/settings/settings_apply.h>
-#include <core/rendering/render_view.h>
+#include <core/rendering/view/render_view.h>
 #include <core/rendering/render_path/scene_render_path.h>
 #include <drivers/vulkan/device_driver_vulkan.h>
 #include <algorithm>

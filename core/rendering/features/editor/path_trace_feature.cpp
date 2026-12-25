@@ -1,5 +1,5 @@
 #include <core/rendering/features/editor/path_trace_feature.h>
-#include <core/rendering/render_view.h>
+#include <core/rendering/view/render_view.h>
 #include <core/rendering/resources/render_resources.h>
 
 namespace hh {

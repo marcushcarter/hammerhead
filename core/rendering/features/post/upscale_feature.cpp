@@ -1,5 +1,5 @@
 #include <core/rendering/features/post/upscale_feature.h>
-#include <core/rendering/render_view.h>
+#include <core/rendering/view/render_view.h>
 #include <algorithm>
 
 namespace hh {

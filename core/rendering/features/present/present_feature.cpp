@@ -1,5 +1,5 @@
 #include <core/rendering/features/present/present_feature.h>
-#include <core/rendering/render_view.h>
+#include <core/rendering/view/render_view.h>
 #include <drivers/vulkan/device_driver_vulkan.h>
 #include <core/rendering/features/post/post_process_feature.h>
 #include <core/io/embedded_resource.h>

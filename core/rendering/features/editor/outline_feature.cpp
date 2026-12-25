@@ -1,5 +1,5 @@
 #include <core/rendering/features/editor/outline_feature.h>
-#include <core/rendering/render_view.h>
+#include <core/rendering/view/render_view.h>
 #include <core/rendering/resources/render_resources.h>
 #include <core/rendering/features/editor/editor_overlay.h>
 #include <core/rendering/resources/geometry_pool.h>
@@ -48,7 +48,7 @@ void OutlineFeature::_gather_mask(drivers::DeviceDriverVulkan::Buffer& r_instanc
         out[mask_count++] = { p_index, p_instance.mesh_id, p_instance.slot_base, density };
         mask_max_nodes = std::max(mask_max_nodes, mesh->page_count);
     };
-    const StaticInstances& st = ctx->view->cache.static_insts;
+    const StaticInstanceCache& st = ctx->view->static_instances;
     for (uint32_t i = 0; i < (uint32_t)st.instances.size(); i++) {
         if (_selected(st.instances[i].entity_id)) add(st.instances[i], i, st.transforms[i].curr_mtx);
     }

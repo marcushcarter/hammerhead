@@ -1,5 +1,5 @@
 #include <core/rendering/features/simulation/particle_feature.h>
-#include <core/rendering/render_view.h>
+#include <core/rendering/view/render_view.h>
 #include <core/rendering/resources/render_resources.h>
 #include <core/rendering/features/geometry/sdf_feature.h>
 #include <core/rendering/resources/material_cache.h>
@@ -22,7 +22,7 @@ bool ParticleFeature::_upload(uint32_t p_slot)
     frame_draws = {};
     std::vector<ParticleDraw>& draws = frame_draws.draws;
     if (p_slot >= buffers.size()) return false;
-    const ParticleSim& sim = ctx->view->frame.particle_sim;
+    const ParticleSim& sim = ctx->view->particle_sim;
     const bool simulate = sim.active && _create_states();
 
     std::vector<GPUParticleType> types;
@@ -37,7 +37,7 @@ bool ParticleFeature::_upload(uint32_t p_slot)
         return segments * 6u;
     };
     if (simulate) sim_vertices = add_type(sim.batch);
-    for (const ParticleBatch& batch : ctx->view->frame.particles) {
+    for (const ParticleBatch& batch : ctx->view->particles) {
         if (simulate) break;
         const uint32_t count = std::min<uint32_t>((uint32_t)batch.particles.size(), MAX_PARTICLES - total);
         if (count == 0) continue;
@@ -87,7 +87,7 @@ bool ParticleFeature::_upload(uint32_t p_slot)
     }
     uint8_t* out = bytes.data() + particles_offset;
     uint32_t type = 0;
-    for (const ParticleBatch& batch : ctx->view->frame.particles) {
+    for (const ParticleBatch& batch : ctx->view->particles) {
         if (type >= draws.size()) break;
         if (batch.particles.empty()) continue;
         for (uint32_t i = 0; i < draws[type].count; ++i) {

@@ -524,10 +524,10 @@ void ResourceViewerPanel::_draw_document_canvas(EditorContext& ctx, ImVec2 p_min
     preview.highlight_slot = mesh() ? mesh()->highlighted_slot() : PreviewView::NO_SLOT;
     if (const RigPreview* r = rig(); r && settings && settings->overlay(ViewOverlay::BONES)) r->draw_bones(preview.lines);
     if (doc.viewport.debug_lines) doc.viewport.debug_lines(preview.lines);
-    preview.view.frame.particles.clear();
-    preview.view.frame.particle_sim = {};
+    preview.view.particles.clear();
+    preview.view.particle_sim = {};
     if (ParticleDocument* p = particle()) p->show_state = settings && settings->overlay(ViewOverlay::PARTICLES);
-    doc.draw_particles(preview.view.frame);
+    doc.draw_particles(preview.view);
     preview.draw(ctx, doc.preview, doc.orbit.camera, p_min, p_max);
 
     doc.viewport.input(p_min, p_max);

@@ -1,6 +1,6 @@
 #pragma once
 #include <core/rendering/features/feature.h>
-#include <core/rendering/render_view.h>
+#include <core/rendering/view/render_view.h>
 #include <drivers/vulkan/device_driver_vulkan.h>
 #include <utility>
 #include <vector>

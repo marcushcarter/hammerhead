@@ -1,5 +1,5 @@
 #include <core/rendering/features/editor/debug_view_feature.h>
-#include <core/rendering/render_view.h>
+#include <core/rendering/view/render_view.h>
 #include <core/rendering/features/lighting/sun_shadow_feature.h>
 #include <core/rendering/features/geometry/sdf_feature.h>
 #include <core/rendering/features/editor/debug_view.h>

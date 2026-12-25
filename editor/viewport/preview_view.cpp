@@ -89,7 +89,7 @@ void PreviewView::draw(EditorContext& ctx, const Scene& p_scene, const Camera& p
     static const UserSettings settings;
     settings_apply_view(settings, view);
     settings_apply_dev(DEBUG_VIEWS[path->debug.view].dev, view);
-    lines.consume(view.frame.debug_lines, ImGui::GetIO().DeltaTime);
+    lines.consume(view.debug_lines, ImGui::GetIO().DeltaTime);
     if (ctx.renderer->view_render(view, p_scene) != Error::OK) return;
 
     const char* image = editor_overlay_target(view.graph);

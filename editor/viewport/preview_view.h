@@ -1,7 +1,7 @@
 #pragma once
 #include <core/base/error.h>
 #include <core/base/debug_draw.h>
-#include <core/rendering/render_view.h>
+#include <core/rendering/view/render_view.h>
 #include <core/scene/scene.h>
 #include <imgui.h>
 

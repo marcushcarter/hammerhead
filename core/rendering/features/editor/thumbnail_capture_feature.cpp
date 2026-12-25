@@ -1,5 +1,5 @@
 #include <core/rendering/features/editor/thumbnail_capture_feature.h>
-#include <core/rendering/render_view.h>
+#include <core/rendering/view/render_view.h>
 #include <core/rendering/features/post/post_process_feature.h>
 #include <core/io/embedded_resource.h>
 #include <algorithm>

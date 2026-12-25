@@ -1,5 +1,5 @@
 #include <core/rendering/render_path/render_path.h>
-#include <core/rendering/render_view.h>
+#include <core/rendering/view/render_view.h>
 
 namespace hh {
 
@@ -55,11 +55,6 @@ void RenderPath::destroy_resources()
 
 void RenderPath::build(RenderGraph& g, bool p_scene)
 {
-    FrameData& frame = ctx.view->frame;
-    frame.lit = lit();
-    frame.world_sdf = world_sdf();
-    frame.irradiance = irradiance();
-    frame.temporal = temporal();
     for (Feature* f : features) {
         if (f->enabled && (p_scene || !f->scene)) f->build(g);
     }

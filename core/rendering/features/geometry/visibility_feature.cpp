@@ -1,5 +1,5 @@
 #include <core/rendering/features/geometry/visibility_feature.h>
-#include <core/rendering/render_view.h>
+#include <core/rendering/view/render_view.h>
 #include <core/rendering/resources/render_resources.h>
 #include <core/rendering/features/simulation/particle_feature.h>
 #include <core/rendering/resources/geometry_pool.h>
