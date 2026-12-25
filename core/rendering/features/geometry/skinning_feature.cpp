@@ -1,5 +1,6 @@
 #include <core/rendering/features/geometry/skinning_feature.h>
 #include <core/rendering/frame_data.h>
+#include <core/rendering/view_cache.h>
 #include <core/rendering/gpu/skin.h>
 #include <algorithm>
 
@@ -27,9 +28,9 @@ void SkinningFeature::_create_skin_select_pass()
         auto* work = cl.graph->buffer("SkinWork");
         auto* verts = cl.graph->buffer("SkinVerts");
         if (!work || !verts) return;
-        if (frame.skin_states_clear) {
+        if (ctx->view_cache->skin_states_clear) {
             cl.fill_buffer("Clear skin states", *verts, 0, SKIN_POSITIONS_BYTES + SKIN_NORMALS_BYTES, SKIN_STATES_BYTES);
-            frame.skin_states_clear = false;
+            ctx->view_cache->skin_states_clear = false;
         }
         cl.fill_buffer("Clear skin work", *work, 0, 0, 2 * sizeof(uint32_t));
         cl.fill_buffer("Clear skin work", *work, 1, 2 * sizeof(uint32_t), 2 * sizeof(uint32_t));

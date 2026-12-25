@@ -1,6 +1,7 @@
 #include <core/rendering/features/editor/outline_feature.h>
 #include <core/rendering/features/editor/editor_overlay.h>
 #include <core/rendering/frame_data.h>
+#include <core/rendering/view_cache.h>
 #include <core/rendering/resources/geometry_pool.h>
 #include <core/io/embedded_resource.h>
 #include <algorithm>
@@ -47,7 +48,7 @@ void OutlineFeature::_gather_mask(MaskSlot& r_slot)
         out[mask_count++] = { p_index, p_instance.mesh_id, p_instance.slot_base, density };
         mask_max_nodes = std::max(mask_max_nodes, mesh->page_count);
     };
-    const StaticInstances& st = f.static_insts;
+    const StaticInstances& st = ctx->view_cache->static_insts;
     for (uint32_t i = 0; i < (uint32_t)st.instances.size(); i++) {
         if (_selected(st.instances[i].entity_id)) add(st.instances[i], i, st.transforms[i].curr_mtx);
     }

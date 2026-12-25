@@ -65,7 +65,7 @@ void GpuProfilerPanel::_copy_report(EditorContext& ctx)
     }
 
     str_appendf(out, "\n--- Scene ---\n");
-    str_appendf(out, "Instances: %u (static %u), meshlet ref capacity: %u\n", v.frame.instance_count, (uint32_t)v.frame.static_insts.instances.size(), v.frame.meshlet_ref_capacity);
+    str_appendf(out, "Instances: %u (static %u), meshlet ref capacity: %u\n", v.frame.instance_count, (uint32_t)v.cache.static_insts.instances.size(), v.frame.meshlet_ref_capacity);
     str_appendf(out, "Meshes loaded: %zu, meshlet pool extent: %u\n", r.geometry.mesh_guids.size() - r.geometry.free_meshes.size(), r.geometry.meshlet_extent);
     {
         const GeometryPool::StreamStats& st = r.geometry.stream_stats;

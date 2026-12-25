@@ -1,5 +1,6 @@
 #include <core/rendering/features/lighting/sun_shadow_feature.h>
 #include <core/rendering/frame_data.h>
+#include <core/rendering/view_cache.h>
 #include <core/rendering/resources/geometry_pool.h>
 #include <core/rendering/resources/terrain_cache.h>
 #include <core/io/embedded_resource.h>
@@ -45,7 +46,7 @@ void SunShadowFeature::_create_maps_pass()
         SunShadowMapsGpu m{};
         for (uint32_t c = 0; c < SUN_CASCADE_COUNT; c++) {
             auto* image = cl.graph->image(CASCADE_IMAGE_NAMES[c]);
-            m.index[c] = image && ctx->frame->sun_cascade_history[c] ? image->bindless_sampled : SUN_SHADOW_NONE;
+            m.index[c] = image && ctx->view_cache->sun_cascade_history[c] ? image->bindless_sampled : SUN_SHADOW_NONE;
         }
         m.sampler_index = shadow_sampler.bindless_sampler;
         cl.update_buffer("Sun shadow maps", *maps, &m, sizeof(m));
@@ -665,7 +666,7 @@ void SunShadowFeature::_cascade_casters(uint32_t p_cascade)
         for (uint32_t o = 0; o < mesh->page_count; o += GROUP_SIZE) work_scratch.push_back(uvec2(p_instance, o));
     };
 
-    const StaticInstances& st = f.static_insts;
+    const StaticInstances& st = ctx->view_cache->static_insts;
     if (statics) {
         cull_scratch.clear();
         st.bvh.cull(planes, cull_scratch, plane_count);
@@ -753,8 +754,8 @@ void SunShadowFeature::_resize_cascades()
         if (current == size) continue;
         if (cascade_images[c].image) ctx->dd->image_free(cascade_images[c]);
         cascade_images[c] = {};
-        ctx->frame->sun_cascade_history[c] = false;
-        ctx->frame->sun_cache[c].valid = false;
+        ctx->view_cache->sun_cascade_history[c] = false;
+        ctx->view_cache->sun_cache[c].valid = false;
         if (size && _create_cascade_image(c, size) != Error::OK) log_write("Shadows: couldn't create a %ux%u cascade map.", size, size);
     }
     if (replaced) ctx->graph->framebuffers_flush();
@@ -762,15 +763,14 @@ void SunShadowFeature::_resize_cascades()
 
 void SunShadowFeature::_invalidate_static()
 {
-    FrameData& f = *ctx->frame;
     const uint64_t terrain = ctx->terrain ? ctx->terrain->signature : 0;
-    if (static_version == f.static_insts.version && terrain_signature == terrain) return;
+    if (static_version == ctx->view_cache->static_insts.version && terrain_signature == terrain) return;
     const bool terrain_changed = terrain_signature != terrain;
-    static_version = f.static_insts.version;
+    static_version = ctx->view_cache->static_insts.version;
     terrain_signature = terrain;
-    f.sun_cache[SUN_STATIC0].valid = false;
-    f.sun_cache[SUN_STATIC1].valid = false;
-    if (terrain_changed) f.sun_cache[SUN_TERRAIN].valid = false;
+    ctx->view_cache->sun_cache[SUN_STATIC0].valid = false;
+    ctx->view_cache->sun_cache[SUN_STATIC1].valid = false;
+    if (terrain_changed) ctx->view_cache->sun_cache[SUN_TERRAIN].valid = false;
 }
 
 void SunShadowFeature::build(RenderGraph& g)
@@ -779,7 +779,7 @@ void SunShadowFeature::build(RenderGraph& g)
     if (!f || !ctx->geometry || cascade_work.empty()) return;
     if (!g.buffer_resource("Instances") || !g.buffer_resource("Geometry")) return;
     if (!f->lit) {
-        for (uint32_t c = 0; c < SUN_CASCADE_COUNT; c++) f->sun_cascade_history[c] = false;
+        for (uint32_t c = 0; c < SUN_CASCADE_COUNT; c++) ctx->view_cache->sun_cascade_history[c] = false;
         return;
     }
     _resize_cascades();
@@ -800,15 +800,15 @@ void SunShadowFeature::build(RenderGraph& g)
         cascade_terrain[c] = false;
         cascade_meshlets[c] = false;
         if (f->direct_light.cascade_params[c].z == 0.0f || !cascade_images[c].image) {
-            f->sun_cascade_history[c] = false;
+            ctx->view_cache->sun_cascade_history[c] = false;
             continue;
         }
         const bool render = f->sun_cascade_render[c];
-        if (!render && !f->sun_cascade_history[c]) continue;
+        if (!render && !ctx->view_cache->sun_cascade_history[c]) continue;
         g.import_image(cascade_names[c][NAME_IMAGE], &cascade_images[c], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, true);
         any = true;
         if (!render) continue;
-        f->sun_cascade_history[c] = true;
+        ctx->view_cache->sun_cascade_history[c] = true;
         cascade_terrain[c] = terrain && (c == SUN_STATIC0 || c == SUN_STATIC1 || c == SUN_TERRAIN);
         if (c == SUN_TERRAIN) {
             terrain_only = true;

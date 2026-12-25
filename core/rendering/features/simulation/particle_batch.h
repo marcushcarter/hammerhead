@@ -39,19 +39,4 @@ struct ParticleSim
     void step(float p_dt);
 };
 
-struct ParticleDraw
-{
-    uint32_t vertices = 0;
-    uint32_t count = 0;
-    uint32_t first = 0;
-};
-
-struct ParticleDraws
-{
-    std::vector<ParticleDraw> draws;
-    bool simulated = false;
-    uint32_t sim_count = 0;
-    uint64_t sim_offset = 0;
-};
-
 }

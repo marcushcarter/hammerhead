@@ -1,5 +1,6 @@
 #include <core/rendering/features/geometry/sdf_feature.h>
 #include <core/rendering/frame_data.h>
+#include <core/rendering/view_cache.h>
 #include <core/rendering/resources/geometry_pool.h>
 #include <core/rendering/resources/material_cache.h>
 #include <core/rendering/resources/terrain_cache.h>
@@ -150,16 +151,15 @@ bool SdfFeature::_make_instance(const Instance& p_inst, const mat4& p_model, Sdf
 
 void SdfFeature::_gather_static()
 {
-    FrameData& f = *ctx->frame;
-    const uint32_t count = std::min(f.static_insts.count(), (uint32_t)f.static_insts.transforms.size());
+    const uint32_t count = std::min(ctx->view_cache->static_insts.count(), (uint32_t)ctx->view_cache->static_insts.transforms.size());
     cpu_instances.clear();
     instance_levels.clear();
     static_to_cpu.assign(count, UINT32_MAX);
     _scratch_tracked.clear();
     for (uint32_t i = 0; i < count; i++) {
-        const Instance& inst = f.static_insts.instances[i];
+        const Instance& inst = ctx->view_cache->static_insts.instances[i];
         SdfInstance s;
-        if (!_make_instance(inst, f.static_insts.transforms[i].curr_mtx, s)) continue;
+        if (!_make_instance(inst, ctx->view_cache->static_insts.transforms[i].curr_mtx, s)) continue;
         const uint32_t mask = _instance_levels(s, false);
         static_to_cpu[i] = (uint32_t)cpu_instances.size();
         cpu_instances.push_back(s);
@@ -329,7 +329,7 @@ void SdfFeature::_add_box(uint32_t p_level, glm::ivec3 p_min, glm::uvec3 p_size)
             vec4(0.0f, 0.0f, 1.0f, -lo.z), vec4(0.0f, 0.0f, -1.0f, hi.z),
         };
         _candidates.clear();
-        ctx->frame->static_insts.bvh.cull(planes, _candidates);
+        ctx->view_cache->static_insts.bvh.cull(planes, _candidates);
         for (uint32_t c : _candidates) {
             if (c < static_to_cpu.size() && static_to_cpu[c] != UINT32_MAX) test(static_to_cpu[c]);
         }
@@ -592,9 +592,8 @@ void SdfFeature::build(RenderGraph& g)
         _invalidate();
         return;
     }
-    FrameData& frame = *ctx->frame;
-    if (frame.static_insts.version != static_version || ctx->geometry->version != geometry_version) {
-        static_version = frame.static_insts.version;
+    if (ctx->view_cache->static_insts.version != static_version || ctx->geometry->version != geometry_version) {
+        static_version = ctx->view_cache->static_insts.version;
         geometry_version = ctx->geometry->version;
         _gather_static();
     }

@@ -4,6 +4,7 @@ namespace hh {
 
 struct RenderGraph;
 struct FrameData;
+struct ViewCache;
 struct TextureCache;
 struct GeometryPool;
 struct TerrainCache;
@@ -21,6 +22,7 @@ struct RenderContext
     GeometryPool* geometry = nullptr;
     TerrainCache* terrain = nullptr;
     FrameData* frame = nullptr;
+    ViewCache* view_cache = nullptr;
     const MaterialCache* materials = nullptr;
     const MeshSlotCache* mesh_slots = nullptr;
     const ProfilingSettings* profiling = nullptr;
