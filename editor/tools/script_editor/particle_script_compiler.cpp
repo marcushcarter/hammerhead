@@ -4,6 +4,7 @@
 #include <core/rendering/renderer.h>
 #include <editor/application/editor_context.h>
 #include <windows.h>
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdlib>
@@ -50,7 +51,7 @@ bool ParticleScriptCompiler::_run(const std::vector<std::wstring>& p_args, const
     return code == 0;
 }
 
-void ParticleScriptCompiler::_parse(const std::string& p_output, std::vector<Message>& r_errors)
+void ParticleScriptCompiler::_parse(const std::string& p_output, bool p_failed, std::vector<Message>& r_messages)
 {
     std::istringstream in(p_output);
     std::string line;
@@ -58,18 +59,18 @@ void ParticleScriptCompiler::_parse(const std::string& p_output, std::vector<Mes
         while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.pop_back();
         if (line.empty() || line.find(" generated.") != std::string::npos) continue;
         if (line.find("'spawn' : no matching") != std::string::npos) {
-            r_errors.push_back({ 0, "Missing: void spawn(inout Particle p)" });
+            r_messages.push_back({ 0, "Missing: void spawn(inout Particle p)" });
             continue;
         }
         if (line.find("'update' : no matching") != std::string::npos) {
-            r_errors.push_back({ 0, "Missing: void update(inout Particle p, float dt)" });
+            r_messages.push_back({ 0, "Missing: void update(inout Particle p, float dt)" });
             continue;
         }
         const std::string tag = "script.glsl:";
         const size_t at = line.find(tag);
         const bool own = at != std::string::npos && (at == 0 || line[at - 1] == '/' || line[at - 1] == '\\');
         if (!own) {
-            r_errors.push_back({ 0, line });
+            if (p_failed) r_messages.push_back({ 0, line });
             continue;
         }
         char* end = nullptr;
@@ -77,9 +78,16 @@ void ParticleScriptCompiler::_parse(const std::string& p_output, std::vector<Mes
         std::string text = end;
         if (text.starts_with(": ")) text.erase(0, 2);
         if (text.starts_with("error: ")) text.erase(0, 7);
-        r_errors.push_back({ number, text });
+        const bool warning = text.starts_with("warning: ");
+        if (warning) text.erase(0, 9);
+        if (text.starts_with("'' : ")) text.erase(0, 5);
+        text.erase(0, text.find_first_not_of(' '));
+        if (text.find("expecting COMMA or SEMICOLON") != std::string::npos) text = "Missing ; before this";
+        const auto same = [&](const Message& m) { return m.line == number && m.warning == warning; };
+        if (std::none_of(r_messages.begin(), r_messages.end(), same)) r_messages.push_back({ number, text, warning });
     }
-    if (r_errors.empty()) r_errors.push_back({ 0, "The shader compiler failed without a message" });
+    const auto is_error = [](const Message& m) { return !m.warning; };
+    if (p_failed && std::none_of(r_messages.begin(), r_messages.end(), is_error)) r_messages.push_back({ 0, "The shader compiler failed without a message" });
 }
 
 bool ParticleScriptCompiler::_stage(const wchar_t* p_define, const wchar_t* p_output, const std::filesystem::path& p_directory, std::vector<uint32_t>& r_spirv, Result& r_result)
@@ -91,10 +99,9 @@ bool ParticleScriptCompiler::_stage(const wchar_t* p_define, const wchar_t* p_ou
         (shaders / "simulation/particles/particle_script.glsl").wstring(),
     };
     std::string output;
-    if (!_run(args, p_directory, output)) {
-        _parse(output, r_result.errors);
-        return false;
-    }
+    const bool compiled = _run(args, p_directory, output);
+    _parse(output, !compiled, r_result.messages);
+    if (!compiled) return false;
 
     std::ifstream in(p_directory / p_output, std::ios::binary | std::ios::ate);
     const std::streamoff size = in ? (std::streamoff)in.tellg() : 0;
@@ -104,7 +111,7 @@ bool ParticleScriptCompiler::_stage(const wchar_t* p_define, const wchar_t* p_ou
         in.read(reinterpret_cast<char*>(r_spirv.data()), size);
         if (in) return true;
     }
-    r_result.errors.push_back({ 0, "Couldn't read the compiled shader" });
+    r_result.messages.push_back({ 0, "Couldn't read the compiled shader" });
     return false;
 }
 
@@ -117,7 +124,7 @@ ParticleScriptCompiler::Result ParticleScriptCompiler::compile(const std::string
     const std::filesystem::path directory = std::filesystem::temp_directory_path(ec) / ("hammerhead_script_" + std::to_string(GetCurrentProcessId()) + "_" + std::to_string(next++));
     std::filesystem::create_directories(directory, ec);
     if (!write_file_atomic(directory / "script.glsl", p_code + "\n")) {
-        result.errors.push_back({ 0, "Couldn't write a temporary file" });
+        result.messages.push_back({ 0, "Couldn't write a temporary file" });
         return result;
     }
     result.ok = _stage(L"-DPARTICLE_SPAWN", L"spawn.spv", directory, result.program.spawn, result)
@@ -145,13 +152,42 @@ void ParticleScriptCompiler::request(EditorContext& ctx, const ParticleAsset& p_
     const ParticleProgramCache::Entry* entry = programs.find(p_asset.guid);
     const ParticleProgram program = entry ? entry->program : ParticleProgram{};
     _write(ctx, p_asset, program);
+    state.wanted = false;
     if (program.matches(p_asset.code)) {
-        state.errors.clear();
+        if (p_asset.code.empty() || state.checked_hash != state.hash) state.messages.clear();
         state.failed_hash = 0;
         return;
     }
-    if (state.job.valid() || state.failed_hash == state.hash) return;
+    if (state.failed_hash == state.hash) return;
+    if (state.checked.matches(p_asset.code)) {
+        _install(ctx, state, state.checked);
+        return;
+    }
+    state.wanted = true;
+    if (state.job.valid()) return;
     state.job = std::async(std::launch::async, [code = p_asset.code] { return compile(code); });
+}
+
+void ParticleScriptCompiler::check(EditorContext& ctx, Guid p_guid, const std::string& p_code)
+{
+    if (!ctx.renderer || p_code.empty()) return;
+    State& state = states[p_guid];
+    const uint64_t hash = ParticleProgram::hash(p_code);
+    if (state.job.valid() || state.checked_hash == hash) return;
+    const ParticleProgramCache::Entry* entry = ctx.renderer->resources.particle_programs.find(p_guid);
+    if (entry && entry->program.matches(p_code)) {
+        state.messages.clear();
+        state.failed_hash = 0;
+        state.checked_hash = hash;
+        return;
+    }
+    state.job = std::async(std::launch::async, [code = p_code] { return compile(code); });
+}
+
+void ParticleScriptCompiler::_install(EditorContext& ctx, State& r_state, const ParticleProgram& p_program)
+{
+    if (!_write(ctx, r_state.asset, p_program)) r_state.messages.push_back({ 0, "Couldn't write the compiled script into the project" });
+    ctx.renderer->resources.particle_programs.set(r_state.asset.guid, ParticleProgram(p_program));
 }
 
 void ParticleScriptCompiler::tick(EditorContext& ctx)
@@ -160,15 +196,18 @@ void ParticleScriptCompiler::tick(EditorContext& ctx)
     for (auto& [guid, state] : states) {
         if (!state.job.valid() || state.job.wait_for(std::chrono::seconds(0)) != std::future_status::ready) continue;
         Result result = state.job.get();
-        if (result.program.source_hash != state.hash) {
+        if (state.wanted && result.program.source_hash != state.hash) {
             const ParticleAsset asset = state.asset;
             request(ctx, asset);
             continue;
         }
-        if (result.ok && !_write(ctx, state.asset, result.program)) result.errors.push_back({ 0, "Couldn't write the compiled script into the project" });
-        state.failed_hash = result.ok ? 0 : state.hash;
-        state.errors = std::move(result.errors);
-        if (result.ok) ctx.renderer->resources.particle_programs.set(guid, std::move(result.program));
+        const uint64_t hash = result.program.source_hash;
+        state.failed_hash = result.ok ? 0 : hash;
+        state.checked_hash = hash;
+        state.messages = std::move(result.messages);
+        state.checked = result.ok ? std::move(result.program) : ParticleProgram{};
+        if (state.wanted && result.ok) _install(ctx, state, state.checked);
+        state.wanted = false;
     }
 }
 
@@ -178,21 +217,28 @@ bool ParticleScriptCompiler::compiling(Guid p_guid) const
     return it != states.end() && it->second.job.valid();
 }
 
-const std::vector<ParticleScriptCompiler::Message>* ParticleScriptCompiler::errors(Guid p_guid) const
+bool ParticleScriptCompiler::failed(Guid p_guid) const
 {
     const auto it = states.find(p_guid);
-    return it == states.end() || it->second.errors.empty() ? nullptr : &it->second.errors;
+    return it != states.end() && it->second.failed_hash != 0;
+}
+
+const std::vector<ParticleScriptCompiler::Message>* ParticleScriptCompiler::messages(Guid p_guid) const
+{
+    const auto it = states.find(p_guid);
+    return it == states.end() || it->second.messages.empty() ? nullptr : &it->second.messages;
 }
 
 const char* ParticleScriptCompiler::status(const EditorContext& ctx, Guid p_guid, const std::string& p_code) const
 {
-    if (compiling(p_guid)) return "Compiling...";
     if (p_code.empty()) return "Built-in leaf motion";
-    const uint64_t hash = ParticleProgram::hash(p_code);
     const auto it = states.find(p_guid);
-    if (it != states.end() && it->second.failed_hash == hash) return "Compile failed";
+    if (compiling(p_guid)) return it->second.wanted ? "Compiling..." : "Checking...";
+    const uint64_t hash = ParticleProgram::hash(p_code);
+    if (it != states.end() && it->second.failed_hash == hash) return "Has errors";
     const ParticleProgramCache::Entry* entry = ctx.renderer ? ctx.renderer->resources.particle_programs.find(p_guid) : nullptr;
-    return entry && entry->program.source_hash == hash ? "Compiled" : "Compiles on save";
+    if (entry && entry->program.source_hash == hash) return "Compiled";
+    return it != states.end() && it->second.checked_hash == hash ? "No errors, save to apply" : "Compiles on save";
 }
 
 }

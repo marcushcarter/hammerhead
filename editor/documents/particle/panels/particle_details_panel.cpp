@@ -225,7 +225,7 @@ void ParticleDetailsPanel::draw_contents(EditorContext& ctx)
             if (ctx.open_editor_tab) ctx.open_editor_tab();
         }
         if (ctx.particle_scripts) {
-            if (ctx.particle_scripts->errors(tab->guid)) ui_warning("Compile failed: see the Script tab");
+            if (ctx.particle_scripts->failed(tab->guid)) ui_warning("Script has errors: see the Script tab");
             else ImGui::TextDisabled("%s", ctx.particle_scripts->status(ctx, tab->guid, a.code));
         }
     }

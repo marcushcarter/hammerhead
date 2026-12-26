@@ -109,7 +109,6 @@ void EditorTab::draw_header(EditorContext& ctx, ToolbarRow& r_row)
     Panel* p = shown();
     if (!p) return;
     AssetDocument& d = *document();
-    r_row.save(ctx, d);
     r_row.text((d.path.stem().string() + (d.dirty() ? "*" : "")).c_str());
     r_row.gap();
     p->draw_header(ctx, r_row);

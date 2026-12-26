@@ -105,13 +105,6 @@ void PropertiesPanel::_draw_asset(EditorContext& ctx)
     if (shown) {
         ResourceViewerPanel& viewer = *ctx.resource_viewer;
         viewer.draw_properties(ctx);
-        if (viewer.document) {
-            ui_spacing();
-            const bool dirty = viewer.dirty();
-            if (!dirty) ImGui::BeginDisabled();
-            if (ImGui::Button(ICON_FA_FLOPPY_DISK "  Save", ImVec2(-FLT_MIN, 0.0f))) viewer.save(ctx);
-            if (!dirty) ImGui::EndDisabled();
-        }
         ImGui::Dummy(ImVec2(0.0f, 0.0f));
     }
     ImGui::EndChild();

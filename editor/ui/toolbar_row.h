@@ -5,7 +5,6 @@
 namespace hh {
 
 struct EditorContext;
-struct EditorDocument;
 
 struct ToolbarRow
 {
@@ -31,7 +30,6 @@ struct ToolbarRow
     void end_menu();
     bool dropdown(const char* p_id, const char* p_preview, float p_width = 0.0f);
     void end_dropdown();
-    bool save(EditorContext& ctx, EditorDocument& r_window);
     void gap();
     void separator();
     void item(float p_width);

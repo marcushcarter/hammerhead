@@ -52,6 +52,7 @@ struct TexturesTab
 
     uint64_t _context_key = 0;
     Guid _listed;
+    char _search[128] = {};
     bool _keep_open = false;
     bool _sections_opened = false;
 

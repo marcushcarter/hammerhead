@@ -1,6 +1,5 @@
 #include <editor/tools/settings/editor_settings_tool.h>
 #include <editor/application/editor_settings.h>
-#include <editor/ui/toolbar_row.h>
 #include <editor/ui/ui_widgets.h>
 #include <drivers/windows/window_driver_win32.h>
 #include <imgui.h>
@@ -22,13 +21,7 @@ Error EditorSettingsTool::create(EditorContext& ctx)
 void EditorSettingsTool::on_update(EditorContext& ctx, float p_dt)
 {
     (void)p_dt;
-    layout.draw(ctx, [](EditorContext& r_ctx) {
-        ToolbarRow bar;
-        bar.begin();
-        bar.button(ICON_FA_FLOPPY_DISK "  Save", "Editor settings save automatically", false, false);
-        bar.end();
-        (void)r_ctx;
-    });
+    layout.draw(ctx, nullptr);
 }
 
 void EditorSettingsTool::_draw_display(EditorContext& ctx)

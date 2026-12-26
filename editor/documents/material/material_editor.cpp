@@ -8,11 +8,13 @@
 #include <editor/documents/document_manager.h>
 #include <editor/documents/material/material_document.h>
 #include <editor/documents/mesh/mesh_document.h>
+#include <editor/documents/particle/particle_document.h>
 #include <editor/documents/scene/editor_selection.h>
 #include <editor/ui/ui_widgets.h>
 #include <IconsFontAwesome6.h>
 #include <imgui_internal.h>
 #include <algorithm>
+#include <cfloat>
 #include <chrono>
 #include <cstdio>
 
@@ -169,6 +171,13 @@ MaterialEditor::MeshContext MaterialEditor::_mesh_context(EditorContext& ctx) co
 {
     MeshContext out;
     if (viewing_mesh) {
+        if (const ParticleDocument* particle = ctx.resource_viewer ? ctx.resource_viewer->particle() : nullptr) {
+            out.mesh = particle->guid;
+            if (particle->asset.material.valid()) out.materials.push_back(particle->asset.material);
+            out.in_viewer = true;
+            out.has_slots = false;
+            return out;
+        }
         const MeshDocument* mesh = ctx.resource_viewer ? ctx.resource_viewer->mesh() : nullptr;
         if (!mesh) return out;
         out.mesh = mesh->guid;
@@ -249,28 +258,39 @@ void MaterialEditor::_draw_properties(EditorContext& ctx)
     if (Panel* details = document->details()) details->draw_contents(ctx);
 
     ui_spacing();
-    const float gap = ImGui::GetStyle().ItemSpacing.x;
-    const float half = ImFloor((ImGui::GetContentRegionAvail().x - gap) * 0.5f);
     ImGui::BeginDisabled(!dirty());
-    const bool save_clicked = ImGui::Button(ICON_FA_FLOPPY_DISK "  Save##material", ImVec2(half, 0.0f));
-    ImGui::SameLine(0.0f, gap);
-    const bool revert_clicked = ImGui::Button(ICON_FA_ROTATE_LEFT "  Revert##material", ImVec2(half, 0.0f));
+    const bool revert_clicked = ImGui::Button(ICON_FA_ROTATE_LEFT "  Revert##material", ImVec2(-FLT_MIN, 0.0f));
     ImGui::EndDisabled();
-    if (save_clicked) save(ctx);
     if (revert_clicked) revert(ctx);
     ImGui::Dummy(ImVec2(0.0f, 0.0f));
 }
 
+std::vector<MaterialEditor::ListRow> MaterialEditor::_rows(EditorContext& ctx, const MeshContext& p_context) const
+{
+    std::vector<ListRow> rows;
+    const std::vector<Guid>& used = p_context.materials;
+    const auto is_used = [&](Guid p_guid) { return std::find(used.begin(), used.end(), p_guid) != used.end(); };
+    if (viewing_mesh) {
+        if (document && !is_used(document->guid)) rows.push_back({ document->guid });
+        for (const auto& d : parked) if (d->dirty() && !is_used(d->guid)) rows.push_back({ d->guid });
+    }
+    const char* search = viewing_mesh ? "" : _search;
+    for (size_t i = 0; i < used.size(); i++) {
+        if (*search && (!ctx.assets || !ctx.assets->matches(used[i], search))) continue;
+        rows.push_back({ used[i], p_context.has_slots ? (uint32_t)i : NO_SLOT });
+    }
+    if (viewing_mesh || !ctx.assets) return rows;
+    for (const Guid g : ctx.assets->list(AssetType::MATERIAL, search)) if (!is_used(g)) rows.push_back({ g });
+    return rows;
+}
+
 void MaterialEditor::_draw_list(EditorContext& ctx, const MeshContext& p_context)
 {
-    const std::vector<Guid>& slots = p_context.materials;
-    std::vector<Guid> extra;
-    const auto add_extra = [&](Guid p_guid) { if (std::find(slots.begin(), slots.end(), p_guid) == slots.end()) extra.push_back(p_guid); };
-    if (document) add_extra(document->guid);
-    for (const auto& d : parked) if (d->dirty()) add_extra(d->guid);
+    if (!viewing_mesh) ui_search_bar("##material_search", _search, sizeof(_search), -FLT_MIN);
+    const std::vector<ListRow> rows = _rows(ctx, p_context);
 
     const UiStyle& ui = ui_style();
-    const size_t count = extra.size() + slots.size();
+    const size_t count = rows.size();
     const float row_h = ImGui::GetFontSize() + ui.outliner.row_pad_y * 2.0f;
     const ImVec2 size(ImMax(1.0f, ImGui::GetContentRegionAvail().x), row_h * (float)LIST_ROWS);
 
@@ -282,20 +302,21 @@ void MaterialEditor::_draw_list(EditorContext& ctx, const MeshContext& p_context
     if (shown && count == 0) {
         ImGui::SetCursorPos(ImVec2(ui.space.lg, ui.space.lg));
         ImGui::PushTextWrapPos(size.x - ui.space.lg);
-        ImGui::TextDisabled("Select a mesh, or open a material from the Content Browser.");
+        ImGui::TextDisabled("%s", viewing_mesh ? "This asset has no materials" : *_search ? "No matches" : "No materials in this project");
         ImGui::PopTextWrapPos();
     } else if (shown) {
         const float width = ImGui::GetCurrentWindow()->InnerRect.GetWidth();
         const Guid active = document ? document->guid : Guid{};
         for (size_t i = 0; i < count; i++) {
-            const bool is_extra = i < extra.size();
-            const size_t slot = i - extra.size();
-            const Guid guid = is_extra ? extra[i] : slots[slot];
-            ImGui::SetCursorPos(ImVec2(0.0f, row_h * (float)i));
+            const Guid guid = rows[i].guid;
+            const float y = row_h * (float)i;
+            const bool reveal = guid == active && _listed != active;
+            if (!reveal && (y + row_h < ImGui::GetScrollY() || y > ImGui::GetScrollY() + size.y)) continue;
+            ImGui::SetCursorPos(ImVec2(0.0f, y));
             ImGui::PushID((int)i);
-            _draw_row(ctx, p_context, guid, is_extra ? NO_SLOT : (uint32_t)slot, (i & 1) == 0, width, row_h);
+            _draw_row(ctx, p_context, guid, rows[i].slot, (i & 1) == 0, width, row_h);
             ImGui::PopID();
-            if (guid == active && _listed != active) {
+            if (reveal) {
                 ImGui::ScrollToItem(ImGuiScrollFlags_KeepVisibleEdgeY | ImGuiScrollFlags_NoScrollParent);
                 _listed = active;
             }

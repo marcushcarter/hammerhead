@@ -29,6 +29,12 @@ struct MaterialEditor
         std::vector<Guid> materials;
         std::vector<std::string> slot_names;
         bool in_viewer = false;
+        bool has_slots = true;
+    };
+
+    struct ListRow {
+        Guid guid;
+        uint32_t slot = NO_SLOT;
     };
 
     std::unique_ptr<MaterialDocument> document;
@@ -42,6 +48,7 @@ struct MaterialEditor
     std::filesystem::path _pending_path;
     Guid _context_mesh;
     Guid _listed;
+    char _search[128] = {};
     bool _keep_open = false;
     bool _focused = false;
     bool _sections_opened = false;
@@ -72,6 +79,7 @@ struct MaterialEditor
     void _open_pending(EditorContext& ctx);
     void _drop_deleted(EditorContext& ctx);
     void _follow_context(EditorContext& ctx, const MeshContext& p_context);
+    std::vector<ListRow> _rows(EditorContext& ctx, const MeshContext& p_context) const;
     void _draw_list(EditorContext& ctx, const MeshContext& p_context);
     void _draw_row(EditorContext& ctx, const MeshContext& p_context, Guid p_guid, uint32_t p_slot, bool p_striped, float p_width, float p_row_h);
     void _draw_properties(EditorContext& ctx);

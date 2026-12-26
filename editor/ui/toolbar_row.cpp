@@ -259,13 +259,6 @@ void ToolbarRow::end_dropdown()
     ui_dropdown_pop_style();
 }
 
-bool ToolbarRow::save(EditorContext& ctx, EditorDocument& r_window)
-{
-    if (!button(ICON_FA_FLOPPY_DISK "  Save", "Save (Ctrl+S)", false, r_window.dirty())) return false;
-    r_window.save(ctx);
-    return true;
-}
-
 void ToolbarRow::gap()
 {
     x += ui_style().header.group_gap;

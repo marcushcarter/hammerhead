@@ -1,0 +1,34 @@
+[Particle]
+p.position = Where it is in the world, in meters
+p.velocity = How it moves, in meters per second
+p.rotation = Which way it faces, as a quaternion
+p.spin = How fast it turns around each axis, in radians per second
+p.age = Seconds since it spawned
+kill = Removes the particle right away
+size_of = Its size in meters, picked from the Size range
+
+[Motion]
+move = Applies velocity and spin. Call once per update, before collision
+wind_at = Wind velocity at a point, in meters per second
+drag = How much to slow down this frame, from 0 to 1. Same result at any frame rate
+rotate = Turns a direction by a rotation
+quat_mul = Combines two rotations: b first, then a
+
+[Collision]
+collision = Keeps it out of the ground and meshes as a ball. True while touching
+collision_flat = Same, but as a flat disc that can lie down. Best for leaves
+world_surface = Nearest surface to a point. Gives .normal and .distance
+
+[Random]
+random = New number from 0 to 1 on every call
+random3 = Three new numbers from 0 to 1
+random_range = New number between low and high
+random_disc = Random point in a flat circle of radius 1
+random_rotation = Random facing in any direction
+stable_random = Number from 0 to 1 that never changes for this particle. Change index for another
+
+[World]
+emitter.position = Center of the spawn area
+emitter.radius = Radius of the spawn area, in meters
+world.gravity = Gravity strength, in meters per second squared
+world.time = Seconds the simulation has been running

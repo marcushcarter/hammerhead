@@ -128,25 +128,25 @@ std::string Workspace::document_name() const
 
 bool Workspace::dirty() const
 {
-    if (!active_document && material_editor.takes_save()) return true;
-    if (!active_document && resource_viewer.inspecting && resource_viewer.dirty()) return true;
+    if (material_editor.any_dirty() || (project_settings->_created && project_settings->tool->dirty())) return true;
     if (active_document) return active_document->dirty();
-    const AssetDocument* edited = editor_tab.document();
-    return scene.dirty() || (edited && edited->dirty());
+    if (resource_viewer.dirty()) return true;
+    return !(viewing_asset && resource_viewer.inspecting) && scene.dirty();
 }
 
 Error Workspace::save(EditorContext& ctx)
 {
-    if (!active_document && material_editor.takes_save()) return material_editor.save(ctx);
-    if (active_document) return active_document->locked(ctx) ? Error::OK : active_document->save(ctx);
-    AssetDocument* edited = editor_tab.document();
-    if (!edited || (viewing_asset && resource_viewer.inspecting)) {
-        if (resource_viewer.inspecting && resource_viewer.dirty()) return resource_viewer.save(ctx);
-        return scene.save(ctx);
+    Error result = Error::OK;
+    const auto keep = [&](Error p_error) { if (result == Error::OK) result = p_error; };
+    material_editor.save_all(ctx);
+    if (project_settings->_created && project_settings->tool->dirty()) keep(project_settings->tool->save(ctx));
+    if (active_document) {
+        if (!active_document->locked(ctx)) keep(active_document->save(ctx));
+        return result;
     }
-    const Error saved = edited->dirty() ? edited->save(ctx) : Error::OK;
-    const Error scene_saved = scene.save(ctx);
-    return saved != Error::OK ? saved : scene_saved;
+    if (resource_viewer.dirty()) keep(resource_viewer.save(ctx));
+    if (!(viewing_asset && resource_viewer.inspecting)) keep(scene.save(ctx));
+    return result;
 }
 
 void Workspace::tick(EditorContext& ctx)

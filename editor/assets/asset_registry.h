@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <string>
 #include <unordered_map>
+#include <vector>
 
 namespace hh {
 
@@ -17,11 +18,12 @@ struct AssetRegistry
     };
 
     std::unordered_map<Guid, Entry> entries;
+    std::unordered_map<AssetType, std::vector<Guid>> by_name;
     std::filesystem::path root;
     bool dirty = false;
 
     void open(const std::filesystem::path& p_root) { root = p_root; dirty = true; }
-    void close() { entries.clear(); root.clear(); dirty = false; }
+    void close() { entries.clear(); by_name.clear(); root.clear(); dirty = false; }
     void request_rebuild() { dirty = true; }
     void tick() { if (dirty) _rebuild(); }
 
@@ -30,6 +32,9 @@ struct AssetRegistry
         return it == entries.end() ? nullptr : &it->second;
     }
 
+    std::vector<Guid> list(AssetType p_type, const char* p_search) const;
+    bool matches(Guid p_guid, const char* p_search) const;
+    void _sort();
     void _rebuild();
 };
 

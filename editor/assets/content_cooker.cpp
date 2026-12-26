@@ -116,7 +116,7 @@ void ContentCooker::_cook_particle(const Project& p_project, const std::filesyst
     bool failed = false;
     if (!program.matches(particle.code)) {
         ParticleScriptCompiler::Result built = ParticleScriptCompiler::compile(particle.code);
-        for (const ParticleScriptCompiler::Message& e : built.errors) log_write("Cook: '%s' line %u: %s", p_source.string().c_str(), e.line, e.text.c_str());
+        for (const ParticleScriptCompiler::Message& e : built.messages) log_write("Cook: '%s' line %u: %s", p_source.string().c_str(), e.line, e.text.c_str());
         if (built.ok) program = std::move(built.program);
         failed = !built.ok;
     }

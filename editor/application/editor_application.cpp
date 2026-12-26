@@ -79,7 +79,9 @@ Error EditorApplication::on_init()
         GetWindowsDirectoryW(windows, MAX_PATH);
         std::error_code ec;
         const std::filesystem::path mono = std::filesystem::path(windows) / "Fonts" / "consola.ttf";
-        if (std::filesystem::exists(mono, ec)) ui_style().font.mono = io.Fonts->AddFontFromFileTTF(mono.string().c_str(), ui_style().font.size);
+        ImFontConfig mono_cfg;
+        mono_cfg.PixelSnapH = true;
+        if (std::filesystem::exists(mono, ec)) ui_style().font.mono = io.Fonts->AddFontFromFileTTF(mono.string().c_str(), ui_style().font.size, &mono_cfg);
         io.Fonts->Build();
     }
 

@@ -7,11 +7,9 @@
 #include <core/rendering/renderer.h>
 #include <drivers/imgui/imgui_driver.h>
 #include <editor/assets/asset_registry.h>
-#include <editor/assets/resource_viewer_panel.h>
 #include <editor/assets/thumbnail_cache.h>
 #include <editor/documents/material/material_document.h>
 #include <editor/documents/material/material_editor.h>
-#include <editor/documents/particle/particle_document.h>
 #include <editor/ui/ui_style.h>
 #include <editor/ui/ui_widgets.h>
 #include <IconsFontAwesome6.h>
@@ -128,20 +126,9 @@ std::vector<TexturesTab::Row> TexturesTab::_rows(EditorContext& ctx, uint64_t& r
     if (!ctx.renderer || !ctx.material_editor) return rows;
     const MaterialEditor& editor = *ctx.material_editor;
     const MaterialEditor::MeshContext context = editor._mesh_context(ctx);
-    std::vector<Guid> materials = context.materials;
     r_key = context.mesh.value;
-    if (editor.viewing_mesh && ctx.resource_viewer) {
-        if (const ParticleDocument* p = ctx.resource_viewer->particle()) {
-            materials.push_back(p->asset.material);
-            r_key = p->guid.value;
-        }
-    }
-    if (materials.empty() && editor.document) {
-        materials.push_back(editor.document->guid);
-        r_key = editor.document->guid.value;
-    }
     const auto& loaded = ctx.renderer->resources.materials.by_guid;
-    for (const Guid g : materials) {
+    for (const Guid g : context.materials) {
         const auto it = loaded.find(g);
         if (it != loaded.end()) _add_material(rows, it->second.material);
     }
@@ -172,7 +159,15 @@ void TexturesTab::draw(EditorContext& ctx)
         }
     }
     _keep_open = false;
-    if (guid.valid() && std::none_of(rows.begin(), rows.end(), [&](const Row& r) { return r.guid == guid; })) rows.insert(rows.begin(), Row{ guid, {} });
+    const bool scoped = ctx.material_editor && ctx.material_editor->viewing_mesh;
+    if (!scoped && ctx.assets) {
+        const size_t used = rows.size();
+        for (const Guid g : ctx.assets->list(AssetType::TEXTURE, _search)) {
+            if (std::none_of(rows.begin(), rows.begin() + (ptrdiff_t)used, [&](const Row& r) { return r.guid == g; })) rows.push_back({ g, {} });
+        }
+        if (*_search) std::erase_if(rows, [&](const Row& r) { return !ctx.assets->matches(r.guid, _search); });
+    }
+    if (scoped && guid.valid() && std::none_of(rows.begin(), rows.end(), [&](const Row& r) { return r.guid == guid; })) rows.insert(rows.begin(), Row{ guid, {} });
 
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ui_style().panel.padding);
     const bool shown = ImGui::BeginChild("##texture_properties", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AlwaysUseWindowPadding);
@@ -200,6 +195,8 @@ void TexturesTab::draw(EditorContext& ctx)
 void TexturesTab::_draw_list(EditorContext& ctx, const std::vector<Row>& p_rows)
 {
     const UiStyle& ui = ui_style();
+    const bool scoped = ctx.material_editor && ctx.material_editor->viewing_mesh;
+    if (!scoped) ui_search_bar("##texture_search", _search, sizeof(_search), -FLT_MIN);
     const float row_h = ImGui::GetFontSize() + ui.outliner.row_pad_y * 2.0f;
     const ImVec2 size(ImMax(1.0f, ImGui::GetContentRegionAvail().x), row_h * (float)LIST_ROWS);
     ImGui::PushStyleColor(ImGuiCol_ChildBg, ui.color.text_field);
@@ -210,16 +207,19 @@ void TexturesTab::_draw_list(EditorContext& ctx, const std::vector<Row>& p_rows)
     if (shown && p_rows.empty()) {
         ImGui::SetCursorPos(ImVec2(ui.space.lg, ui.space.lg));
         ImGui::PushTextWrapPos(size.x - ui.space.lg);
-        ImGui::TextDisabled("Select a mesh, or open a texture from the Content Browser.");
+        ImGui::TextDisabled("%s", scoped ? "This asset has no textures" : *_search ? "No matches" : "No textures in this project");
         ImGui::PopTextWrapPos();
     } else if (shown) {
         const float width = ImGui::GetCurrentWindow()->InnerRect.GetWidth();
         for (size_t i = 0; i < p_rows.size(); i++) {
-            ImGui::SetCursorPos(ImVec2(0.0f, row_h * (float)i));
+            const float y = row_h * (float)i;
+            const bool reveal = p_rows[i].guid == guid && _listed != guid;
+            if (!reveal && (y + row_h < ImGui::GetScrollY() || y > ImGui::GetScrollY() + size.y)) continue;
+            ImGui::SetCursorPos(ImVec2(0.0f, y));
             ImGui::PushID((int)i);
             _draw_row(ctx, p_rows[i], (i & 1) == 0, width, row_h);
             ImGui::PopID();
-            if (p_rows[i].guid == guid && _listed != guid) {
+            if (reveal) {
                 ImGui::ScrollToItem(ImGuiScrollFlags_KeepVisibleEdgeY | ImGuiScrollFlags_NoScrollParent);
                 _listed = guid;
             }

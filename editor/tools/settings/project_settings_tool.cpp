@@ -1,7 +1,6 @@
 #include <editor/tools/settings/project_settings_tool.h>
 #include <editor/assets/asset_field.h>
 #include <editor/assets/import/icon_cooker.h>
-#include <editor/ui/toolbar_row.h>
 #include <editor/ui/ui_widgets.h>
 #include <core/project/project.h>
 #include <imgui.h>
@@ -43,12 +42,7 @@ Error ProjectSettingsTool::save(EditorContext& ctx)
 void ProjectSettingsTool::on_update(EditorContext& ctx, float p_dt)
 {
     (void)p_dt;
-    layout.draw(ctx, [this](EditorContext& r_ctx) {
-        ToolbarRow bar;
-        bar.begin();
-        bar.save(r_ctx, *this);
-        bar.end();
-    });
+    layout.draw(ctx, nullptr);
 }
 
 bool ProjectSettingsTool::_text_setting(const char* p_label, const char* p_hint, const char* p_tooltip, char* r_buf, std::string& r_value)

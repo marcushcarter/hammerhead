@@ -436,6 +436,14 @@ void UiStyle::_build_colors()
     color.asset_template = IM_COL32(92, 196, 214, 255);
     color.asset_particle = IM_COL32(232, 124, 72, 255);
 
+    color.code_keyword = IM_COL32(198, 134, 208, 255);
+    color.code_type = IM_COL32(86, 164, 226, 255);
+    color.code_number = IM_COL32(181, 206, 148, 255);
+    color.code_comment = IM_COL32(76, 106, 64, 255);
+    color.code_preprocessor = IM_COL32(150, 150, 158, 255);
+    color.code_helper = IM_COL32(240, 176, 96, 255);
+    color.code_builtin = IM_COL32(220, 218, 160, 255);
+
     color.overlay = ui_hex(0x16181b99);
     color.overlay_hover = ui_hex_over(0xffffff1a, p.VIEWPORT_BACK);
     color.overlay_active = ui_hex(p.ACCENT);

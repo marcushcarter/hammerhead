@@ -225,6 +225,14 @@ struct UiStyle
         ImU32 asset_template;
         ImU32 asset_particle;
 
+        ImU32 code_keyword;
+        ImU32 code_type;
+        ImU32 code_number;
+        ImU32 code_comment;
+        ImU32 code_preprocessor;
+        ImU32 code_helper;
+        ImU32 code_builtin;
+
         ImU32 overlay;
         ImU32 overlay_hover;
         ImU32 overlay_active;
