@@ -212,6 +212,19 @@ std::vector<DockLayout::Target> DockLayout::_targets() const
     return out;
 }
 
+TabEdge DockLayout::_tab_edge(DockZone p_zone)
+{
+    if (p_zone == DockZone::BOTTOM) return TabEdge::TOP;
+    return p_zone == DockZone::LEFT_TOP || p_zone == DockZone::LEFT_BOTTOM ? TabEdge::RIGHT : TabEdge::LEFT;
+}
+
+float DockLayout::_min_height(DockZone p_zone)
+{
+    const Panel* panel = _occupant(p_zone);
+    const bool side = panel && _tab_edge(p_zone) != TabEdge::TOP;
+    return ui_style().dock.min_side + (side ? PanelTabs::height(panel->tab_count) : 0.0f);
+}
+
 void DockLayout::_draw_drag()
 {
     if (!_dragging) return;
@@ -284,6 +297,7 @@ void DockLayout::_draw_well(EditorContext& ctx, DockZone p_zone, Rect p_rect)
     ImGui::PushID(to_string(p_zone));
     const bool lock = document && document_locked;
     PanelHeaderResult res;
+    panel->tab_edge = _tab_edge(p_zone);
     if (lock) ImGui::BeginDisabled();
     panel_frame(ctx, *panel, r.min, r.max, true, &res);
     if (lock) ImGui::EndDisabled();
@@ -313,13 +327,19 @@ void DockLayout::_draw_column(EditorContext& ctx, DockZone p_top, DockZone p_bot
         return;
     }
     const float h = ImMax(1.0f, p_rect.max.y - p_rect.min.y);
-    const float min_r = ImMin(0.5f, ui_style().dock.min_side / h);
-    r_split = ImClamp(r_split, min_r, 1.0f - min_r);
-    float split = p_rect.min.y + ImFloor(h * r_split);
+    const float min_top = _min_height(p_top);
+    const float min_bottom = _min_height(p_bottom);
+    const bool fits = min_top + min_bottom <= h;
+    const float lo = fits ? min_top : ImFloor(h * min_top / (min_top + min_bottom));
+    const float hi = fits ? h - min_bottom : lo;
+    float top_h = ImClamp(ImFloor(h * r_split + 0.5f), lo, hi);
+    if (h * r_split < lo - 1.0f || h * r_split > hi + 1.0f) r_split = top_h / h;
+    float split = p_rect.min.y + top_h;
     const SplitterState s = ui_edge_splitter(p_id, SplitAxis::Y, ImVec2(p_rect.min.x, split), ImVec2(p_rect.max.x, split));
     if (s.active) {
-        r_split = ImClamp(r_split + s.delta / h, min_r, 1.0f - min_r);
-        split = p_rect.min.y + ImFloor(h * r_split);
+        top_h = ImClamp(ImFloor(top_h + s.delta), lo, hi);
+        r_split = top_h / h;
+        split = p_rect.min.y + top_h;
     }
     _draw_well(ctx, p_top, { p_rect.min, ImVec2(p_rect.max.x, split) });
     _draw_well(ctx, p_bottom, { ImVec2(p_rect.min.x, split), p_rect.max });

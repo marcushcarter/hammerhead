@@ -491,6 +491,7 @@ void GraphViewPanel::_draw_lanes(ImVec2 p_origin, float p_width)
 void GraphViewPanel::draw_contents(EditorContext& ctx)
 {
     const UiStyle& ui = ui_style();
+    _drawn_frame = ImGui::GetFrameCount();
     _draw_toolbar(ctx);
     if (!paused) _capture(ctx);
     if (sections[CPU_SECTION].length <= 0.0) {

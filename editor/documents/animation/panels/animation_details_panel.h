@@ -12,7 +12,7 @@ struct AnimationDetailsPanel : Panel
 
     void _draw_warnings(EditorContext& ctx);
     void _draw_events();
-    void _draw_curves();
+    void _draw_curves(EditorContext& ctx);
     void draw_contents(EditorContext& ctx) override;
 };
 

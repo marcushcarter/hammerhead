@@ -12,7 +12,8 @@ struct AnimationTimelinePanel : Panel
     float _track_min = 0.0f;
     float _track_max = 0.0f;
 
-    const char* name() const override { return ICON_FA_FILM "  Timeline"; }
+    const char* name() const override { return "Timeline"; }
+    const char* icon() const override { return ICON_FA_FILM; }
     PanelSlot slot() const override { return PanelSlot::BOTTOM; }
 
     void _draw_strip(ImVec2 p_min, ImVec2 p_max);

@@ -87,6 +87,8 @@ struct DockLayout
     void _move(Panel* p_panel, DockZone p_zone);
 
     std::vector<Target> _targets() const;
+    static TabEdge _tab_edge(DockZone p_zone);
+    float _min_height(DockZone p_zone);
     void _draw_drag();
     void _draw_menu(DockZone p_zone, Panel& r_panel);
     void _draw_well(EditorContext& ctx, DockZone p_zone, Rect p_rect);

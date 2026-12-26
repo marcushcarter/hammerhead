@@ -181,14 +181,14 @@ void TexturesTab::draw(EditorContext& ctx)
         if (!_sections_opened) {
             _sections_opened = true;
             _open_section("Textures");
-            _open_section("Preview");
             _open_section("Info");
+            _open_section("Preview");
         }
         ui_field_push_style();
         if (ui_category("Textures")) _draw_list(ctx, rows);
         if (guid.valid()) {
-            if (ui_category("Preview")) _draw_preview(ctx);
             if (ui_category("Info")) _draw_info(ctx);
+            if (ui_category("Preview")) _draw_preview(ctx);
         }
         ui_category_flush();
         ui_field_pop_style();
@@ -304,7 +304,9 @@ void TexturesTab::_draw_preview(EditorContext& ctx)
     const float button = ImFloor(ImGui::GetFrameHeight());
     const float width = ImFloor(ImGui::GetContentRegionAvail().x - button - ui.space.xs);
     const float aspect = (float)texture->image.extent.height / (float)texture->image.extent.width;
-    const float height = ImFloor(ImClamp(width * aspect, button * 4.0f, ImMax(ImGui::GetFontSize() * PREVIEW_HEIGHT_EMS, button * 4.0f)));
+    const float fitted = ImClamp(width * aspect, button * 4.0f, ImMax(ImGui::GetFontSize() * PREVIEW_HEIGHT_EMS, button * 4.0f));
+    const float below = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y * 3.0f + ui.panel_box.body_pad_y;
+    const float height = ImFloor(ImMax(fitted, ImGui::GetContentRegionAvail().y - below));
     const ImVec2 cursor = ImGui::GetCursorScreenPos();
     const ImVec2 min(ImFloor(cursor.x), ImFloor(cursor.y));
     const ImVec2 max(min.x + width, min.y + height);

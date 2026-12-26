@@ -50,8 +50,10 @@ struct GraphViewPanel : Panel
 
     bool panning = false;
     bool paused = false;
+    int32_t _drawn_frame = -10;
 //     bool show_workers = false;
 
+    bool visible() const { return ImGui::GetFrameCount() - _drawn_frame <= 1; }
     bool _lane_visible(uint32_t p_lane) const;
     static uint32_t _section(uint32_t p_lane) { return p_lane == GPU_LANE ? GPU_SECTION : CPU_SECTION; }
     float _lane_height(uint32_t p_lane) const;
@@ -66,8 +68,8 @@ struct GraphViewPanel : Panel
     void _draw_lanes(ImVec2 p_origin, float p_width);
     void _handle_input(ImVec2 p_origin, float p_width);
 
-    const char* name() const override { return "Graph View 1"; }
-    const char* icon() const override { return ICON_FA_DIAGRAM_PROJECT; }
+    const char* name() const override { return "Profiler"; }
+    const char* icon() const override { return ICON_FA_CHART_SIMPLE; }
     void draw_contents(EditorContext& ctx) override;
 };
 

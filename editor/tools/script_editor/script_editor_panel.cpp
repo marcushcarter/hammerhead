@@ -21,19 +21,10 @@ void ScriptEditorPanel::add_script(ParticleDocument& r_document)
     if (r_document.asset.code.empty()) r_document.asset.code = ParticleProgram::default_code();
 }
 
-bool ScriptEditorPanel::takes_save(EditorContext& ctx) const
-{
-    return _focused && ImGui::GetFrameCount() - _drawn_frame <= 1 && particle(ctx);
-}
-
 void ScriptEditorPanel::draw_header(EditorContext& ctx, ToolbarRow& r_row)
 {
     ParticleDocument* p = particle(ctx);
-    if (!p) return;
-    r_row.save(ctx, *p);
-    r_row.text((p->path.stem().string() + (p->dirty() ? "*" : "")).c_str());
-    r_row.gap();
-    if (ctx.particle_scripts) r_row.text(ctx.particle_scripts->status(ctx, p->guid, p->asset.code));
+    if (p && ctx.particle_scripts) r_row.text(ctx.particle_scripts->status(ctx, p->guid, p->asset.code));
 }
 
 int ScriptEditorPanel::_on_text(ImGuiInputTextCallbackData* p_data)
@@ -143,8 +134,6 @@ void ScriptEditorPanel::_draw_empty(ParticleDocument* p_document)
 void ScriptEditorPanel::draw_contents(EditorContext& ctx)
 {
     const UiStyle& ui = ui_style();
-    _drawn_frame = ImGui::GetFrameCount();
-    _focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows);
     ParticleDocument* p = particle(ctx);
     if (!p) {
         _draw_empty(nullptr);

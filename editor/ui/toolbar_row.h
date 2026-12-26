@@ -26,6 +26,7 @@ struct ToolbarRow
     float icon_width() const;
     float remaining() const;
     bool button(const char* p_label, const char* p_tooltip = nullptr, bool p_active = false, bool p_enabled = true);
+    bool tab(const char* p_icon, const char* p_name, bool p_active);
     bool menu(const char* p_label, bool p_enabled = true);
     void end_menu();
     bool dropdown(const char* p_id, const char* p_preview, float p_width = 0.0f);

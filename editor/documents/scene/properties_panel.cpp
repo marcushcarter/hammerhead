@@ -2,6 +2,7 @@
 #include <editor/viewport/viewport_windows.h>
 #include <editor/application/editor_settings.h>
 #include <editor/application/editor_context.h>
+#include <editor/ui/toolbar_row.h>
 #include <editor/ui/ui_style.h>
 #include <editor/ui/ui_widgets.h>
 #include <editor/assets/asset_drag_payload.h>
@@ -128,9 +129,8 @@ void PropertiesPanel::_sync_tab(EditorContext& ctx)
     else if (!ctx.selection->empty() && !_stays(tab)) tab = PropertiesTab::ENTITY;
 }
 
-void PropertiesPanel::_draw_tabs(EditorContext& ctx, ImVec2 p_min, ImVec2 p_max)
+void PropertiesPanel::_draw_tabs(EditorContext& ctx, PanelTabs* r_side, ToolbarRow* r_row)
 {
-    const UiStyle& ui = ui_style();
     struct Tab { PropertiesTab tab; const char* icon; const char* tip; };
     static constexpr Tab TABS[] = {
         { PropertiesTab::SCENE, ICON_FA_EARTH_AMERICAS, "Scene" },
@@ -140,17 +140,13 @@ void PropertiesPanel::_draw_tabs(EditorContext& ctx, ImVec2 p_min, ImVec2 p_max)
         { PropertiesTab::MATERIAL, ICON_FA_PALETTE, "Materials" },
         { PropertiesTab::TEXTURE, ICON_FA_IMAGE, "Textures" },
     };
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(p_min, p_max, ui.color.header, ui.dock.rounding, ImDrawFlags_RoundCornersBottomLeft);
     const bool has_asset = ctx.resource_viewer && ctx.resource_viewer->document;
-    const float size = p_max.x - p_min.x - ui.space.xxs * 2.0f;
-    float y = p_min.y + ui.space.xxs;
+    tab_count = 0;
     for (const Tab& t : TABS) {
         if (t.tab == PropertiesTab::ASSET && !has_asset) continue;
-        const ImVec2 a(p_min.x + ui.space.xxs, y);
-        y = a.y + size + ui.space.xxs;
+        tab_count++;
         ImGui::PushID((int)t.tab);
-        if (ui_side_tab(a, size, t.icon, t.tip, tab == t.tab)) {
+        if (r_side ? r_side->tab(t.icon, t.tip, tab == t.tab) : r_row->tab(t.icon, t.tip, tab == t.tab)) {
             tab = t.tab;
             if (ctx.resource_viewer && !_stays(t.tab)) {
                 if (t.tab == PropertiesTab::ASSET) ctx.resource_viewer->inspect(ctx);
@@ -215,17 +211,22 @@ void PropertiesPanel::_draw_world(EditorContext& ctx, bool p_scene)
     ui_field_pop_style();
 }
 
+void PropertiesPanel::draw_header(EditorContext& ctx, ToolbarRow& r_row)
+{
+    if (tab_edge == TabEdge::TOP) _draw_tabs(ctx, nullptr, &r_row);
+}
+
 void PropertiesPanel::draw_contents(EditorContext& ctx)
 {
     const UiStyle& ui = ui_style();
     _sync_tab(ctx);
-    const ImVec2 o = ImGui::GetCursorScreenPos();
-    const ImVec2 avail = ImGui::GetContentRegionAvail();
-    const float strip = ui.dock.header_height;
-    _draw_tabs(ctx, o, ImVec2(o.x + strip, o.y + avail.y));
-    ImGui::SetCursorScreenPos(ImVec2(o.x + strip, o.y));
+    PanelTabs tabs;
+    tabs.begin(tab_edge);
+    if (tab_edge != TabEdge::TOP) _draw_tabs(ctx, &tabs, nullptr);
+    if (!tabs.body_visible()) return;
+    ImGui::SetCursorScreenPos(tabs.body_min);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, ui.space.xxs));
-    const bool shown = ImGui::BeginChild("##tab_body", ImVec2(ImMax(1.0f, avail.x - strip), avail.y), ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    const bool shown = ImGui::BeginChild("##tab_body", tabs.body_size, ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleVar();
     if (shown) {
         switch (tab) {

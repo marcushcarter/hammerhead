@@ -31,7 +31,7 @@ struct StackPanel : Panel
     const char* icon() const override { return _icon; }
     ImVec2 window_padding() const override { return ImVec2(0.0f, 0.0f); }
     ImGuiWindowFlags window_flags() const override { return ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse; }
-    void _draw_tabs(ImVec2 p_min, ImVec2 p_max);
+    void _draw_tabs(PanelTabs* r_side, ToolbarRow* r_row);
     void draw_header(EditorContext& ctx, ToolbarRow& r_row) override;
     void draw_contents(EditorContext& ctx) override;
 };

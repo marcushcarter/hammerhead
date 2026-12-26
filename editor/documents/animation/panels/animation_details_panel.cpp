@@ -78,7 +78,7 @@ void AnimationDetailsPanel::_draw_events()
     }
 }
 
-void AnimationDetailsPanel::_draw_curves()
+void AnimationDetailsPanel::_draw_curves(EditorContext& ctx)
 {
     std::vector<ClipCurve>& curves = tab->curves;
     const float duration = tab->clip.duration;
@@ -128,6 +128,7 @@ void AnimationDetailsPanel::_draw_curves()
                 if (ImGui::Button("Show in Timeline", ImVec2(-FLT_MIN, 0.0f))) {
                     tab->graph = ClipGraph::CURVE;
                     tab->graph_curve = i;
+                    if (ctx.open_editor_tab) ctx.open_editor_tab();
                 }
                 ui_property_grid_end();
             }
@@ -221,7 +222,7 @@ void AnimationDetailsPanel::draw_contents(EditorContext& ctx)
     }
 
     if (ui_category("Events")) _draw_events();
-    if (ui_category("Curves")) _draw_curves();
+    if (ui_category("Curves")) _draw_curves(ctx);
 
     ui_category_flush();
     _draw_warnings(ctx);

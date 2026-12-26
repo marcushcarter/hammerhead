@@ -101,7 +101,7 @@ void CpuProfiler::zone_end()
     Lane* l = t_lane;
     if (!l || l->depth == 0) return;
     const uint32_t d = --l->depth;
-    if (d >= MAX_DEPTH || !enabled.load(std::memory_order_relaxed)) return;
+    if (d >= MAX_DEPTH || (!(l->stack_flags[d] & FLAG_WAIT) && !enabled.load(std::memory_order_relaxed))) return;
 
     const Zone z{ l->stack_name[d], l->stack_begin[d], now(), l->index, (uint8_t)d, l->stack_flags[d], l->stack_category[d], l->stack_args[d] };
     std::lock_guard lock(l->mutex);
@@ -126,7 +126,7 @@ void CpuProfiler::fiber_suspend(FiberZones& r_zones)
         r_zones.name[d] = l->stack_name[d];
         r_zones.flags[d] = l->stack_flags[d];
         r_zones.category[d] = l->stack_category[d];
-        if (record) l->pending.push_back({ l->stack_name[d], l->stack_begin[d], t, l->index, (uint8_t)d, l->stack_flags[d], l->stack_category[d], {} });
+        if (record || (l->stack_flags[d] & FLAG_WAIT)) l->pending.push_back({ l->stack_name[d], l->stack_begin[d], t, l->index, (uint8_t)d, l->stack_flags[d], l->stack_category[d], {} });
     }
 }
 

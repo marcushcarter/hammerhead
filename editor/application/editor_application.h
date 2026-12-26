@@ -129,7 +129,6 @@ struct EditorApplication : Application
     void _top_bar_caption_buttons(ImVec2 p_origin, float p_width, float p_height);
 
     bool wants_docking() const override { return false; }
-    bool wants_profiling() const override { return true; }
     bool wants_custom_titlebar() const override { return false; }
     bool should_tick_game() const override { return false; }
     bool loads_authoring_assets() const override { return true; }

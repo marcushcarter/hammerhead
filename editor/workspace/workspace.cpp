@@ -32,8 +32,8 @@ void Workspace::initialize()
     editor_settings = std::make_unique<ToolPanel>(std::make_unique<EditorSettingsTool>(), "Editor Settings", ICON_FA_GEAR);
     project_settings = std::make_unique<ToolPanel>(std::make_unique<ProjectSettingsTool>(), "Project Settings", ICON_FA_WRENCH);
     workbench.add(&content, false);
+    workbench.add(&editor_tab, false);
     workbench.add(&graph_view, false);
-    workbench.add(&script_editor, false);
     layout.add(&workbench, DockZone::BOTTOM);
     _default_slots = layout.slots;
 }
@@ -90,6 +90,7 @@ void Workspace::reset_layout()
 void Workspace::_release_tools(EditorContext& ctx)
 {
     resource_viewer.release(ctx);
+    editor_tab.reset();
     material_editor.release(ctx);
     textures.release(ctx);
     particle_scripts.release();
@@ -129,22 +130,30 @@ bool Workspace::dirty() const
 {
     if (!active_document && material_editor.takes_save()) return true;
     if (!active_document && resource_viewer.inspecting && resource_viewer.dirty()) return true;
-    return active_document ? active_document->dirty() : scene.dirty();
+    if (active_document) return active_document->dirty();
+    const AssetDocument* edited = editor_tab.document();
+    return scene.dirty() || (edited && edited->dirty());
 }
 
 Error Workspace::save(EditorContext& ctx)
 {
-    if (script_editor.takes_save(ctx)) return resource_viewer.save(ctx);
     if (!active_document && material_editor.takes_save()) return material_editor.save(ctx);
     if (active_document) return active_document->locked(ctx) ? Error::OK : active_document->save(ctx);
-    if (resource_viewer.inspecting && resource_viewer.dirty()) return resource_viewer.save(ctx);
-    return scene.save(ctx);
+    AssetDocument* edited = editor_tab.document();
+    if (!edited || (viewing_asset && resource_viewer.inspecting)) {
+        if (resource_viewer.inspecting && resource_viewer.dirty()) return resource_viewer.save(ctx);
+        return scene.save(ctx);
+    }
+    const Error saved = edited->dirty() ? edited->save(ctx) : Error::OK;
+    const Error scene_saved = scene.save(ctx);
+    return saved != Error::OK ? saved : scene_saved;
 }
 
 void Workspace::tick(EditorContext& ctx)
 {
     _sync_documents(ctx);
     _restore_tabs(ctx);
+    editor_tab.tick(ctx);
     resource_viewer.sync_inspect(ctx);
     material_editor.viewing_mesh = viewing_asset && !active_document;
     material_editor.tick(ctx);

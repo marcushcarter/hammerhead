@@ -77,7 +77,7 @@ struct EditorContext
     std::function<void()> save_all_callback;
     std::function<void(const std::vector<std::filesystem::path>&)> reload_asset_documents;
     std::function<bool(AssetType, Guid, const std::filesystem::path&)> view_asset;
-    std::function<void()> open_script_editor;
+    std::function<void()> open_editor_tab;
     std::function<void(std::function<void()>)> reload_project_callback;
 
     std::function<bool(const std::filesystem::path&)> run_is_running;

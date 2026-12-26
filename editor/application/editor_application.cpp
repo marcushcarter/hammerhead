@@ -139,7 +139,7 @@ Error EditorApplication::on_init()
     _ctx.material_editor = &workspace.material_editor;
     _ctx.particle_scripts = &workspace.particle_scripts;
     _ctx.textures = &workspace.textures;
-    _ctx.open_script_editor = [this] { workspace.workbench.open(&workspace.script_editor); };
+    _ctx.open_editor_tab = [this] { workspace.editor_tab.open(); };
     _ctx.open_project_callback = [this](const std::filesystem::path& p_root) { open_project(p_root); };
     _ctx.close_project_callback = [this] { close_project(); };
     _ctx.save_all_callback = [this] { save_all(); };
@@ -323,6 +323,9 @@ void EditorApplication::on_update(float p_dt)
     _draw_top_bar();
     _update_window_title();
     cpu.zone_end();
+
+    profiling.enabled = workspace.graph_view.visible();
+    cpu.enabled = profiling.enabled;
 
     EditorContext& ctx = _context();
     if (project.loaded()) {

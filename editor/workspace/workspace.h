@@ -10,6 +10,7 @@
 #include <editor/layout/dock_layout.h>
 #include <editor/layout/stack_panel.h>
 #include <editor/modes/editor_mode.h>
+#include <editor/workspace/editor_tab.h>
 #include <editor/workspace/viewport_panel.h>
 #include <editor/tools/gpu_profiler_panel.h>
 #include <editor/tools/graph_view_panel.h>
@@ -40,6 +41,7 @@ struct Workspace
     BuildPanel build;
     GraphViewPanel graph_view;
     ScriptEditorPanel script_editor;
+    EditorTab editor_tab{ *this };
     ParticleScriptCompiler particle_scripts;
     GpuProfilerPanel gpu_profiler;
     MemoryPanel memory;

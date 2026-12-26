@@ -143,6 +143,28 @@ bool ToolbarRow::button(const char* p_label, const char* p_tooltip, bool p_activ
     return pressed && p_enabled;
 }
 
+bool ToolbarRow::tab(const char* p_icon, const char* p_name, bool p_active)
+{
+    const UiStyle& ui = ui_style();
+    const float h = ImGui::GetFrameHeight();
+    const float text_w = ImGui::CalcTextSize(p_name).x;
+    const ImVec2 p(x, _row_y());
+    const ImVec2 bmax(p.x + h + text_w + ui.header.menu_pad_x, p.y + h);
+    x = bmax.x + ui.header.item_gap;
+
+    ImGui::SetCursorScreenPos(p);
+    const bool pressed = ImGui::InvisibleButton("##tab", ImVec2(bmax.x - p.x, h));
+    const bool hovered = ImGui::IsItemHovered();
+    const bool on = p_active || pressed;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    if (on) dl->AddRectFilled(p, bmax, ui.color.selection, ui.radius.md);
+    else if (hovered) dl->AddRectFilled(p, bmax, ui.color.header_hover, ui.radius.md);
+    const ImU32 color = on ? ui.color.text_hi : ui.color.text_dim;
+    ui_text_centered(dl, p, ImVec2(p.x + h, bmax.y), color, p_icon);
+    dl->AddText(ImVec2(p.x + h, ImFloor(p.y + (h - ImGui::GetFontSize()) * 0.5f)), color, p_name);
+    return pressed;
+}
+
 bool ToolbarRow::menu(const char* p_label, bool p_enabled)
 {
     const UiStyle& ui = ui_style();

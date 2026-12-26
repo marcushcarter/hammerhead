@@ -222,10 +222,10 @@ void ParticleDetailsPanel::draw_contents(EditorContext& ctx)
     if (ui_category("Script")) {
         if (ImGui::Button(a.code.empty() ? ICON_FA_PLUS "  Add Script###script" : ICON_FA_CODE "  Edit Script###script", ImVec2(-FLT_MIN, 0.0f))) {
             ScriptEditorPanel::add_script(*tab);
-            if (ctx.open_script_editor) ctx.open_script_editor();
+            if (ctx.open_editor_tab) ctx.open_editor_tab();
         }
         if (ctx.particle_scripts) {
-            if (ctx.particle_scripts->errors(tab->guid)) ui_warning("Compile failed: see the Script Editor");
+            if (ctx.particle_scripts->errors(tab->guid)) ui_warning("Compile failed: see the Script tab");
             else ImGui::TextDisabled("%s", ctx.particle_scripts->status(ctx, tab->guid, a.code));
         }
     }

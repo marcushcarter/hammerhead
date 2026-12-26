@@ -24,12 +24,13 @@ struct PropertiesPanel : Panel
 
     static bool _stays(PropertiesTab p_tab) { return p_tab == PropertiesTab::MATERIAL || p_tab == PropertiesTab::TEXTURE; }
     void _sync_tab(EditorContext& ctx);
-    void _draw_tabs(EditorContext& ctx, ImVec2 p_min, ImVec2 p_max);
+    void _draw_tabs(EditorContext& ctx, PanelTabs* r_side, ToolbarRow* r_row);
     void _draw_asset(EditorContext& ctx);
     void _draw_game(EditorContext& ctx);
     void _draw_world(EditorContext& ctx, bool p_scene);
     void _draw_scene(EditorContext& ctx, Scene& world);
     void _draw_entity(EditorContext& ctx, Scene& world, Entity selected);
+    void draw_header(EditorContext& ctx, ToolbarRow& r_row) override;
     void draw_contents(EditorContext& ctx) override;
 };
 
