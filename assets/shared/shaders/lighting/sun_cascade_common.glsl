@@ -14,6 +14,7 @@ const uint SUN_CASCADE_KINDS = 4u;
 const uint SUN_CASCADE_SLOT_SHIFT = 8u;
 const uint SUN_CASCADE_LOCAL_MASK = (1u << SUN_CASCADE_SLOT_SHIFT) - 1u;
 const uint SUN_CASCADE_SPILL_STRIDE = 128u * 1024u;
+const uint SUN_CASCADE_SOLID_BIT = 0x80000000u;
 const vec4 SUN_CASCADE_REJECT = vec4(2.0, 2.0, 2.0, 1.0);
 
 struct SunCascadeDraw {

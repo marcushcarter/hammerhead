@@ -24,11 +24,24 @@ layout(push_constant) uniform Push {
     uint work_capacity;
     float px_per_unit;
     float player_lod_density;
+    float shadow_range;
 } pc;
 
 const uint SKIN_WORK_PREV = 0x80000000u;
+const uint SKIN_WORK_HAIR = 0x40000000u;
+const uint SKIN_WORK_SHADOW = 0x20000000u;
+
+uint shadow_lod_pick(SkinInstance p_skin, Mesh p_mesh, mat4 p_model, float p_scale, uint p_lod) {
+    if (skin_view_split(p_skin) || p_skin.shadow_box_base <= p_skin.shadow_base || p_lod + 1u >= p_mesh.lod_count) return SKIN_SLOT_NONE;
+    const vec3 center = (p_model * vec4(p_skin.box_min + p_skin.box_extent * 0.5, 1.0)).xyz;
+    if (length(center - pc.camera.position.xyz) - length(p_skin.box_extent) * 0.5 * p_scale >= pc.shadow_range) return SKIN_SLOT_NONE;
+    if ((pc.geometry.lods.data[p_mesh.lod_base + p_lod + 1u].flags & LOD_FLAG_PROXY) != 0u) return SKIN_SLOT_NONE;
+    const uint lod = lod_drawable(pc.geometry, p_mesh, p_lod + 1u);
+    return lod > p_lod ? lod : SKIN_SLOT_NONE;
+}
 
 shared uint s_lod;
+shared uint s_shadow_lod;
 shared uint s_prev_flag;
 
 void main() {
@@ -43,6 +56,7 @@ void main() {
 
     if (gl_LocalInvocationIndex == 0u) {
         s_lod = SKIN_SLOT_NONE;
+        s_shadow_lod = SKIN_SLOT_NONE;
         const mat4 model = pc.transforms.data[instance.transform_id].curr_mtx;
         const float scale = transform_max_scale(model);
         if (!frustum_cull_box(pc.camera, model, skin.box_min, skin.box_extent)) {
@@ -55,8 +69,9 @@ void main() {
                 const SkinState prev = pc.states.data[prev_index];
                 const bool prev_ok = (skin.joint_count & SKIN_DISCONTINUOUS) == 0u && prev.frame + 1u == cache.frame && prev.lod == lod;
                 const SkinQuant quant = skin_quant(skin);
-                pc.states.data[curr_index] = SkinState(quant.lo, cache.frame, quant.extent, lod);
-                if (!prev_ok) pc.states.data[prev_index] = SkinState(quant.lo, cache.frame - 1u, quant.extent, lod);
+                s_shadow_lod = shadow_lod_pick(skin, mesh, model, scale, lod);
+                pc.states.data[curr_index] = SkinState(quant.lo, cache.frame, quant.extent, lod, s_shadow_lod);
+                if (!prev_ok) pc.states.data[prev_index] = SkinState(quant.lo, cache.frame - 1u, quant.extent, lod, SKIN_SLOT_NONE);
                 s_lod = lod;
                 s_prev_flag = prev_ok ? 0u : SKIN_WORK_PREV;
             }
@@ -67,11 +82,25 @@ void main() {
     if (lod_index == SKIN_SLOT_NONE) return;
 
     const MeshLod lod = pc.geometry.lods.data[mesh.lod_base + lod_index];
-    for (uint p = 0u; p < lod.page_count; p++) {
+    const uint page_count = lod.page_count;
+    const uint hair_first = skin.hair_base == SKIN_HAIR_NONE ? lod.page_count : lod.page_count - lod_hair_pages(lod);
+    for (uint p = 0u; p < page_count; p++) {
         const uvec2 page = pc.geometry.page_meshlets.data[mesh.page_base + lod.page_first + p];
+        const uint hair_flag = p >= hair_first ? SKIN_WORK_HAIR : 0u;
         for (uint k = gl_LocalInvocationIndex; k < page.y; k += gl_WorkGroupSize.x) {
             const uint slot = atomicAdd(pc.work.count, 1u);
-            if (slot < pc.work_capacity) pc.work.data[slot] = uvec2(skin_id | s_prev_flag, page.x + k);
+            if (slot < pc.work_capacity) pc.work.data[slot] = uvec2(skin_id | s_prev_flag | hair_flag, page.x + k);
+        }
+    }
+    if (s_shadow_lod != SKIN_SLOT_NONE) {
+        const MeshLod shadow = pc.geometry.lods.data[mesh.lod_base + s_shadow_lod];
+        const uint shadow_pages = shadow.page_count - lod_hair_pages(shadow);
+        for (uint p = 0u; p < shadow_pages; p++) {
+            const uvec2 page = pc.geometry.page_meshlets.data[mesh.page_base + shadow.page_first + p];
+            for (uint k = gl_LocalInvocationIndex; k < page.y; k += gl_WorkGroupSize.x) {
+                const uint slot = atomicAdd(pc.work.count, 1u);
+                if (slot < pc.work_capacity) pc.work.data[slot] = uvec2(skin_id | SKIN_WORK_SHADOW, page.x + k);
+            }
         }
     }
     barrier();

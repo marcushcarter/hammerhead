@@ -24,6 +24,7 @@ layout(location = 0) out uint o_vis;
 
 void main() {
     const uint o = pc.args.cmd[pc.phase * RASTER_BIN_COUNT + pc.bin].first_index / 3u + uint(gl_PrimitiveID);
-    if (raster_alpha_clipped(pc.geometry, pc.materials.data[o - pc.material_base], v_uv, pc.sampler_index, pc.camera.alpha_dither)) discard;
-    o_vis = pc.prims.data[o];
+    const uint vis = pc.prims.data[o];
+    if (raster_alpha_clipped(pc.geometry, pc.materials.data[o - pc.material_base], v_uv, pc.sampler_index, pc.camera.alpha_dither, raster_layer(pc.meshlet_refs, vis))) discard;
+    o_vis = vis;
 }

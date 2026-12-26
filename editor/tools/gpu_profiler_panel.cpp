@@ -30,7 +30,7 @@ static const char* _kind_name(GpuProfiler::MarkKind p_kind)
     return "?";
 }
 
-void GpuProfilerPanel::_copy_report(EditorContext& ctx)
+void GpuProfilerPanel::copy_report(EditorContext& ctx)
 {
     const Renderer& r = *ctx.renderer;
     const RenderView& v = r.main_view;
@@ -157,7 +157,7 @@ void GpuProfilerPanel::_draw_toolbar(EditorContext& ctx)
     ImGui::SameLine();
     ImGui::Checkbox("Breadcrumbs", &ctx.renderer->main_view.graph.breadcrumbs);
     ImGui::SameLine();
-    if (ImGui::Button(ICON_FA_COPY "  Copy Report")) _copy_report(ctx);
+    if (ImGui::Button(ICON_FA_COPY "  Copy Report")) copy_report(ctx);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Copy passes, timings, counts, resolution and settings to the clipboard.");
 
     ImGui::SameLine();

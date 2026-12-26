@@ -33,6 +33,18 @@ struct MeshInstanceComponent
     bool terrain_mesh = false;
 };
 
+struct HairOffsets
+{
+    vec3 lo = vec3(0.0f);
+    vec3 hi = vec3(0.0f);
+    uvec3 dims = uvec3(0);
+    float reach = 0.0f;
+    float gap_min = 0.0f;
+    float gap_step = 0.0f;
+    float clearance = 0.0f;
+    std::vector<vec4> points;
+};
+
 struct PoseComponent
 {
     std::vector<mat4> skin;
@@ -40,6 +52,7 @@ struct PoseComponent
     std::vector<float> morphs;
     float blush = 0.0f;
     vec3 wrinkles = vec3(0.0f);
+    HairOffsets hair;
     std::vector<JointTransform> local;
     std::vector<mat4> joints;
     Guid skeleton;

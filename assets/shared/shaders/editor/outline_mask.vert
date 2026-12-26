@@ -27,8 +27,9 @@ void main() {
     const Instance inst = pc.instances.data[entry.y];
     const Mesh mesh = pc.geometry.meshes.data[inst.mesh_id];
     const MeshletStreams streams = meshlet_streams(pc.geometry, entry.x);
-    vec3 p = stream_position(pc.geometry, streams, local, mesh.pos_min, mesh.pos_extent);
-    if (inst.skin_id != SKIN_NONE) p = skin_local_position(pc.camera, pc.geometry, inst.skin_id, entry.x, streams, local, p, true);
+    vec3 p;
+    if (inst.skin_id != SKIN_NONE) p = skin_local_position(pc.camera, pc.geometry, inst.skin_id, entry.x, streams, local, mesh.pos_min, mesh.pos_extent, true);
+    else p = stream_position(pc.geometry, streams, local, mesh.pos_min, mesh.pos_extent);
     vec4 clip = pc.camera.curr_view_proj * (pc.transforms.data[inst.transform_id].curr_mtx * vec4(p, 1.0));
     clip.xy -= pc.camera.jitter.xy * clip.w;
     gl_Position = clip;

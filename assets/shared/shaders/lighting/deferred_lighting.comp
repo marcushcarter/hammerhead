@@ -98,6 +98,13 @@ const float BLOCKED_GLOW_START = 0.6;
 const float BLOCKED_GLOW_END = 0.95;
 const float BLOCKED_ALBEDO = 0.3;
 const float SHADOW_UNKNOWN = -1.0;
+const float HAIR_SPREAD = 0.0035;
+const float HAIR_RIM_SPREAD = 0.004;
+const float HAIR_RIM = 0.45;
+const uint HAIR_TAPS = 10u;
+const uint HAIR_TAPS_MIN = 4u;
+const float HAIR_TAPS_FULL = 0.0012;
+const uint HAIR_RIM_TAPS = 4u;
 const float STUDIO_SOFTNESS = 0.1;
 const float STUDIO_SEARCH = 0.01;
 const float STUDIO_PENUMBRA_MIN = 0.0007;
@@ -163,6 +170,67 @@ float sun_shadow_maps(vec3 p_world, vec3 p_n) {
     if (all(equal(uvec2(pc.shadows), uvec2(0u)))) return 1.0;
     if (STUDIO) return studio_shadow(SUN_NEAR_FIELD, p_world, p_n);
     return sun_visibility(pc.shadows, pc.direct_light, p_world, p_n, 1u);
+}
+
+bool hair_through(uint p_cascade, vec3 p_world, vec3 p_extinction, float p_spread, uint p_taps, out vec3 r_light, out float r_edge) {
+    r_light = vec3(1.0);
+    r_edge = 1.0;
+    const uint index = pc.shadows.index[p_cascade];
+    const vec4 params = pc.direct_light.cascade_params[p_cascade];
+    if (index == SUN_SHADOW_NONE || params.z == 0.0) return false;
+    const vec3 s = (pc.direct_light.cascade_view_proj[p_cascade] * vec4(p_world, 1.0)).xyz;
+    r_edge = max(abs(s.x), abs(s.y));
+    if (r_edge >= 1.0 - SUN_SHADOW_MARGIN || s.z >= 1.0) return false;
+    const ivec2 size = textureSize(u_textures[nonuniformEXT(index)], 0);
+    const vec2 center = (s.xy * 0.5 + 0.5) * vec2(size);
+    const float spread = max(p_spread * 0.5 * params.z * float(size.x), 1.0);
+    const float ref = max(s.z, 0.0) - params.y;
+    const float angle = 2.0 * PI * ss_ign(vec2(shade_pixel) + 5.588238 * float(pc.frame & 63u));
+    vec3 sum = vec3(0.0);
+    for (uint i = 0u; i < p_taps; i++) {
+        const ivec2 t = clamp(ivec2(center + studio_disc(i, p_taps, angle) * spread), ivec2(0), size - 1);
+        const float inside = max(ref - texelFetch(u_textures[nonuniformEXT(index)], t, 0).r, 0.0) / params.w;
+        sum += exp(-inside * p_extinction);
+    }
+    r_light = sum / float(p_taps);
+    return true;
+}
+
+vec3 hair_rim(vec3 p_world, vec3 p_extinction) {
+    if (all(equal(uvec2(pc.shadows), uvec2(0u)))) return vec3(1.0);
+    vec3 light;
+    float edge;
+    hair_through(SUN_DYNAMIC0, p_world, p_extinction, HAIR_RIM_SPREAD, HAIR_RIM_TAPS, light, edge);
+    return light;
+}
+
+uint hair_taps(float p_distance) {
+    const float pixel = p_distance * 2.0 * pc.camera.tan_half_fov_y / float(textureSize(u_textures[pc.normal_index], 0).y);
+    return uint(clamp(float(HAIR_TAPS) * HAIR_TAPS_FULL / max(pixel, 1e-6), float(HAIR_TAPS_MIN), float(HAIR_TAPS)));
+}
+
+vec3 hair_sun(vec3 p_world, vec3 p_n, vec3 p_extinction, uint p_taps) {
+    if (all(equal(uvec2(pc.shadows), uvec2(0u)))) return vec3(1.0);
+    vec3 light;
+    float edge;
+    if (STUDIO) {
+        hair_through(SUN_NEAR_FIELD, p_world, p_extinction, HAIR_SPREAD, p_taps, light, edge);
+        return light;
+    }
+    vec3 sum = vec3(0.0);
+    float rest = 1.0;
+    for (uint c = SUN_DYNAMIC0; c <= SUN_DYNAMIC1 && rest > 0.0; c++) {
+        if (!hair_through(c, p_world, p_extinction, HAIR_SPREAD, p_taps, light, edge)) continue;
+        const float fade = smoothstep(1.0 - SUN_SHADOW_BLEND, 1.0 - SUN_SHADOW_MARGIN, edge);
+        sum += light * (rest * (1.0 - fade));
+        rest *= fade;
+    }
+    if (rest < 1.0) sum *= sun_terrain(pc.shadows, pc.direct_light, p_world, p_n, 1u);
+    if (rest > 0.0) sum += rest * sun_far(pc.shadows, pc.direct_light, p_world, p_n, 1u);
+    if (max(sum.r, max(sum.g, sum.b)) > 0.0 && hair_through(SUN_NEAR_FIELD, p_world, p_extinction, HAIR_SPREAD, p_taps, light, edge)) {
+        sum = min(sum, mix(light, vec3(1.0), smoothstep(1.0 - SUN_SHADOW_BLEND, 1.0 - SUN_SHADOW_MARGIN, edge)));
+    }
+    return sum;
 }
 
 void store_irradiance(ivec2 p_pixel, vec3 p_irradiance) {
@@ -301,18 +369,24 @@ void main() {
     const float n_dot_l = clamp(raw_l, 0.0, 1.0);
     const float n_dot_v = max(dot(n, v), 1e-4);
     const float eye_wrap = eye_wrap_light(body_l);
-    const float shift = (value - 0.5) * HAIR_SHIFT;
+    const vec3 facing = hair ? hair_facing(axis, v) : n;
     const bool reflects = custom && pc.reflections != 0u;
-    const vec3 mirror = reflect(-v, hair ? normalize(n + axis * shift) : n);
+    const vec3 mirror = reflect(-v, hair ? normalize(facing + n * 0.5) : n);
 
-    const bool faces = eye ? eye_wrap > 0.0 : (skin ? max(body_l, raw_l) > 0.0 : (hair ? raw_l > -2.0 / 3.0 : raw_l > 0.0 || foliage));
+    const bool faces = eye ? eye_wrap > 0.0 : (skin ? max(body_l, raw_l) > 0.0 : raw_l > 0.0 || foliage);
     const float glow = STUDIO || !reflects ? 0.0 : smoothstep(BLOCKED_GLOW_START, BLOCKED_GLOW_END, dot(mirror, l));
-    const float visibility = faces || glow > 0.0 ? sun_shadow_maps(world, skin ? body_n : (foliage && raw_l < 0.0 ? -n : n)) : 0.0;
+    const vec3 fibre_color = hair_color(albedo);
+    vec3 fibre_light = vec3(0.0);
+    float visibility = 0.0;
+    if (hair) {
+        fibre_light = hair_sun(world, n, hair_extinction(fibre_color), hair_taps(view_distance));
+        visibility = max(fibre_light.r, max(fibre_light.g, fibre_light.b));
+    } else if (faces || glow > 0.0) visibility = sun_shadow_maps(world, skin ? body_n : (foliage && raw_l < 0.0 ? -n : n));
     float shadow = faces ? visibility : 0.0;
 
     const float rim_dot = dot(body_n, rim_l);
     vec3 rim = vec3(0.0);
-    if (STUDIO && !eye && rim_dot > (hair || foliage ? -1.0 : 0.0)) rim = rim_light(world, foliage && rim_dot < 0.0 ? -n : body_n);
+    if (STUDIO && !eye && !hair && rim_dot > (foliage ? -1.0 : 0.0)) rim = rim_light(world, foliage && rim_dot < 0.0 ? -n : body_n);
 
     const ScreenLight screen = screen_light(p, linear, n);
     const float open = ao * screen.open;
@@ -321,7 +395,7 @@ void main() {
 
     vec3 reflection = vec3(0.0);
     if (reflects) {
-        reflection = sky_specular(pc.direct_light, mirror, hair ? min(roughness * HAIR_REFLECTION_ROUGHNESS, 1.0) : roughness);
+        reflection = sky_specular(pc.direct_light, mirror, hair ? HAIR_REFLECTION_ROUGHNESS : roughness);
         if (glow > 0.0) reflection = mix(reflection, min(reflection, ambient * BLOCKED_ALBEDO), glow * (1.0 - visibility));
     }
 
@@ -329,26 +403,21 @@ void main() {
     vec3 irradiance = vec3(0.0);
     float scatter = 0.0;
     if (hair) {
-        const vec3 tint = sqrt(max(albedo, vec3(0.0)));
-        const float occlusion = open * open;
-        const float strength = hair_strength(metallic, value);
-        const float width = hair_width(roughness);
-        const float back = hair_back(dot(v, l), surface.z);
-        const float along_v = dot(axis, v);
-        rim *= open;
-        irradiance = ambient * occlusion + screen.near * ao + rim * (clamp(rim_dot * 0.5 + 0.5, 0.0, 1.0) / PI);
-        radiance = albedo * irradiance;
-        if (rim.r > 0.0) {
-            const float along = dot(axis, rim_l) + along_v;
-            const vec3 lobes = (0.05 * hair_lobe(along, shift - 0.08, 0.15 * width) + 0.15 * tint * hair_lobe(along, shift + 0.1, 0.28 * width)) / width;
-            radiance += rim * (lobes + tint * (0.1 * back)) * (strength * clamp(rim_dot + 0.4, 0.0, 1.0));
+        const float shine = hair_shine(metallic);
+        const float width = hair_roughness(roughness, value);
+        const vec3 clear = pow(vec3(ao), 1.0 + 0.5 * hair_absorption(fibre_color)) * mix(1.0, screen.open, 0.35);
+        irradiance = (far_light(normalize(n + facing * 0.35)) * HAIR_FILL + screen.near) * clear;
+        radiance = fibre_color * irradiance;
+        if (visibility > 0.0) {
+            const vec3 light = pc.direct_light.illuminance;
+            irradiance += light * fibre_light / PI;
+            radiance += light * (hair_fibre(axis, v, l, fibre_color, width, shine, surface.z) * fibre_light + hair_multiple(n, axis, facing, l, fibre_color, fibre_light));
         }
-        if (shadow > 0.0) {
-            const float diffuse = hair_diffuse(raw_l);
-            irradiance += sun * diffuse;
-            radiance += sun * (albedo * diffuse + hair_direct(tint, dot(axis, l) + along_v, raw_l, shift, width, strength, back));
+        if (STUDIO) {
+            const vec3 rim_through = hair_rim(world, hair_extinction(fibre_color));
+            radiance += pc.direct_light.rim_illuminance * HAIR_RIM * (hair_fibre(axis, v, rim_l, fibre_color, width, shine, surface.z) * rim_through + hair_multiple(n, axis, facing, rim_l, fibre_color, rim_through));
         }
-        radiance += reflection * hair_reflection(tint, value, strength) * occlusion;
+        radiance += reflection * hair_reflection(fibre_color, shine) * clear * clear;
     } else {
         const vec3 f0 = eye ? vec3(EYE_F0) : (skin ? vec3(SKIN_F0) : brdf_f0(albedo, metallic));
         const float alpha = brdf_alpha(eye ? min(roughness + EYE_SUN_ROUGHNESS, 1.0) : roughness, pc.direct_light.angular_radius);

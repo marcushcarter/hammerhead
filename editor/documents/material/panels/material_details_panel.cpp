@@ -71,7 +71,13 @@ static bool _hair(EditorContext& ctx, Material& r_m)
     const bool had_flow = r_m.flow_texture.valid();
     changed |= asset_field(ctx, "Flow Map", "###mat_flow_tex", r_m.flow_texture, AssetType::TEXTURE);
     if (!had_flow && r_m.flow_texture.valid() && r_m.color == glm::vec3(1.0f)) r_m.color = DEFAULT_HAIR_COLOR;
-    if (r_m.flow_texture.valid()) {
+    changed |= asset_field(ctx, "Anisotropy Map", "###mat_anisotropy_tex", r_m.anisotropy_texture, AssetType::TEXTURE);
+    changed |= ImGui::SliderFloat("Anisotropy", &r_m.anisotropy, 0.0f, 1.0f);
+    if (r_m.flow_texture.valid()) changed |= ImGui::Checkbox("Baked Strands", &r_m.hair_strips);
+    if (r_m.flow_texture.valid() && r_m.hair_strips) {
+        changed |= asset_field(ctx, "Base Color Map", "###mat_base_tex", r_m.base_color_texture, AssetType::TEXTURE);
+        changed |= ImGui::SliderFloat("Lock Shadow", &r_m.root_darkening, 0.0f, 1.0f);
+    } else if (r_m.flow_texture.valid()) {
         changed |= ImGui::SliderFloat("Strand Variation", &r_m.strand_variation, 0.0f, 1.0f);
         changed |= ImGui::SliderFloat("Root Darkening", &r_m.root_darkening, 0.0f, 1.0f);
     } else {
@@ -127,6 +133,7 @@ void MaterialDetailsPanel::_draw_warnings(EditorContext& ctx)
         ui_warning("Masked with no mask texture: renders as opaque");
     }
     if (m.active_model() == ShadingModel::HAIR && _is_color(ctx, m.flow_texture)) ui_warning("Flow Map is imported as Color: set its usage to Linear");
+    if (m.active_model() == ShadingModel::HAIR && _is_color(ctx, m.anisotropy_texture)) ui_warning("Anisotropy Map is imported as Color: set its usage to Linear");
     if (m.active_model() == ShadingModel::SKIN) {
         if (_is_color(ctx, m.face_mask_texture)) ui_warning("Face Mask is imported as Color: set its usage to Linear");
         if (_is_color(ctx, m.wrinkle_texture)) ui_warning("Wrinkle Map is imported as Color: set its usage to Normal");

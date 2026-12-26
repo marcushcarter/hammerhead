@@ -85,6 +85,7 @@ struct MaterialEditor
     void _draw_properties(EditorContext& ctx);
     bool _shape_available(EditorContext& ctx, PreviewShape p_shape);
     void _draw_shapes(ImVec2 p_min, float p_size, PreviewShape& r_shape);
+    static float preview_button();
     void _draw_preview(EditorContext& ctx);
 };
 

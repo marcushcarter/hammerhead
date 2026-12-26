@@ -2,6 +2,7 @@
 #define LOD_GLSL
 
 #include "common/geometry.glsl"
+#include "common/instances.glsl"
 
 const float LOD_THRESHOLD_PX = 1.0;
 const float LOD_PREFETCH_PX = 0.8;
@@ -37,6 +38,12 @@ bool lod_resident(GeometryBuffer p_geo, Mesh p_mesh, uint p_lod) {
     }
     return true;
 }
+
+uint lod_hair_pages(MeshLod p_lod) { return bitfieldExtract(p_lod.flags, int(LOD_HAIR_PAGES_SHIFT), int(LOD_HAIR_PAGES_BITS)); }
+
+uint lod_hair_near_pages(MeshLod p_lod) { return bitfieldExtract(p_lod.flags, int(LOD_HAIR_NEAR_SHIFT), int(LOD_HAIR_NEAR_BITS)); }
+
+uint lod_hair_far_pages(MeshLod p_lod) { return bitfieldExtract(p_lod.flags, int(LOD_HAIR_FAR_SHIFT), int(LOD_HAIR_FAR_BITS)); }
 
 uint lod_fallback(uint p_want, uint p_step) {
     return p_step <= p_want ? p_want - p_step : p_step;

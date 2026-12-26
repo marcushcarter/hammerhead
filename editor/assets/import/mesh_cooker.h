@@ -138,6 +138,13 @@ struct MeshCooker
         CollisionSettings collision;
     };
 
+    struct HairMask {
+        std::filesystem::path image;
+        uint32_t channel = 3;
+        float cutoff = 0.5f;
+        bool strips = false;
+    };
+
     struct Job {
         std::filesystem::path source;
         std::filesystem::path dst_mesh_asset;
@@ -147,6 +154,8 @@ struct MeshCooker
         const Skeleton* skeleton_data = nullptr;
         std::vector<uint8_t> collision;
         std::vector<Guid> materials;
+        std::vector<uint8_t> hair_slots;
+        std::vector<HairMask> hair_masks;
         ImportStep step;
     };
 

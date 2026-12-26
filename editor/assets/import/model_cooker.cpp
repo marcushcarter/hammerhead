@@ -39,6 +39,7 @@ struct SlotMaps
     MapRef metallic;
     MapRef ao;
     MapRef flow;
+    MapRef anisotropy;
     MapRef backlight;
     MapRef face_mask;
     MapRef wrinkle;
@@ -46,6 +47,7 @@ struct SlotMaps
     bool packed = false;
     bool found_roughness = false;
     bool found_metallic = false;
+    bool strips = false;
     float opacity_factor = 1.0f;
     AlphaMode alpha_mode = AlphaMode::NONE;
     TextureChannel mask_channel = TextureChannel::A;
@@ -257,7 +259,7 @@ static void _resolve_alpha(const aiMaterial* p_mat, SlotMaps& r_maps)
     if (separate && !alpha) r_maps.mask_channel = TextureChannel::R;
     if (!separate && !alpha) return;
 
-    if (r_maps.alpha_mode != AlphaMode::MASKED) {
+    if (r_maps.alpha_mode != AlphaMode::MASKED || r_maps.strips) {
         const AlphaStats stats = _alpha_stats(source, (uint32_t)r_maps.mask_channel);
         if (r_maps.alpha_mode == AlphaMode::BLEND) {
             const bool hair = material_kind_is_hair(r_maps.kind);
@@ -312,7 +314,19 @@ static void _find_near_maps(const aiMaterial* p_mat, const MapSource& p_source, 
     r_maps.found_metallic |= fill(r_maps.metallic, MapKind::METALLIC, TextureUsage::MASK);
     fill(r_maps.ao, MapKind::AO, TextureUsage::MASK);
     fill(r_maps.opacity, MapKind::OPACITY, TextureUsage::MASK);
-    if (r_maps.kind == MaterialKind::HAIR) fill(r_maps.flow, MapKind::FLOW, TextureUsage::LINEAR);
+    if (r_maps.kind == MaterialKind::HAIR) {
+        const auto fill_hair = [&](MapRef& r_ref, MapKind p_map, TextureUsage p_usage) {
+            if (!r_ref.source.empty()) return;
+            const std::vector<std::filesystem::path> found = material_hair_images_find(p_source.images, p_map);
+            if (found.size() == 1) r_ref = { found[0], p_usage };
+        };
+        fill(r_maps.flow, MapKind::FLOW, TextureUsage::LINEAR);
+        fill_hair(r_maps.flow, MapKind::FLOW, TextureUsage::LINEAR);
+        fill(r_maps.anisotropy, MapKind::ANISOTROPY, TextureUsage::LINEAR);
+        fill_hair(r_maps.anisotropy, MapKind::ANISOTROPY, TextureUsage::LINEAR);
+        fill_hair(r_maps.base, MapKind::BASE, TextureUsage::COLOR);
+        r_maps.strips = !r_maps.flow.source.empty() && !r_maps.base.source.empty() && material_image_is_strands(r_maps.base.source);
+    }
     if (r_maps.kind == MaterialKind::FOLIAGE) fill(r_maps.backlight, MapKind::BACKLIGHT, TextureUsage::MASK);
     if (r_maps.kind == MaterialKind::SKIN) {
         fill(r_maps.face_mask, MapKind::FACE_MASK, TextureUsage::LINEAR);
@@ -342,6 +356,7 @@ static SlotMaps _resolve_maps(const aiMaterial* p_mat, const MapSource& p_source
     maps.packed = maps.gltf || (!maps.roughness.source.empty() && maps.roughness.source == maps.metallic.source);
     maps.kind = _material_kind(p_mat, maps.base.source, p_source);
     maps.opacity_factor = _opacity(p_mat, maps.gltf);
+    if (material_kind_is_hair(maps.kind)) maps.anisotropy = _find_map(p_mat, { aiTextureType_ANISOTROPY }, TextureUsage::LINEAR, p_source);
     _find_near_maps(p_mat, p_source, maps);
     _resolve_alpha(p_mat, maps);
     if (maps.alpha_mode == AlphaMode::NONE && maps.opacity_factor < 1.0f && (!maps.gltf || maps.opacity_factor == TRANSMISSIVE_OPACITY)) maps.alpha_mode = AlphaMode::BLEND;
@@ -370,6 +385,7 @@ static std::vector<TextureCooker::Job> _texture_jobs(const ModelCooker::Job& p_j
         refs.push_back(m.metallic);
         refs.push_back(m.ao);
         refs.push_back(m.flow);
+        refs.push_back(m.anisotropy);
         refs.push_back(m.backlight);
         refs.push_back(m.face_mask);
         refs.push_back(m.wrinkle);
@@ -554,8 +570,10 @@ static void _update_model(const Material& p_fresh, Material& r_m)
     fill(&MaterialParams::iris_center_v);
     fill(&MaterialParams::iris_radius);
     fill(&MaterialParams::flow_texture);
+    fill(&MaterialParams::anisotropy_texture);
     fill(&MaterialParams::hair_specular);
     fill(&MaterialParams::hair_backlight);
+    fill(&MaterialParams::hair_strips);
     fill(&MaterialParams::cast_shadows);
     fill(&MaterialParams::scatter_radius);
     fill(&MaterialParams::translucency);
@@ -581,6 +599,8 @@ static FreshMaterial _build_material(const std::vector<TextureCooker::Job>& p_te
     if (m.alpha_mode != AlphaMode::NONE) m.mask_texture = _texture_guid(p_textures, p_maps.opacity.source.empty() ? p_maps.base : p_maps.opacity);
     m.base_color_texture = _texture_guid(p_textures, p_maps.base);
     m.flow_texture = _texture_guid(p_textures, p_maps.flow);
+    if (m.shading_model == ShadingModel::HAIR) m.anisotropy_texture = _texture_guid(p_textures, p_maps.anisotropy);
+    m.hair_strips = p_maps.strips && m.flow_texture.valid() && m.base_color_texture.valid();
     m.backlight_texture = _texture_guid(p_textures, p_maps.backlight);
     m.face_mask_texture = _texture_guid(p_textures, p_maps.face_mask);
     m.wrinkle_texture = _texture_guid(p_textures, p_maps.wrinkle);
@@ -593,7 +613,7 @@ static FreshMaterial _build_material(const std::vector<TextureCooker::Job>& p_te
         else material_iris_find(p_maps.base.source, m);
     } else if (m.shading_model == ShadingModel::HAIR) {
         if (m.base_color_texture.valid() && material_image_is_black(p_maps.base.source)) m.base_color_texture = {};
-        if (white && (m.flow_texture.valid() || !m.base_color_texture.valid())) {
+        if (white && !m.hair_strips && (m.flow_texture.valid() || !m.base_color_texture.valid())) {
             m.color = p_maps.kind == MaterialKind::BROW ? DEFAULT_BROW_COLOR : p_maps.kind == MaterialKind::LASH ? DEFAULT_LASH_COLOR : DEFAULT_HAIR_COLOR;
             if (m.base_color_texture.valid()) material_image_color(p_maps.base.source, m.color);
         }
@@ -829,12 +849,27 @@ Error ModelCooker::_import(const Job& p_job)
     std::vector<SlotMaps> maps;
     std::vector<TextureCooker::Job> textures;
     std::vector<std::filesystem::path> texture_finals;
+    MapSource source{ scene, p_job.source, p_job.source.parent_path(), p_job.project->editor_dir / EMBEDDED_DIR / p_job.mesh_guid.to_string() };
+    for (uint32_t i = 0; i < scene->mNumMeshes; i++) source.character |= scene->mMeshes[i]->mNumBones > 0;
+    std::vector<uint8_t> hair_slots;
+    for (uint32_t index : slots) {
+        const aiMaterial* material = scene->mMaterials[index];
+        const MapRef base = _find_map(material, { aiTextureType_BASE_COLOR, aiTextureType_DIFFUSE }, TextureUsage::COLOR, source);
+        hair_slots.push_back(_material_kind(material, base.source, source) == MaterialKind::HAIR ? 1 : 0);
+    }
     if (generate) {
-        MapSource source{ scene, p_job.source, p_job.source.parent_path(), p_job.project->editor_dir / EMBEDDED_DIR / p_job.mesh_guid.to_string() };
         source.images = material_images_near(source.dir);
-        for (uint32_t i = 0; i < scene->mNumMeshes; i++) source.character |= scene->mMeshes[i]->mNumBones > 0;
         for (uint32_t index : slots) maps.push_back(_resolve_maps(scene->mMaterials[index], source));
         textures = _texture_jobs(p_job, maps, texture_finals);
+    }
+
+    std::vector<MeshCooker::HairMask> hair_masks(slots.size());
+    for (size_t i = 0; i < slots.size(); i++) {
+        if (!hair_slots[i]) continue;
+        if (!generate && source.images.empty()) source.images = material_images_near(source.dir);
+        const SlotMaps slot = generate ? maps[i] : _resolve_maps(scene->mMaterials[slots[i]], source);
+        if (slot.alpha_mode != AlphaMode::MASKED) continue;
+        hair_masks[i] = { slot.opacity.source.empty() ? slot.base.source : slot.opacity.source, (uint32_t)slot.mask_channel, slot.alpha_cutoff, slot.strips };
     }
 
     std::vector<uint64_t> tex_cost(textures.size());
@@ -876,6 +911,8 @@ Error ModelCooker::_import(const Job& p_job)
     mesh.settings = p_job.settings.mesh_settings;
     mesh.settings.collision = collision.settings;
     mesh.materials = assigned;
+    mesh.hair_slots = std::move(hair_slots);
+    mesh.hair_masks = std::move(hair_masks);
     const ImportSession::Staged mesh_staged = session.stage(*p_job.project, p_job.dst_mesh_asset, p_job.mesh_guid, true, true);
     mesh.dst_mesh_asset = mesh_staged.asset;
     mesh.content_bin = mesh_staged.content_bin;

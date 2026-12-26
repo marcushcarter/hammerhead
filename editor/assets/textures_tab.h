@@ -15,7 +15,6 @@ struct Material;
 
 struct TexturesTab
 {
-    static constexpr float PREVIEW_HEIGHT_EMS = 18.0f;
     static constexpr uint32_t LIST_ROWS = 8;
     static constexpr float USE_NAME_SHARE = 0.45f;
     static constexpr float MIN_ZOOM = 1.0f / 64.0f;

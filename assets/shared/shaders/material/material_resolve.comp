@@ -324,6 +324,8 @@ bool resolve_surface(uint p_vis, vec2 p_ndc, vec3 p_dir, vec3 p_ddx, vec3 p_ddy,
         if (material_has(m, MATERIAL_FLAG_UV)) {
             float eye_ao = 1.0;
             vec4 hair_flow = vec4(0.5, 1.0, 0.5, 1.0);
+            float hair_tilt = 0.5;
+            float hair_open = HAIR_PLAIN_OPEN;
             const vec2 uv0 = stream_uv(pc.geometry, streams, lv.x, o.uv_min, o.uv_extent);
             const vec2 uv1 = stream_uv(pc.geometry, streams, lv.y, o.uv_min, o.uv_extent);
             const vec2 uv2 = stream_uv(pc.geometry, streams, lv.z, o.uv_min, o.uv_extent);
@@ -346,7 +348,11 @@ bool resolve_surface(uint p_vis, vec2 p_ndc, vec3 p_dir, vec3 p_ddx, vec3 p_ddy,
                 eye_ao = eye.ao;
             } else if (flow) {
                 hair_flow = sample_grad(m.model_data, uv, uv_dx, uv_dy);
-                r_s.albedo *= hair_shade(m, hair_flow.ba);
+                const vec3 base = material_has(m, MATERIAL_FLAG_HAIR_STRIPS) ? sample_grad(m.base_tex, uv, uv_dx, uv_dy).rgb : vec3(1.0);
+                const HairSample hair = hair_sample(m, hair_flow, base);
+                r_s.albedo *= hair.color;
+                hair_open = hair.open;
+                hair_tilt = hair.tilt;
             } else if (m.base_tex != TEXTURE_NONE) {
                 r_s.albedo *= sample_grad(m.base_tex, uv, uv_dx, uv_dy).rgb;
             }
@@ -366,13 +372,21 @@ bool resolve_surface(uint p_vis, vec2 p_ndc, vec3 p_dir, vec3 p_ddx, vec3 p_ddy,
             if (m.roughness_tex != TEXTURE_NONE) r_s.roughness *= sample_channel(m.roughness_tex, material_roughness_channel(m), uv, uv_dx, uv_dy, cached_tex, cached);
             if (m.metallic_tex != TEXTURE_NONE) r_s.metallic *= sample_channel(m.metallic_tex, material_metallic_channel(m), uv, uv_dx, uv_dy, cached_tex, cached);
             if (m.ao_tex != TEXTURE_NONE) r_s.ao = mix(1.0, sample_channel(m.ao_tex, material_ao_channel(m), uv, uv_dx, uv_dy, cached_tex, cached), material_ao_scale(m));
-            r_s.ao *= eye_ao;
+            r_s.ao *= model == MODEL_HAIR ? hair_open : eye_ao;
             if (model == MODEL_FOLIAGE && m.model_data != TEXTURE_NONE) backlight *= sample_channel(m.model_data, m.model_params, uv, uv_dx, uv_dy, cached_tex, cached);
             vec3 t, bt;
             const bool tangents = (m.normal_tex != TEXTURE_NONE || model == MODEL_HAIR || wrinkle > 0.0) && material_tangents(e1, e2, d1, d2, n, t, bt);
             if (model == MODEL_HAIR) {
                 const vec4 params = unpackUnorm4x8(m.model_params);
-                const vec3 strand = tangents ? hair_tangent(hair_flow.xy * 2.0 - 1.0, hair_flow.z, side_n, t, bt) : normalize(cross(side_n, abs(side_n.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+                vec2 direction = hair_flow_direction(hair_flow);
+                float strength = 1.0;
+                if (m.model_color != TEXTURE_NONE) {
+                    const vec4 anisotropy = sample_grad(m.model_color, uv, uv_dx, uv_dy);
+                    direction = hair_anisotropy_direction(anisotropy);
+                    strength = anisotropy.b;
+                }
+                r_s.roughness = hair_anisotropy_roughness(m, strength, r_s.roughness);
+                const vec3 strand = tangents ? hair_tangent(direction, hair_tilt, side_n, t, bt) : normalize(cross(side_n, abs(side_n.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
                 r_s.metallic = params.z;
                 r_s.model_value = params.w;
                 r_s.custom = gbuffer_pack_custom(strand, hair_flow.z);

@@ -84,6 +84,7 @@ void MeshDocument::tick(EditorContext& ctx, float)
     if (_framed && keep_view && character && idle.ready) _character_shown = true;
     orbit.update();
     _update_character();
+    _update_hair(ctx);
 }
 
 void MeshDocument::hover_slot(uint32_t p_slot)
@@ -129,6 +130,56 @@ void MeshDocument::_update_character()
     rig_preview.blush = idle.face.blush;
     rig_preview.wrinkles = idle.face.wrinkles;
     rig_preview.apply(preview, _preview_entity);
+}
+
+HairSim::Bones MeshDocument::_hair_bones() const
+{
+    const Skeleton& skeleton = rig_preview.skeleton_data();
+    const std::vector<std::string>& joints = rig_preview.rig.joints;
+    const auto mesh_joint = [&](int32_t p_joint) {
+        if (p_joint == SKELETON_NO_JOINT) return -1;
+        const auto found = std::find(joints.begin(), joints.end(), skeleton.names[p_joint]);
+        return found == joints.end() ? -1 : (int32_t)(found - joints.begin());
+    };
+    HairSim::Bones bones;
+    const int32_t head = skeleton.find("head");
+    if (head == SKELETON_NO_JOINT) return bones;
+    int32_t neck = head;
+    int32_t torso = skeleton.parents[head];
+    while (torso != SKELETON_NO_JOINT && skeleton.names[torso].find("neck") != std::string::npos) {
+        neck = torso;
+        torso = skeleton.parents[torso];
+    }
+    std::vector<mat4> global(skeleton.joint_count());
+    skeleton.globals(skeleton.rest.data(), global.data());
+    bones.head = mesh_joint(head);
+    bones.torso = neck == head ? -1 : mesh_joint(torso);
+    bones.head_height = global[head][3].y;
+    bones.neck_height = global[neck][3].y;
+    return bones;
+}
+
+void MeshDocument::_update_hair(EditorContext& ctx)
+{
+    PoseComponent* pose = preview.try_get<PoseComponent>(_preview_entity);
+    if (!pose || !ctx.project) return;
+    const bool wanted = _character_shown && hair_physics && mesh_stats.hair_triangles;
+    if (wanted && _hair_version != rig_preview.version) {
+        _hair_version = rig_preview.version;
+        MeshHairGrid grid;
+        mesh_read_hair_grid(ctx.project->content_path(guid), grid);
+        if (hair.load(grid, _hair_bones(), idle.rest_eyes, idle.scale) != Error::OK) log_write("Mesh: '%s' has no hair physics data, reimport it.", path.string().c_str());
+    }
+    if (!wanted || !hair.ready) {
+        hair.reset();
+        if (pose->hair.points.empty()) return;
+        pose->hair = {};
+        pose->skin_revision++;
+        return;
+    }
+    hair.step(rig_preview._skin, ImGui::GetIO().DeltaTime, hair_swing);
+    pose->hair = hair.offsets;
+    pose->skin_revision++;
 }
 
 void MeshDocument::_frame_head()

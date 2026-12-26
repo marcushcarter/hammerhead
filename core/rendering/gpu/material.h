@@ -18,6 +18,7 @@ static constexpr uint32_t MATERIAL_AO_CHANNEL_SHIFT = 13u;
 static constexpr uint32_t MATERIAL_FLAG_UV = 1u << 15;
 static constexpr uint32_t MATERIAL_FLAG_EMISSIVE = 1u << 16;
 static constexpr uint32_t MATERIAL_FLAG_NO_SHADOW = 1u << 17;
+static constexpr uint32_t MATERIAL_FLAG_HAIR_STRIPS = 1u << 18;
 
 static constexpr uint32_t RASTER_BIN_OPAQUE = 0u;
 static constexpr uint32_t RASTER_BIN_TWO_SIDED = 1u;

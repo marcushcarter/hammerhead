@@ -141,6 +141,8 @@ struct GeometryPool
         uint32_t skin = RangeAllocator::INVALID, skin_count = 0;
         uint32_t skin_vertices = 0;
         uint32_t lod_meshlets = 0;
+        uint32_t shadow_vertices = 0;
+        uint32_t shadow_meshlets = 0;
         uint32_t page = RangeAllocator::INVALID, page_count = 0;
         uint32_t sdf = RangeAllocator::INVALID, sdf_count = 0;
         uint32_t morph = RangeAllocator::INVALID, morph_words = 0;
@@ -379,6 +381,8 @@ struct GeometryPool
     void posed_box(uint32_t p_id, const mat4* p_skin, uint32_t p_count, vec3& r_min, vec3& r_max) const;
 
     uint32_t skin_vertices(uint32_t p_id) const { return get(p_id) ? mesh_ranges[p_id].skin_vertices : 0u; }
+    uint32_t shadow_vertices(uint32_t p_id) const { return get(p_id) ? mesh_ranges[p_id].shadow_vertices : 0u; }
+    uint32_t shadow_meshlets(uint32_t p_id) const { return get(p_id) ? mesh_ranges[p_id].shadow_meshlets : 0u; }
     uint32_t lod_meshlets(uint32_t p_id) const { return get(p_id) ? mesh_ranges[p_id].lod_meshlets : 0u; }
     uint32_t morph_count(uint32_t p_id) const { return get(p_id) ? mesh_ranges[p_id].morph_count : 0u; }
     uint32_t morphs(uint32_t p_id) const { return morph_count(p_id) ? mesh_ranges[p_id].morph : UINT32_MAX; }

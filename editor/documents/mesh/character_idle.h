@@ -23,6 +23,9 @@ struct CharacterIdle
     static constexpr float EXPRESSION_HOLD_MAX = 4.7f;
     static constexpr float EYE_SPACING = 0.0578f;
     static constexpr float MAX_STEP = 0.1f;
+    static constexpr float TURN_ANGLE = 0.6f;
+    static constexpr float TURN_EASE = 0.45f;
+    static constexpr float TURN_PERIOD = 4.0f;
 
     FaceAnimator face;
     std::array<int32_t, JOINT_COUNT> joints{};
@@ -30,6 +33,7 @@ struct CharacterIdle
     bool ready = false;
     bool cycle_expressions = false;
     bool talking = false;
+    bool turn_head = false;
     const char* caption = nullptr;
     FaceAnimator::Expression chosen_expression = FaceAnimator::NEUTRAL;
     float scale = 1.0f;
@@ -44,6 +48,9 @@ struct CharacterIdle
     const char* _last_line = nullptr;
     FaceAnimator::Expression _line_expression = FaceAnimator::NEUTRAL;
     glm::vec2 _head = glm::vec2(0.0f);
+    float _turn_time = 0.0f;
+
+    float _head_turn(float p_dt);
 
     void _next_line();
     void _stop_line();

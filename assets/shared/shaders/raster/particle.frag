@@ -17,6 +17,6 @@ layout(location = 2) in flat uint v_material;
 layout(location = 0) out uint o_vis;
 
 void main() {
-    if (raster_alpha_clipped(pc.geometry, v_material, v_uv, pc.sampler_index, pc.camera.alpha_dither)) discard;
+    if (raster_alpha_clipped(pc.geometry, v_material, v_uv, pc.sampler_index, pc.camera.alpha_dither, 0u)) discard;
     o_vis = v_vis;
 }

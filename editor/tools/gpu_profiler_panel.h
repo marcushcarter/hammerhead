@@ -41,7 +41,7 @@ struct GpuProfilerPanel : Panel
     ImVec2 _bar(float p_ms, float p_len_ms, float p_y0, float p_y1, ImU32 p_fill, bool* r_hovered = nullptr);
     void _label(ImVec2 p_a, ImVec2 p_b, const char* p_text, ImU32 p_color);
 
-    void _copy_report(EditorContext& ctx);
+    static void copy_report(EditorContext& ctx);
     void _draw_toolbar(EditorContext& ctx);
     void _draw_timeline(EditorContext& ctx);
 

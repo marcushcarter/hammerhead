@@ -11,6 +11,7 @@ namespace hh {
 using Words = std::span<const std::string_view>;
 
 static constexpr float BLACK_LEVEL = 16.0f;
+static constexpr float STRANDS_LEVEL = 38.0f;
 static constexpr int IRIS_GRID = 128;
 static constexpr float IRIS_DARKNESS = 0.6f;
 static constexpr float IRIS_AREA_MIN = 0.005f;
@@ -72,7 +73,8 @@ static constexpr std::string_view FLOW_MAP[] = { "flow", "flowmap", "direction" 
 static constexpr std::string_view BACKLIGHT_MAP[] = { "translucency", "translucent", "transmission", "transmittance", "subsurface", "sss", "backlight" };
 static constexpr std::string_view FACE_MASK_MAP[] = { "facemask", "blush", "blushmask" };
 static constexpr std::string_view WRINKLE_MAP[] = { "wrinkle", "wrinkles", "wrinklenormal" };
-static constexpr Words MAP_WORDS[] = { BASE_MAP, NORMAL_MAP, NORMAL_DX_MAP, ROUGHNESS_MAP, METALLIC_MAP, AO_MAP, PACKED_MAP, OPACITY_MAP, FLOW_MAP, BACKLIGHT_MAP, FACE_MASK_MAP, WRINKLE_MAP };
+static constexpr std::string_view ANISOTROPY_MAP[] = { "anisotropy", "anisotropic", "aniso", "anisotropymap" };
+static constexpr Words MAP_WORDS[] = { BASE_MAP, NORMAL_MAP, NORMAL_DX_MAP, ROUGHNESS_MAP, METALLIC_MAP, AO_MAP, PACKED_MAP, OPACITY_MAP, FLOW_MAP, BACKLIGHT_MAP, FACE_MASK_MAP, WRINKLE_MAP, ANISOTROPY_MAP };
 
 static constexpr std::string_view NAME_PREFIXES[] = { "m", "mi", "mat", "t", "tex" };
 static constexpr std::string_view NAME_SUFFIXES[] = { "mat", "material" };
@@ -219,6 +221,21 @@ std::vector<std::filesystem::path> material_images_find(const std::vector<std::f
     return found;
 }
 
+std::vector<std::filesystem::path> material_hair_images_find(const std::vector<std::filesystem::path>& p_images, MapKind p_map)
+{
+    std::vector<std::filesystem::path> found;
+    for (const std::filesystem::path& image : p_images) {
+        std::vector<std::string> stem = _tokens(image.stem().string());
+        if (stem.size() > 1 && _in(NAME_PREFIXES, stem.front())) stem.erase(stem.begin());
+        const auto hair = std::find_if(stem.begin(), stem.end(), [](const std::string& t) { return _in(HAIR_WORDS, t); });
+        if (hair == stem.end()) continue;
+        std::string map;
+        for (auto it = hair + 1; it != stem.end(); ++it) map += *it;
+        if (_in(MAP_WORDS[(size_t)p_map], map)) found.push_back(image);
+    }
+    return found;
+}
+
 bool material_image_is_roughness(const std::filesystem::path& p_path)
 {
     const std::vector<std::string> t = _tokens(p_path.stem().string());
@@ -243,10 +260,10 @@ bool material_image_color(const std::filesystem::path& p_path, glm::vec3& r_colo
     return true;
 }
 
-bool material_image_is_black(const std::filesystem::path& p_path)
+static float _image_level(const std::filesystem::path& p_path)
 {
     auto img = ImageIO::load_from_file<uint8_t, 4>(p_path.wstring());
-    if (!img.valid()) return false;
+    if (!img.valid()) return -1.0f;
     const uint8_t* px = reinterpret_cast<const uint8_t*>(img.pixels);
     double sum = 0.0;
     double weight = 0.0;
@@ -256,7 +273,18 @@ bool material_image_is_black(const std::filesystem::path& p_path)
         weight += p[3];
     }
     ImageIO::free_image(img);
-    return weight > 0.0 && sum / weight < BLACK_LEVEL;
+    return weight > 0.0 ? (float)(sum / weight) : -1.0f;
+}
+
+bool material_image_is_black(const std::filesystem::path& p_path)
+{
+    const float level = _image_level(p_path);
+    return level >= 0.0f && level < BLACK_LEVEL;
+}
+
+bool material_image_is_strands(const std::filesystem::path& p_path)
+{
+    return _image_level(p_path) >= STRANDS_LEVEL;
 }
 
 bool material_iris_find(const std::filesystem::path& p_path, MaterialParams& r_params)

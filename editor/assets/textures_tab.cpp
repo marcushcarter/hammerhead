@@ -114,6 +114,7 @@ void TexturesTab::_add_material(std::vector<Row>& r_rows, const Material& p_mate
     _add(r_rows, p_material.ao_texture, "AO");
     _add(r_rows, p_material.mask_texture, p_material.alpha_mode == AlphaMode::BLEND ? "Opacity" : "Mask");
     _add(r_rows, p_material.flow_texture, "Flow");
+    _add(r_rows, p_material.anisotropy_texture, "Anisotropy");
     _add(r_rows, p_material.backlight_texture, "Backlight");
     _add(r_rows, p_material.face_mask_texture, "Face Mask");
     _add(r_rows, p_material.wrinkle_texture, "Wrinkle");
@@ -301,12 +302,9 @@ void TexturesTab::_draw_preview(EditorContext& ctx)
         return;
     }
     const UiStyle& ui = ui_style();
-    const float button = ImFloor(ImGui::GetFrameHeight());
+    const float button = MaterialEditor::preview_button();
+    const float height = button * (float)PreviewShape::COUNT;
     const float width = ImFloor(ImGui::GetContentRegionAvail().x - button - ui.space.xs);
-    const float aspect = (float)texture->image.extent.height / (float)texture->image.extent.width;
-    const float fitted = ImClamp(width * aspect, button * 4.0f, ImMax(ImGui::GetFontSize() * PREVIEW_HEIGHT_EMS, button * 4.0f));
-    const float below = ImGui::GetFrameHeight() + ImGui::GetStyle().ItemSpacing.y * 3.0f + ui.panel_box.body_pad_y;
-    const float height = ImFloor(ImMax(fitted, ImGui::GetContentRegionAvail().y - below));
     const ImVec2 cursor = ImGui::GetCursorScreenPos();
     const ImVec2 min(ImFloor(cursor.x), ImFloor(cursor.y));
     const ImVec2 max(min.x + width, min.y + height);

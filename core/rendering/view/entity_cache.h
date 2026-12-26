@@ -22,6 +22,7 @@ struct EntityCache
         std::vector<mat4> prev_skin;
         std::vector<mat4> prev_view_skin;
         std::vector<float> prev_morphs;
+        std::vector<vec4> prev_hair;
         vec3 prev_box_min = vec3(0.0f);
         vec3 prev_box_max = vec3(0.0f);
         uint64_t skin_revision = UINT64_MAX;

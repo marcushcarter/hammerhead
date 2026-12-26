@@ -13,6 +13,21 @@
 
 namespace hh {
 
+static void _shadow_ranges(const std::vector<MeshLod>& p_lods, const std::vector<MeshPage>& p_pages, GeometryPool::MeshRanges& r_ranges)
+{
+    for (size_t l = 1; l < p_lods.size(); l++) {
+        const MeshLod& lod = p_lods[l];
+        uint32_t vertices = 0;
+        uint32_t meshlets = 0;
+        for (uint32_t p = lod.page_first; p < lod.page_first + lod.page_count - mesh_lod_hair_pages(lod.flags); p++) {
+            vertices += p_pages[p].vertex_count;
+            meshlets += p_pages[p].meshlet_count;
+        }
+        r_ranges.shadow_vertices = std::max(r_ranges.shadow_vertices, vertices);
+        r_ranges.shadow_meshlets = std::max(r_ranges.shadow_meshlets, meshlets);
+    }
+}
+
 using Buffer = drivers::DeviceDriverVulkan::Buffer;
 
 static constexpr uint32_t PAGE_ABSENT = 0;
@@ -698,6 +713,7 @@ uint32_t GeometryPool::_load_resident(Guid p_guid, const std::string& p_name, Me
     const std::vector<MeshLod> gpu_lods = mesh_gpu_lods(r_data);
     r.skin_vertices = skinned && !gpu_lods.empty() ? gpu_lods[0].vertex_count : 0u;
     for (const MeshLod& lod : gpu_lods) r.lod_meshlets = std::max(r.lod_meshlets, lod.meshlet_count);
+    if (skinned) _shadow_ranges(gpu_lods, r_data.pages, r);
     add(ArenaKind::LODS, r.lod, gpu_lods.data(), gpu_lods.size() * sizeof(MeshLod));
     if (r.skin_count) add(ArenaKind::SKIN, r.skin, skin.data(), skin.size() * sizeof(uint32_t));
     add(ArenaKind::PAGE_MESHLETS, r.page, page_meshlets.data(), page_meshlets.size() * sizeof(uint32_t));
@@ -846,6 +862,7 @@ uint32_t GeometryPool::_load_streamed(Guid p_guid, const std::filesystem::path& 
     const std::vector<MeshLod> gpu_lods = mesh_gpu_lods(r_tables);
     r.skin_vertices = skinned && !gpu_lods.empty() ? gpu_lods[0].vertex_count : 0u;
     for (const MeshLod& lod : gpu_lods) r.lod_meshlets = std::max(r.lod_meshlets, lod.meshlet_count);
+    if (skinned) _shadow_ranges(gpu_lods, r_tables.pages, r);
     add(ArenaKind::LODS, r.lod, gpu_lods.data(), gpu_lods.size() * sizeof(MeshLod));
     add(ArenaKind::PAGE_MESHLETS, r.page, page_meshlets.data(), page_meshlets.size() * sizeof(uint32_t));
     add(ArenaKind::PAGE_RESIDENT, r.page, page_resident.data(), page_resident.size() * sizeof(uint32_t));

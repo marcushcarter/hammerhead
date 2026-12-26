@@ -406,6 +406,7 @@ const char* mesh_build(const MeshSource& p_src, MeshData& r_data)
     if (p_src.indices.empty() || p_src.indices.size() % 3 != 0) return "bad index count";
     const uint32_t src_tri_count = (uint32_t)p_src.indices.size() / 3;
     if (p_src.tri_slots.size() != src_tri_count) return "bad triangle slot count";
+    if (!p_src.tri_groups.empty() && p_src.tri_groups.size() != src_tri_count) return "bad triangle group count";
     if (p_src.slot_count == 0) return "mesh has no material slots";
     for (uint32_t v : p_src.indices) if (v >= vertex_count) return "index out of range";
     for (uint32_t s : p_src.tri_slots) if (s >= p_src.slot_count) return "triangle slot out of range";
@@ -444,6 +445,7 @@ const char* mesh_build(const MeshSource& p_src, MeshData& r_data)
         uint32_t vertex_first, vertex_count;
         uint32_t tri_first, tri_count;
         uint32_t slot;
+        uint8_t group;
         uint32_t bounds[MESH_MESHLET_BOUNDS_WORDS];
     };
     std::vector<Local> local(meshlet_count);
@@ -485,6 +487,7 @@ const char* mesh_build(const MeshSource& p_src, MeshData& r_data)
                 if (slot != uniform) uniform = MESH_MESHLET_SLOT_MIXED;
             }
             l.vertex_count = (uint32_t)local_vertices.size() - l.vertex_first;
+            l.group = p_src.tri_groups.empty() ? (uint8_t)MESH_GROUP_BODY : p_src.tri_groups[cl.index_base / 3];
             l.slot = uniform < MESH_LOCAL_SLOT_OVERFLOW ? uniform : MESH_MESHLET_SLOT_MIXED;
 
             obb_points.clear();
@@ -508,6 +511,7 @@ const char* mesh_build(const MeshSource& p_src, MeshData& r_data)
     for (uint32_t ci = 0; ci < meshlet_count; ci++) by_lod[meshlets[ci].lod].push_back(ci);
     for (std::vector<uint32_t>& list : by_lod) {
         std::stable_sort(list.begin(), list.end(), [&](uint32_t a, uint32_t b) {
+            if (local[a].group != local[b].group) return local[a].group < local[b].group;
             return _morton(vec3(meshlets[a].cull_sphere), p_src.pos_min, p_src.pos_extent) < _morton(vec3(meshlets[b].cull_sphere), p_src.pos_min, p_src.pos_extent);
         });
     }
@@ -525,7 +529,9 @@ const char* mesh_build(const MeshSource& p_src, MeshData& r_data)
         out_lod.flags = src_lods[l].flags;
         const std::vector<uint32_t>& list = by_lod[l];
         size_t i = 0;
+        uint32_t group_pages[MESH_GROUP_COUNT] = {};
         while (i < list.size()) {
+            const uint8_t group = local[list[i]].group;
             MeshPage page{};
             page.meshlet_first = (uint32_t)r_data.meshlets.size();
             page.tri_first = (uint32_t)r_data.local_tris.size();
@@ -534,7 +540,7 @@ const char* mesh_build(const MeshSource& p_src, MeshData& r_data)
             while (i < list.size()) {
                 const uint32_t ci = list[i];
                 const size_t bytes = meshlet_bytes(ci);
-                if (page_bytes > 0 && page_bytes + bytes > MESH_PAGE_BYTES) break;
+                if (local[ci].group != group || (page_bytes > 0 && page_bytes + bytes > MESH_PAGE_BYTES)) break;
                 page_bytes += bytes;
                 const Meshlet& c = meshlets[ci];
                 const Local& lc = local[ci];
@@ -562,7 +568,17 @@ const char* mesh_build(const MeshSource& p_src, MeshData& r_data)
             page.meshlet_count = (uint32_t)r_data.meshlets.size() - page.meshlet_first;
             page.tri_count = (uint32_t)r_data.local_tris.size() - page.tri_first;
             page.vertex_count = (uint32_t)r_data.vertices.size() - page.vertex_first;
+            if (group != MESH_GROUP_BODY && l == 0) r_data.header.hair_tri_count += page.tri_count;
             r_data.pages.push_back(page);
+            group_pages[group]++;
+        }
+        const uint32_t far_pages = group_pages[MESH_GROUP_HAIR_FAR];
+        const uint32_t near_pages = far_pages + group_pages[MESH_GROUP_HAIR_NEAR];
+        const uint32_t hair_pages = near_pages + group_pages[MESH_GROUP_HAIR_REST];
+        if (hair_pages <= MESH_LOD_HAIR_PAGES_MAX) {
+            out_lod.flags |= hair_pages << MESH_LOD_HAIR_PAGES_SHIFT;
+            out_lod.flags |= std::min(near_pages, MESH_LOD_HAIR_NEAR_MAX) << MESH_LOD_HAIR_NEAR_SHIFT;
+            out_lod.flags |= std::min(far_pages, MESH_LOD_HAIR_FAR_MAX) << MESH_LOD_HAIR_FAR_SHIFT;
         }
         out_lod.meshlet_count = (uint32_t)r_data.meshlets.size() - out_lod.meshlet_first;
         out_lod.page_count = (uint32_t)r_data.pages.size() - out_lod.page_first;
@@ -628,6 +644,8 @@ const char* mesh_validate_tables(const MeshData& p_data)
         const MeshPage& last = p_data.pages[lod.page_first + lod.page_count - 1];
         if (last.meshlet_first + last.meshlet_count != lod.meshlet_first + lod.meshlet_count) return "lod pages and meshlets disagree";
         if (p_data.meshlets[lod.meshlet_first].lod != l) return "lod meshlets carry the wrong lod";
+        if (mesh_lod_hair_pages(lod.flags) > lod.page_count) return "bad hair page count";
+        if (mesh_lod_hair_far_pages(lod.flags) > mesh_lod_hair_near_pages(lod.flags) || mesh_lod_hair_near_pages(lod.flags) > mesh_lod_hair_pages(lod.flags)) return "bad hair shadow page count";
         if ((lod.flags & MESH_LOD_FLAG_PROXY) && l + 1 != h.lod_count) return "proxy must be the last lod";
     }
     // The resident tail has to hold the coarsest render lod, so there is always something to draw.
@@ -963,7 +981,7 @@ bool mesh_write(const std::filesystem::path& p_bin, Guid p_guid, const MeshData&
     const size_t joint_box_bytes = joint_boxes.size() * sizeof(MeshJointBox);
 
     MeshPayloadHeader header = p_data.header;
-    header.section_count = 8;
+    header.section_count = 9;
 
     const uint64_t sections_at = sizeof(AssetHeader) + sizeof(MeshPayloadHeader) + rig_bytes;
     const uint64_t resident_at = sections_at + header.section_count * sizeof(MeshSection);
@@ -974,7 +992,9 @@ bool mesh_write(const std::filesystem::path& p_bin, Guid p_guid, const MeshData&
     const uint64_t sdf_bytes = p_data.sdf.size() * sizeof(uint32_t);
     const uint64_t morphs_at = sdf_at + sdf_bytes;
     const uint64_t morph_bytes = p_data.morphs.size() * sizeof(uint32_t);
-    const uint64_t materials_at = morphs_at + morph_bytes;
+    const uint64_t hair_at = morphs_at + morph_bytes;
+    const uint64_t hair_bytes = p_data.hair_grid.points.empty() ? 0 : sizeof(MeshHairGridHeader) + p_data.hair_grid.points.size() * sizeof(MeshHairPoint);
+    const uint64_t materials_at = hair_at + hair_bytes;
     const uint64_t collision_at = materials_at;
     const uint64_t total = collision_at + p_data.collision.size();
     if (total > UINT32_MAX) {
@@ -984,13 +1004,14 @@ bool mesh_write(const std::filesystem::path& p_bin, Guid p_guid, const MeshData&
     for (MeshPage& page : pages) page.offset += blobs_at;
     std::memcpy(resident.data() + pages_at, pages.data(), pages.size() * sizeof(MeshPage));
 
-    const MeshSection sections[8] = {
+    const MeshSection sections[9] = {
         { MeshSectionType::RASTER_RESIDENT, 0, resident_at, resident.size() },
         { MeshSectionType::RASTER_PAGES, 0, blobs_at, blobs.size() },
         { MeshSectionType::JOINT_BOXES, 0, joint_boxes_at, joint_box_bytes },
         { MeshSectionType::SKELETON, 0, skeleton_at, p_data.skeleton.size() },
         { MeshSectionType::SDF, 0, sdf_at, sdf_bytes },
         { MeshSectionType::MORPHS, 0, morphs_at, morph_bytes },
+        { MeshSectionType::HAIR_GRID, 0, hair_at, hair_bytes },
         { MeshSectionType::MATERIALS, 0, materials_at, 0 },
         { MeshSectionType::COLLISION, 0, collision_at, p_data.collision.size() },
     };
@@ -1011,13 +1032,17 @@ bool mesh_write(const std::filesystem::path& p_bin, Guid p_guid, const MeshData&
         _append(out, p_data.rig.inverse_binds.data(), p_data.rig.inverse_binds.size());
         _append(out, rig_names.data(), rig_names.size());
     }
-    _append(out, sections, 8);
+    _append(out, sections, 9);
     _append(out, resident.data(), resident.size());
     _append(out, blobs.data(), blobs.size());
     _append(out, joint_boxes.data(), joint_boxes.size());
     _append(out, p_data.skeleton.data(), p_data.skeleton.size());
     _append(out, p_data.sdf.data(), p_data.sdf.size());
     _append(out, p_data.morphs.data(), p_data.morphs.size());
+    if (hair_bytes) {
+        _append(out, &p_data.hair_grid.header, 1);
+        _append(out, p_data.hair_grid.points.data(), p_data.hair_grid.points.size());
+    }
     _append(out, p_data.collision.data(), p_data.collision.size());
     if (out.size() != total) return false;
 
@@ -1243,6 +1268,7 @@ bool mesh_read_stats(const std::filesystem::path& p_bin, MeshStats& r_stats)
         r_stats.vertices = h.source_vertex_count;
         r_stats.morphs = h.morph_count;
         r_stats.triangles = h.lod0_tri_count;
+        r_stats.hair_triangles = h.hair_tri_count;
         r_stats.slots = h.slot_count;
         r_stats.meshlets = h.meshlet_count;
         r_stats.meshlet_vertices = h.vertex_count;
@@ -1432,6 +1458,19 @@ bool mesh_read_section(const std::filesystem::path& p_bin, MeshSectionType p_typ
     }
     r_bytes = _read_range(f, section.offset, section.size);
     return r_bytes.size() == section.size;
+}
+
+bool mesh_read_hair_grid(const std::filesystem::path& p_bin, MeshHairGrid& r_grid)
+{
+    r_grid = {};
+    std::vector<uint8_t> bytes;
+    if (!mesh_read_section(p_bin, MeshSectionType::HAIR_GRID, bytes) || bytes.size() < sizeof(MeshHairGridHeader)) return false;
+    size_t at = 0;
+    if (!_read(bytes, at, &r_grid.header, 1)) return false;
+    const uint64_t count = (uint64_t)r_grid.header.dims.x * r_grid.header.dims.y * r_grid.header.dims.z;
+    if (count == 0 || (bytes.size() - at) % sizeof(MeshHairPoint) || (bytes.size() - at) / sizeof(MeshHairPoint) != count) return false;
+    r_grid.points.resize((size_t)count);
+    return _read(bytes, at, r_grid.points.data(), r_grid.points.size());
 }
 
 bool mesh_replace_section(const std::filesystem::path& p_bin, MeshSectionType p_type, const std::vector<uint8_t>& p_bytes)

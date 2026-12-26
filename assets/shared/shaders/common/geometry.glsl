@@ -29,6 +29,12 @@ struct MeshLod {
 };
 
 const uint LOD_FLAG_PROXY = 1u;
+const uint LOD_HAIR_PAGES_SHIFT = 8u;
+const uint LOD_HAIR_PAGES_BITS = 10u;
+const uint LOD_HAIR_NEAR_SHIFT = 18u;
+const uint LOD_HAIR_NEAR_BITS = 8u;
+const uint LOD_HAIR_FAR_SHIFT = 26u;
+const uint LOD_HAIR_FAR_BITS = 6u;
 
 struct Mesh {
     uint meshlet_base;

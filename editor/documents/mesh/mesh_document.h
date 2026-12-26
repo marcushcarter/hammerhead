@@ -1,4 +1,5 @@
 #pragma once
+#include <core/animation/hair_sim.h>
 #include <core/assets/mesh.h>
 #include <editor/assets/import/mesh_cooker.h>
 #include <editor/assets/rig_preview.h>
@@ -18,6 +19,7 @@ struct MeshDocument : AssetDocument
     static constexpr DocumentKind KIND = DocumentKind::MESH;
     static constexpr const char* ICON = ICON_FA_CUBE;
     static constexpr double STATS_POLL_S = 1.0;
+    static constexpr float HAIR_SWING_MAX = 1.5f;
     static constexpr float HEAD_VIEW_FOV = 26.0f;
     static constexpr float HEAD_VIEW_DISTANCE = 0.85f;
     static constexpr vec3 HEAD_VIEW_OFFSET = vec3(0.0f, -0.044f, -0.072f);
@@ -26,6 +28,9 @@ struct MeshDocument : AssetDocument
     RigPreview rig_preview;
     CharacterIdle idle;
     bool character = false;
+    bool hair_physics = true;
+    float hair_swing = 1.0f;
+    HairSim hair;
     bool detect_character = false;
 
     std::vector<Guid> materials;
@@ -42,6 +47,7 @@ struct MeshDocument : AssetDocument
     uint64_t _framed_version = 0;
     uint64_t _applied_version = 0;
     bool _character_shown = false;
+    uint64_t _hair_version = UINT64_MAX;
     std::optional<OrbitCamera> _static_orbit;
 
     const char* _type_name() const override { return "Mesh"; }
@@ -52,6 +58,8 @@ struct MeshDocument : AssetDocument
     uint32_t highlighted_slot() const;
     void _frame(EditorContext& ctx);
     void _update_character();
+    HairSim::Bones _hair_bones() const;
+    void _update_hair(EditorContext& ctx);
     void _frame_head();
     void reframe();
 

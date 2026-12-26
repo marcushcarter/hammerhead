@@ -421,11 +421,16 @@ void MaterialEditor::_draw_shapes(ImVec2 p_min, float p_size, PreviewShape& r_sh
     }
 }
 
+float MaterialEditor::preview_button()
+{
+    return ImFloor(ImGui::GetFontSize() * PREVIEW_HEIGHT_EMS / (float)PreviewShape::COUNT);
+}
+
 void MaterialEditor::_draw_preview(EditorContext& ctx)
 {
     if (!ctx.renderer) return;
     const UiStyle& ui = ui_style();
-    const float button = ImFloor(ImGui::GetFontSize() * PREVIEW_HEIGHT_EMS / (float)PreviewShape::COUNT);
+    const float button = preview_button();
     const float height = button * (float)PreviewShape::COUNT;
     const float width = ImFloor(ImGui::GetContentRegionAvail().x - button - ui.space.xs);
     const ImVec2 cursor = ImGui::GetCursorScreenPos();

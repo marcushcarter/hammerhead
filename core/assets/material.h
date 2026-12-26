@@ -49,10 +49,13 @@ struct MaterialParams
     float corner_redness = 1.0f;
 
     Guid flow_texture;
+    Guid anisotropy_texture;
+    float anisotropy = 1.0f;
     float strand_variation = 1.0f;
     float root_darkening = 1.0f;
     float hair_specular = 1.0f;
     float hair_backlight = 1.0f;
+    bool hair_strips = false;
 
     float scatter_radius = 8.5f;
     float translucency = 1.0f;
@@ -105,7 +108,7 @@ struct Material : MaterialParams
     template <typename F>
     void for_each_texture(F&& p_fn) const
     {
-        for (const Guid g : { mask_texture, base_color_texture, flow_texture, normal_texture, roughness_texture, metallic_texture, ao_texture, backlight_texture, face_mask_texture, wrinkle_texture }) {
+        for (const Guid g : { mask_texture, base_color_texture, flow_texture, anisotropy_texture, normal_texture, roughness_texture, metallic_texture, ao_texture, backlight_texture, face_mask_texture, wrinkle_texture }) {
             if (g.valid()) p_fn(g);
         }
     }

@@ -23,6 +23,18 @@ static constexpr uint32_t MESH_MESHLET_BOUNDS_WORDS = 4;
 static constexpr uint32_t MESH_LOD_COUNT = 5;
 static constexpr uint32_t MESH_MAX_LODS = MESH_LOD_COUNT + 1;
 static constexpr uint32_t MESH_LOD_FLAG_PROXY = 1u << 0;
+static constexpr uint32_t MESH_LOD_HAIR_PAGES_SHIFT = 8;
+static constexpr uint32_t MESH_LOD_HAIR_PAGES_MAX = 1023;
+static constexpr uint32_t MESH_LOD_HAIR_NEAR_SHIFT = 18;
+static constexpr uint32_t MESH_LOD_HAIR_NEAR_MAX = 255;
+static constexpr uint32_t MESH_LOD_HAIR_FAR_SHIFT = 26;
+static constexpr uint32_t MESH_LOD_HAIR_FAR_MAX = 63;
+
+constexpr uint32_t mesh_lod_hair_pages(uint32_t p_flags) { return (p_flags >> MESH_LOD_HAIR_PAGES_SHIFT) & MESH_LOD_HAIR_PAGES_MAX; }
+constexpr uint32_t mesh_lod_hair_near_pages(uint32_t p_flags) { return (p_flags >> MESH_LOD_HAIR_NEAR_SHIFT) & MESH_LOD_HAIR_NEAR_MAX; }
+constexpr uint32_t mesh_lod_hair_far_pages(uint32_t p_flags) { return p_flags >> MESH_LOD_HAIR_FAR_SHIFT; }
+
+enum MeshGroup : uint8_t { MESH_GROUP_BODY, MESH_GROUP_HAIR_FAR, MESH_GROUP_HAIR_NEAR, MESH_GROUP_HAIR_REST, MESH_GROUP_COUNT };
 
 static constexpr uint32_t MESH_MESHLET_MAX_TRIS = 256;
 static constexpr uint32_t MESH_MESHLET_MAX_VERTS = 256;
@@ -120,7 +132,8 @@ struct MeshPayloadHeader
     uint32_t root_page_count;
     uint32_t section_count;
     uint32_t morph_count;
-    uint32_t _pad[4];
+    uint32_t hair_tri_count;
+    uint32_t _pad[3];
     vec3 pos_min, pos_extent;
     vec2 uv_min, uv_extent;
     vec4 bounds_sphere;
@@ -160,7 +173,7 @@ struct MeshPage
 
 static_assert(sizeof(MeshPage) == 48, "MeshPage layout changed");
 
-enum class MeshSectionType : uint32_t { RASTER_RESIDENT = 1, RASTER_PAGES = 2, COLLISION = 5, JOINT_BOXES = 6, SKELETON = 8, MATERIALS = 9, SDF = 11, MORPHS = 12 };
+enum class MeshSectionType : uint32_t { RASTER_RESIDENT = 1, RASTER_PAGES = 2, COLLISION = 5, JOINT_BOXES = 6, SKELETON = 8, MATERIALS = 9, SDF = 11, MORPHS = 12, HAIR_GRID = 13 };
 
 static constexpr uint32_t MESH_MAX_MORPHS = 256;
 static constexpr uint32_t MESH_MORPH_HEADER_WORDS = 12;
@@ -217,6 +230,34 @@ struct MeshJointBox
 
 static_assert(sizeof(MeshJointBox) == 28, "MeshJointBox layout changed");
 
+struct MeshHairGridHeader
+{
+    vec3 lo;
+    vec3 hi;
+    uvec3 dims;
+    uint32_t _pad;
+};
+
+static_assert(sizeof(MeshHairGridHeader) == 40, "MeshHairGridHeader layout changed");
+
+struct MeshHairPoint
+{
+    vec3 body_position;
+    float body_distance;
+    vec3 body_normal;
+    float head_distance;
+    SkinVertex body_skin;
+    SkinVertex skin;
+};
+
+static_assert(sizeof(MeshHairPoint) == 48, "MeshHairPoint layout changed");
+
+struct MeshHairGrid
+{
+    MeshHairGridHeader header{};
+    std::vector<MeshHairPoint> points;
+};
+
 struct MeshSection
 {
     MeshSectionType type;
@@ -255,6 +296,7 @@ struct MeshSource
     std::vector<Meshlet> meshlets;
     std::vector<MeshSourceLod> lods;
     uint32_t slot_count = 0;
+    std::vector<uint8_t> tri_groups;
     vec3 pos_min = vec3(0.0f), pos_extent = vec3(0.0f);
     vec2 uv_min = vec2(0.0f), uv_extent = vec2(0.0f);
     vec4 bounds_sphere = vec4(0.0f);
@@ -281,6 +323,7 @@ struct MeshData
     std::vector<uint32_t> sdf;
     std::vector<uint32_t> morphs;
     std::vector<float> morph_radii;
+    MeshHairGrid hair_grid;
 
     bool skinned() const { return (header.flags & (uint32_t)MeshFlags::SKINNED) != 0; }
     bool wide_slots() const { return (header.flags & (uint32_t)MeshFlags::WIDE_SLOTS) != 0; }
@@ -328,6 +371,7 @@ struct MeshStats
     uint64_t disk_size = 0;
     uint32_t vertices = 0;
     uint32_t triangles = 0;
+    uint32_t hair_triangles = 0;
     uint32_t slots = 0;
     uint32_t meshlets = 0;
     uint64_t meshlet_vertices = 0;
@@ -367,6 +411,7 @@ bool mesh_read_collision(const std::filesystem::path& p_bin, std::vector<uint8_t
 bool mesh_has_collision_slot(const std::filesystem::path& p_bin);
 MeshCollisionWrite mesh_write_collision(const std::filesystem::path& p_src, const std::filesystem::path& p_dst, const std::vector<uint8_t>& p_collision);
 bool mesh_read_section(const std::filesystem::path& p_bin, MeshSectionType p_type, std::vector<uint8_t>& r_bytes, Guid* r_guid = nullptr);
+bool mesh_read_hair_grid(const std::filesystem::path& p_bin, MeshHairGrid& r_grid);
 bool mesh_replace_section(const std::filesystem::path& p_bin, MeshSectionType p_type, const std::vector<uint8_t>& p_bytes);
 
 bool mesh_read_materials(const std::filesystem::path& p_bin, std::vector<Guid>& r_materials, Guid* r_guid = nullptr);

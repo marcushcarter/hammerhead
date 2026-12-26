@@ -1,4 +1,5 @@
 #include <editor/tools/graph_view_panel.h>
+#include <editor/tools/gpu_profiler_panel.h>
 #include <editor/ui/ui_style.h>
 #include <editor/ui/ui_widgets.h>
 #include <core/base/hash.h>
@@ -303,6 +304,9 @@ void GraphViewPanel::_draw_toolbar(EditorContext& ctx)
     ImGui::BeginDisabled(!gpu.stats_supported);
     ImGui::Checkbox("Draw Stats", &ctx.profiling->draw_stats);
     ImGui::EndDisabled();
+    ImGui::SameLine();
+    if (ImGui::Button(ICON_FA_COPY "  Copy Report")) GpuProfilerPanel::copy_report(ctx);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Copy passes, timings, counts, resolution and settings to the clipboard.");
     ImGui::SameLine();
 //     ImGui::Checkbox("Workers", &show_workers);
 //     ImGui::SameLine();

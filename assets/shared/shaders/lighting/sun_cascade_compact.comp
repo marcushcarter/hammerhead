@@ -33,7 +33,8 @@ void main() {
     const Meshlet c = pc.geometry.meshlets.data[e.y];
     const uint n = c.index_count / 3u;
     const uint first = c.index_base / 3u;
-    const uint slot_base = pc.instances.data[e.x].slot_base;
+    const uint slot_base = pc.instances.data[e.x & ~SUN_CASCADE_SOLID_BIT].slot_base;
+    const bool solid = (e.x & SUN_CASCADE_SOLID_BIT) != 0u;
     const bool mixed = pc.geometry.meshlet_slots.data[e.y] == MESHLET_SLOT_MIXED;
     const uint key = slot << SUN_CASCADE_SLOT_SHIFT;
 
@@ -44,7 +45,7 @@ void main() {
     barrier();
     for (uint t = lid; t < n; t += GROUP_SIZE) {
         const uint lt = pc.geometry.local_triangles.data[first + t];
-        const uint kind = sun_cascade_kind(pc.geometry, geometry_slot_entry(pc.geometry, slot_base, geometry_tri_slot(pc.geometry, first + t, lt)), mixed);
+        const uint kind = sun_cascade_kind(pc.geometry, geometry_slot_entry(pc.geometry, slot_base, geometry_tri_slot(pc.geometry, first + t, lt)), mixed, solid);
         if (kind < SUN_CASCADE_KINDS) atomicAdd(s_count[kind], 1u);
     }
     barrier();
@@ -73,7 +74,7 @@ void main() {
     for (uint t = lid; t < n; t += GROUP_SIZE) {
         const uint lt = pc.geometry.local_triangles.data[first + t];
         const uint entry = geometry_slot_entry(pc.geometry, slot_base, geometry_tri_slot(pc.geometry, first + t, lt));
-        const uint kind = sun_cascade_kind(pc.geometry, entry, mixed);
+        const uint kind = sun_cascade_kind(pc.geometry, entry, mixed, solid);
         if (kind >= SUN_CASCADE_KINDS || !s_ok[kind]) continue;
         const uint k = s_base[kind] + atomicAdd(s_cursor[kind], 1u);
         const uint out_tri = pc.base[kind] + k;

@@ -15,15 +15,16 @@ vec4 sun_cascade_spill_vertex(bool p_uv, out vec2 r_uv, out uint r_material) {
     if (tri * 3u >= c.index_count) return SUN_CASCADE_REJECT;
     const uint tri_index = c.index_base / 3u + tri;
     const uint lt = pc.geometry.local_triangles.data[tri_index];
-    const Instance inst = pc.instances.data[e.x];
+    const Instance inst = pc.instances.data[e.x & ~SUN_CASCADE_SOLID_BIT];
     const uint entry = geometry_slot_entry(pc.geometry, inst.slot_base, geometry_tri_slot(pc.geometry, tri_index, lt));
-    if (sun_cascade_kind(pc.geometry, entry, pc.geometry.meshlet_slots.data[e.y] == MESHLET_SLOT_MIXED) != pc.kind) return SUN_CASCADE_REJECT;
+    if (sun_cascade_kind(pc.geometry, entry, pc.geometry.meshlet_slots.data[e.y] == MESHLET_SLOT_MIXED, (e.x & SUN_CASCADE_SOLID_BIT) != 0u) != pc.kind) return SUN_CASCADE_REJECT;
 
     const uint local = (lt >> (8u * (uint(gl_VertexIndex) % 3u))) & 0xFFu;
     const Mesh mesh = pc.geometry.meshes.data[inst.mesh_id];
     const MeshletStreams streams = meshlet_streams(pc.geometry, e.y);
-    vec3 p = stream_position(pc.geometry, streams, local, mesh.pos_min, mesh.pos_extent);
-    if (inst.skin_id != SKIN_NONE) p = skin_local_position(pc.camera, pc.geometry, inst.skin_id, e.y, streams, local, p, false);
+    vec3 p;
+    if (inst.skin_id != SKIN_NONE) p = skin_local_position(pc.camera, pc.geometry, inst.skin_id, e.y, streams, local, mesh.pos_min, mesh.pos_extent, false);
+    else p = stream_position(pc.geometry, streams, local, mesh.pos_min, mesh.pos_extent);
     if (p_uv) {
         r_uv = stream_uv(pc.geometry, streams, local, mesh.uv_min, mesh.uv_extent);
         r_material = slot_material(entry);

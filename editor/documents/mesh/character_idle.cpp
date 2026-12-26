@@ -239,6 +239,15 @@ void CharacterIdle::_choose_expression(float p_dt)
     _next_expression = std::uniform_real_distribution<float>(EXPRESSION_HOLD_MIN, EXPRESSION_HOLD_MAX)(face.random);
 }
 
+float CharacterIdle::_head_turn(float p_dt)
+{
+    if (!turn_head && _turn_time == 0.0f) return 0.0f;
+    _turn_time += p_dt;
+    if (_turn_time >= TURN_PERIOD) _turn_time = turn_head ? _turn_time - TURN_PERIOD : 0.0f;
+    const auto ease = [this](float p_start) { return glm::smoothstep(p_start, p_start + TURN_EASE, _turn_time); };
+    return TURN_ANGLE * (ease(0.2f) - 2.0f * ease(1.5f) + ease(3.0f));
+}
+
 void CharacterIdle::update(const Skeleton& p_skeleton, float p_dt, const vec3& p_camera)
 {
     if (!ready) return;
@@ -267,7 +276,7 @@ void CharacterIdle::update(const Skeleton& p_skeleton, float p_dt, const vec3& p
     }
 
     _head = glm::mix(_head, want * 0.72f, 1.0f - std::exp(-dt * 3.2f));
-    const vec2 head = _head + vec2(0.035f * noise(0.17f, 1.0f) + 0.012f * noise(0.5f, 7.0f), 0.022f * noise(0.2f, 2.0f) + face.motion.pitch);
+    const vec2 head = _head + vec2(_head_turn(dt), 0.0f) + vec2(0.035f * noise(0.17f, 1.0f) + 0.012f * noise(0.5f, 7.0f), 0.022f * noise(0.2f, 2.0f) + face.motion.pitch);
     const float tilt = 0.035f * noise(0.13f, 4.0f) + 0.02f + face.motion.tilt;
     _turn(p_skeleton, NECK_LOWER, _axes(head.y * 0.2f, head.x * 0.2f, tilt * 0.3f));
     _turn(p_skeleton, NECK_MIDDLE, _axes(head.y * 0.2f, head.x * 0.2f, tilt * 0.2f));

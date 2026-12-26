@@ -179,7 +179,7 @@ bool mask_open(uint p_tri, vec2 p_bary) {
     if (material_alpha_mode(g_material) != ALPHA_MASKED || g_material.mask_tex == TEXTURE_NONE) return false;
     const float alpha = sample_uv(g_material.mask_tex, hit_uv(p_tri, p_bary))[material_mask_channel(g_material)];
     if (material_model(g_material) != MODEL_HAIR) return alpha < g_material.alpha_cutoff;
-    return clamp(alpha / max(2.0 * g_material.alpha_cutoff, 1e-3), 0.0, 1.0) < random_loose();
+    return hair_coverage(g_material, alpha) < random_loose();
 }
 
 float blend_coverage(vec2 p_uv) {
@@ -324,6 +324,8 @@ Surface surface_shape(Hit p_hit, vec3 p_position, vec3 p_direction) {
     if (material_alpha_mode(m) == ALPHA_BLEND) s.opacity = blend_opacity();
 
     vec4 flow = vec4(0.5, 1.0, 0.5, 1.0);
+    float tilt = 0.5;
+    if (s.model == MODEL_HAIR) s.ao = HAIR_PLAIN_OPEN;
     if (s.model == MODEL_EYE) {
         const float sign_uv = d1.x * d2.y - d2.x * d1.y < 0.0 ? -1.0 : 1.0;
         const EyeSurface eye = eye_surface(m, uv, vec2(0.0), vec2(0.0), p_direction, side, (tri.edge1 * d2.y - tri.edge2 * d1.y) * sign_uv, (tri.edge2 * d1.x - tri.edge1 * d2.x) * sign_uv);
@@ -337,7 +339,10 @@ Surface surface_shape(Hit p_hit, vec3 p_position, vec3 p_direction) {
         s.body = normalize(mix(side, s.axis, EYE_AXIS_BLEND));
     } else if (s.model == MODEL_HAIR && m.model_data != TEXTURE_NONE) {
         flow = sample_uv(m.model_data, uv);
-        s.albedo *= hair_shade(m, flow.ba);
+        const HairSample hair = hair_sample(m, flow, material_has(m, MATERIAL_FLAG_HAIR_STRIPS) ? sample_uv(m.base_tex, uv).rgb : vec3(1.0));
+        s.albedo *= hair.color;
+        s.ao = hair.open;
+        tilt = hair.tilt;
     } else if (m.base_tex != TEXTURE_NONE) {
         s.albedo *= sample_uv(m.base_tex, uv).rgb;
     }
@@ -354,7 +359,15 @@ Surface surface_shape(Hit p_hit, vec3 p_position, vec3 p_direction) {
     const bool tangents = material_tangents(tri.edge1, tri.edge2, d1, d2, smooth_n, t, b);
     if (s.model == MODEL_HAIR) {
         const vec4 params = unpackUnorm4x8(m.model_params);
-        s.axis = tangents ? hair_tangent(flow.xy * 2.0 - 1.0, flow.z, side, t, b) : normalize(cross(side, abs(side.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+        vec2 direction = hair_flow_direction(flow);
+        float strength = 1.0;
+        if (m.model_color != TEXTURE_NONE) {
+            const vec4 anisotropy = sample_uv(m.model_color, uv);
+            direction = hair_anisotropy_direction(anisotropy);
+            strength = anisotropy.b;
+        }
+        s.roughness = hair_anisotropy_roughness(m, strength, s.roughness);
+        s.axis = tangents ? hair_tangent(direction, tilt, side, t, b) : normalize(cross(side, abs(side.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
         s.value = flow.z;
         s.metallic = params.z;
         s.extra = params.w;
@@ -391,10 +404,8 @@ float surface_alpha(Surface p_s) { return brdf_alpha(p_s.model == MODEL_EYE ? mi
 vec3 evaluate(Surface p_s, vec3 p_v, vec3 p_l) {
     const float n_dot_l = dot(p_s.normal, p_l);
     if (p_s.model == MODEL_HAIR) {
-        const vec3 tint = sqrt(max(p_s.albedo, vec3(0.0)));
-        const float shift = (p_s.value - 0.5) * HAIR_SHIFT;
-        const vec3 lobes = hair_direct(tint, dot(p_s.axis, p_l) + dot(p_s.axis, p_v), n_dot_l, shift, hair_width(p_s.roughness), hair_strength(p_s.metallic, p_s.value), hair_back(dot(p_v, p_l), p_s.extra));
-        return p_s.albedo * hair_diffuse(n_dot_l) + lobes;
+        const vec3 color = hair_color(p_s.albedo);
+        return hair_fibre(p_s.axis, p_v, p_l, color, hair_roughness(p_s.roughness, p_s.value), hair_shine(p_s.metallic), p_s.extra) + hair_multiple(p_s.normal, p_s.axis, hair_facing(p_s.axis, p_v), p_l, color, vec3(1.0));
     }
     const bool above = n_dot_l > 0.0 && dot(p_s.facet, p_l) > 0.0;
     vec3 diffuse = vec3(0.0);
@@ -540,13 +551,13 @@ bool scatter(Surface p_s, vec3 p_v, vec3 p_chances, out vec3 r_direction, out ve
     r_pdf = 0.0;
     if (p_s.model == MODEL_HAIR) {
         if (pick.x < 0.5) {
-            const vec3 shifted = normalize(p_s.normal + p_s.axis * ((p_s.value - 0.5) * HAIR_SHIFT));
-            const vec3 h = brdf_sample_half(shifted, brdf_alpha(min(p_s.roughness * HAIR_REFLECTION_ROUGHNESS, 1.0), 0.0), u.x, u.y);
+            const vec3 center = normalize(hair_facing(p_s.axis, p_v) + p_s.normal * 0.5);
+            const vec3 h = brdf_sample_half(center, brdf_alpha(HAIR_REFLECTION_ROUGHNESS, 0.0), u.x, u.y);
             r_direction = reflect(-p_v, h);
-            r_weight = hair_reflection(sqrt(max(p_s.albedo, vec3(0.0))), p_s.value, hair_strength(p_s.metallic, p_s.value)) * 2.0;
+            r_weight = hair_reflection(hair_color(p_s.albedo), hair_shine(p_s.metallic)) * 2.0;
         } else {
             r_direction = sample_cosine(p_s.normal, u);
-            r_weight = p_s.albedo * 2.0;
+            r_weight = min(p_s.albedo * HAIR_FILL, vec3(1.0)) * 2.0;
         }
         return dot(p_s.facet, r_direction) > 0.0;
     }

@@ -45,6 +45,9 @@ void MeshDetailsPanel::draw_contents(EditorContext& ctx)
         tab->draw_info();
         ImGui::Text("Vertices: %s", fmt_count(s.vertices));
         ImGui::Text("Triangles: %s", fmt_count(s.triangles));
+        if (s.hair_triangles) {
+            ImGui::Text("Hair Triangles: %s", fmt_count(s.hair_triangles));
+        }
         ImGui::Text("Material Slots: %u", s.slots);
         if (s.joints) ImGui::Text("Joints: %u", s.joints);
         if (s.morphs) ImGui::Text("Face Shapes: %u", s.morphs);
@@ -55,9 +58,15 @@ void MeshDetailsPanel::draw_contents(EditorContext& ctx)
         ImGui::Text("Size: %.2fm x %.2fm x %.2fm", s.size.x, s.size.y, s.size.z);
     }
 
-    if (ui_category("Collision")) {
-        ImGui::TextDisabled("Triangle collision is generated on import (%s).", tab->mesh_stats.joints ? "none for skinned meshes" : "simplified render mesh");
-        ImGui::TextDisabled("Reimport the source to change the mesh, its LODs, proxy or collision.");
+    if (tab->mesh_stats.hair_triangles && ui_category("Preview")) {
+        ImGui::BeginDisabled(!tab->character);
+        ImGui::Checkbox("Hair Physics", &tab->hair_physics);
+        ImGui::BeginDisabled(!tab->hair_physics);
+        ImGui::SliderFloat("Swing", &tab->hair_swing, 0.0f, MeshDocument::HAIR_SWING_MAX, "%.2f");
+        ImGui::EndDisabled();
+        ImGui::Checkbox("Turn Head", &tab->idle.turn_head);
+        ImGui::EndDisabled();
+        if (!tab->character) ImGui::TextDisabled("Hair physics runs in Character mode.");
     }
 
     char materials_header[48];
