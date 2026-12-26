@@ -18,6 +18,7 @@ struct SceneDocument;
 struct TemplateDocument;
 struct DocumentManager;
 struct EditorSelection;
+struct EditorMode;
 struct EditorRenderPath;
 struct ProfilingSettings;
 struct EditorSettings;
@@ -54,6 +55,7 @@ struct EditorContext
     DocumentManager* documents = nullptr;
     EditorSelection* selection = nullptr;
     EditorSelection* main_selection = nullptr;
+    EditorMode* mode = nullptr;
     OrbitCamera* editor_camera = nullptr;
     const FrameStats* frame_stats = nullptr;
 

@@ -53,13 +53,13 @@ bool Workspace::view_asset(EditorContext& ctx, AssetType p_type, Guid p_guid, co
     if (p_type == AssetType::MATERIAL) {
         material_editor.open(p_guid, p_path);
         active_document = nullptr;
-        scene.properties.tab = PropertiesTab::MATERIAL;
+        scene.properties.tabs[viewing_asset] = PropertiesTab::MATERIAL;
         return true;
     }
     if (p_type == AssetType::TEXTURE) {
         textures.open(ctx, p_guid, p_path);
         active_document = nullptr;
-        scene.properties.tab = PropertiesTab::TEXTURE;
+        scene.properties.tabs[viewing_asset] = PropertiesTab::TEXTURE;
         return true;
     }
     const ViewerKind kind = _viewer_kind(p_type);
@@ -68,7 +68,7 @@ bool Workspace::view_asset(EditorContext& ctx, AssetType p_type, Guid p_guid, co
     viewing_asset = true;
     active_document = nullptr;
     resource_viewer.inspect(ctx);
-    scene.properties.tab = PropertiesTab::ASSET;
+    scene.properties.tabs[1] = PropertiesTab::PROPERTIES;
     return true;
 }
 
@@ -118,7 +118,7 @@ void Workspace::reset(EditorContext& ctx)
 std::string Workspace::document_name() const
 {
     if (!active_document && material_editor.takes_save()) return material_editor.document->path.filename().string();
-    if (!active_document && resource_viewer.inspecting && resource_viewer.document) return resource_viewer.path.filename().string();
+    if (viewed_asset()) return resource_viewer.path.filename().string();
     if (active_document) {
         if (const std::filesystem::path* p = active_document->asset_path()) return p->filename().string();
         return active_document->title();
@@ -131,7 +131,7 @@ bool Workspace::dirty() const
     if (material_editor.any_dirty() || (project_settings->_created && project_settings->tool->dirty())) return true;
     if (active_document) return active_document->dirty();
     if (resource_viewer.dirty()) return true;
-    return !(viewing_asset && resource_viewer.inspecting) && scene.dirty();
+    return !viewing_asset && scene.dirty();
 }
 
 Error Workspace::save(EditorContext& ctx)
@@ -145,7 +145,7 @@ Error Workspace::save(EditorContext& ctx)
         return result;
     }
     if (resource_viewer.dirty()) keep(resource_viewer.save(ctx));
-    if (!(viewing_asset && resource_viewer.inspecting)) keep(scene.save(ctx));
+    if (!viewing_asset) keep(scene.save(ctx));
     return result;
 }
 
@@ -153,9 +153,11 @@ void Workspace::tick(EditorContext& ctx)
 {
     _sync_documents(ctx);
     _restore_tabs(ctx);
+    if (resource_viewer.scene_picked(ctx)) viewing_asset = false;
     editor_tab.tick(ctx);
-    resource_viewer.sync_inspect(ctx);
-    material_editor.viewing_mesh = viewing_asset && !active_document;
+    ctx.mode = &active_mode();
+    scene.properties.in_asset = viewing_asset && !active_document;
+    material_editor.viewing_mesh = scene.properties.in_asset;
     material_editor.tick(ctx);
     textures.tick(ctx);
     particle_scripts.tick(ctx);
@@ -348,10 +350,7 @@ float Workspace::draw_tabs(EditorContext& ctx, ImVec2 p_min, ImVec2 p_max)
         active_document = t.document;
         viewing_asset = t.index <= ASSET_TAB;
         if (viewing_asset && resource_viewer.activate(ctx, (size_t)(ASSET_TAB - t.index))) resource_viewer.inspect(ctx);
-        else {
-            resource_viewer.inspecting = false;
-            if (!t.document) scene.activate(ctx, t.index);
-        }
+        else if (!t.document) scene.activate(ctx, t.index);
     }
     if (closed >= 0) {
         const DocumentTab& t = tabs[closed];

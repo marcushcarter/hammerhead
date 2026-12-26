@@ -49,7 +49,7 @@ struct ResourceViewerPanel : Panel
 
     std::unique_ptr<AssetDocument> document;
     std::vector<Tab> tabs;
-    bool inspecting = false;
+    const EditorSelection* _seen_from = nullptr;
     uint64_t _seen_selection = 0;
     bool scrubbing = false;
     bool was_playing = false;
@@ -84,7 +84,7 @@ struct ResourceViewerPanel : Panel
     void prepare_view(EditorContext& ctx);
     void draw_tools(EditorContext& ctx, ToolbarRow& r_row);
     void inspect(EditorContext& ctx);
-    void sync_inspect(EditorContext& ctx);
+    bool scene_picked(EditorContext& ctx);
     bool dirty() const;
     Error save(EditorContext& ctx);
     void draw_properties(EditorContext& ctx);

@@ -5,13 +5,13 @@
 
 namespace hh {
 
-enum class PropertiesTab : uint8_t { SCENE, ENTITY, GAME, ASSET, MATERIAL, TEXTURE };
+enum class PropertiesTab : uint8_t { PROPERTIES, SCENE, GAME, MATERIAL, TEXTURE };
 
 struct PropertiesPanel : Panel
 {
-    PropertiesTab tab = PropertiesTab::ENTITY;
+    PropertiesTab tabs[2] = { PropertiesTab::PROPERTIES, PropertiesTab::PROPERTIES };
+    bool in_asset = false;
     uint64_t _seen_selection = UINT64_MAX;
-    bool _was_inspecting = false;
 
     Entity rotation_entity = ENTITY_NULL;
     quat rotation_seen = quat(1.0f, 0.0f, 0.0f, 0.0f);

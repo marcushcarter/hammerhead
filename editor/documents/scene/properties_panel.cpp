@@ -14,6 +14,7 @@
 #include <editor/documents/scene/editor_selection.h>
 #include <editor/documents/scene/scene_document.h>
 #include <editor/documents/scene/template_document.h>
+#include <editor/modes/editor_mode.h>
 #include <editor/play/editor_play.h>
 #include <editor/assets/import/mesh_cooker.h>
 #include <editor/assets/import/terrain_cooker.h>
@@ -112,41 +113,29 @@ void PropertiesPanel::_draw_asset(EditorContext& ctx)
 
 void PropertiesPanel::_sync_tab(EditorContext& ctx)
 {
-    const bool inspecting = ctx.resource_viewer && ctx.resource_viewer->inspecting;
-    if (inspecting && !_was_inspecting && !_stays(tab)) tab = PropertiesTab::ASSET;
-    if (!inspecting && tab == PropertiesTab::ASSET) tab = PropertiesTab::ENTITY;
-    _was_inspecting = inspecting;
     if (!ctx.selection || ctx.selection->version == _seen_selection) return;
     _seen_selection = ctx.selection->version;
-    if (ctx.selection->scene) tab = PropertiesTab::SCENE;
-    else if (!ctx.selection->empty() && !_stays(tab)) tab = PropertiesTab::ENTITY;
+    if (ctx.selection->scene) tabs[0] = PropertiesTab::SCENE;
+    else if (!ctx.selection->empty() && !_stays(tabs[0])) tabs[0] = PropertiesTab::PROPERTIES;
 }
 
 void PropertiesPanel::_draw_tabs(EditorContext& ctx, PanelTabs* r_side, ToolbarRow* r_row)
 {
-    struct Tab { PropertiesTab tab; const char* icon; const char* tip; };
-    static constexpr Tab TABS[] = {
-        { PropertiesTab::SCENE, ICON_FA_EARTH_AMERICAS, "Scene" },
-        { PropertiesTab::ENTITY, ICON_FA_CUBE, "Entity" },
-        { PropertiesTab::GAME, ICON_FA_GAMEPAD, "Game Settings" },
-        { PropertiesTab::ASSET, ICON_FA_FILE_IMAGE, "Asset" },
-        { PropertiesTab::MATERIAL, ICON_FA_PALETTE, "Materials" },
-        { PropertiesTab::TEXTURE, ICON_FA_IMAGE, "Textures" },
+    struct Tab { PropertiesTab tab; const char* icon; const char* tip; bool scene_only; };
+    const Tab items[] = {
+        { PropertiesTab::PROPERTIES, !in_asset && ctx.mode ? ctx.mode->icon() : ICON_FA_CUBE, "Properties", false },
+        { PropertiesTab::SCENE, ICON_FA_EARTH_AMERICAS, "Scene", true },
+        { PropertiesTab::GAME, ICON_FA_GAMEPAD, "Game Settings", true },
+        { PropertiesTab::MATERIAL, ICON_FA_PALETTE, "Materials", false },
+        { PropertiesTab::TEXTURE, ICON_FA_IMAGE, "Textures", false },
     };
-    const bool has_asset = ctx.resource_viewer && ctx.resource_viewer->document;
+    PropertiesTab& tab = tabs[in_asset];
     tab_count = 0;
-    for (const Tab& t : TABS) {
-        if (t.tab == PropertiesTab::ASSET && !has_asset) continue;
+    for (const Tab& t : items) {
+        if (t.scene_only && in_asset) continue;
         tab_count++;
         ImGui::PushID((int)t.tab);
-        if (r_side ? r_side->tab(t.icon, t.tip, tab == t.tab) : r_row->tab(t.icon, t.tip, tab == t.tab)) {
-            tab = t.tab;
-            if (ctx.resource_viewer && !_stays(t.tab)) {
-                if (t.tab == PropertiesTab::ASSET) ctx.resource_viewer->inspect(ctx);
-                else ctx.resource_viewer->inspecting = false;
-                _was_inspecting = ctx.resource_viewer->inspecting;
-            }
-        }
+        if (r_side ? r_side->tab(t.icon, t.tip, tab == t.tab) : r_row->tab(t.icon, t.tip, tab == t.tab)) tab = t.tab;
         ImGui::PopID();
     }
 }
@@ -176,7 +165,7 @@ void PropertiesPanel::_draw_world(EditorContext& ctx, bool p_scene)
     const Entity selected = ctx.selection->primary();
     if (!p_scene && !world.valid(selected)) {
         ImGui::SetCursorPos(ImVec2(ui.space.lg, ui.space.lg));
-        ImGui::TextDisabled("Nothing selected");
+        ImGui::TextDisabled("Select an entity");
         return;
     }
     const float inset = ui_category_inset();
@@ -213,20 +202,22 @@ void PropertiesPanel::draw_contents(EditorContext& ctx)
 {
     const UiStyle& ui = ui_style();
     _sync_tab(ctx);
-    PanelTabs tabs;
-    tabs.begin(tab_edge);
-    if (tab_edge != TabEdge::TOP) _draw_tabs(ctx, &tabs, nullptr);
-    if (!tabs.body_visible()) return;
-    ImGui::SetCursorScreenPos(tabs.body_min);
+    PanelTabs side;
+    side.begin(tab_edge);
+    if (tab_edge != TabEdge::TOP) _draw_tabs(ctx, &side, nullptr);
+    if (!side.body_visible()) return;
+    ImGui::SetCursorScreenPos(side.body_min);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, ui.space.xxs));
-    const bool shown = ImGui::BeginChild("##tab_body", tabs.body_size, ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
+    const bool shown = ImGui::BeginChild("##tab_body", side.body_size, ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleVar();
     if (shown) {
-        switch (tab) {
+        switch (tabs[in_asset]) {
+            case PropertiesTab::PROPERTIES:
+                if (in_asset) _draw_asset(ctx);
+                else if (ctx.mode) ctx.mode->draw_properties(ctx, *this);
+                break;
             case PropertiesTab::SCENE: _draw_world(ctx, true); break;
-            case PropertiesTab::ENTITY: _draw_world(ctx, false); break;
             case PropertiesTab::GAME: _draw_game(ctx); break;
-            case PropertiesTab::ASSET: _draw_asset(ctx); break;
             case PropertiesTab::MATERIAL: if (ctx.material_editor) ctx.material_editor->draw(ctx); break;
             case PropertiesTab::TEXTURE: if (ctx.textures) ctx.textures->draw(ctx); break;
         }

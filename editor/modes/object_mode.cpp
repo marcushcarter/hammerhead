@@ -14,6 +14,11 @@ static bool _simulating(const EditorContext& ctx)
     return ctx.play && ctx.play->active() && ctx.play->playing() && ctx.play->simulating;
 }
 
+void ObjectMode::draw_properties(EditorContext& ctx, PropertiesPanel& r_panel)
+{
+    r_panel._draw_world(ctx, false);
+}
+
 void ObjectMode::draw_tools(EditorContext& ctx, ToolStrip& r_strip)
 {
     ViewportView& view = viewport_view();

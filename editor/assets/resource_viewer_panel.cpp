@@ -50,7 +50,6 @@ bool ResourceViewerPanel::close(EditorContext& ctx)
     if (!_close_current(ctx)) return false;
     const int tab = _find_tab(closing);
     if (tab >= 0) tabs.erase(tabs.begin() + tab);
-    inspecting = false;
     return true;
 }
 
@@ -204,7 +203,6 @@ void ResourceViewerPanel::release(EditorContext& ctx)
     guid = {};
     path.clear();
     _title.clear();
-    inspecting = false;
 }
 
 void ResourceViewerPanel::reload(EditorContext& ctx)
@@ -304,21 +302,19 @@ void ResourceViewerPanel::draw_tools(EditorContext& ctx, ToolbarRow& r_row)
 
 void ResourceViewerPanel::inspect(EditorContext& ctx)
 {
-    if (kind == ViewerKind::NONE) return;
-    inspecting = true;
-    if (ctx.selection && !ctx.selection->empty()) ctx.selection->clear();
-    if (ctx.selection) _seen_selection = ctx.selection->version;
+    if (!ctx.selection) return;
+    ctx.selection->clear();
+    _seen_from = ctx.selection;
+    _seen_selection = ctx.selection->version;
 }
 
-void ResourceViewerPanel::sync_inspect(EditorContext& ctx)
+bool ResourceViewerPanel::scene_picked(EditorContext& ctx)
 {
-    if (kind == ViewerKind::NONE) {
-        inspecting = false;
-        return;
-    }
-    if (!ctx.selection || ctx.selection->version == _seen_selection) return;
+    if (!ctx.selection) return false;
+    const bool changed = _seen_from == ctx.selection && _seen_selection != ctx.selection->version;
+    _seen_from = ctx.selection;
     _seen_selection = ctx.selection->version;
-    if (!ctx.selection->empty() || ctx.selection->scene) inspecting = false;
+    return changed && (!ctx.selection->empty() || ctx.selection->scene);
 }
 
 bool ResourceViewerPanel::dirty() const
@@ -388,7 +384,6 @@ void ResourceViewerPanel::_draw_document_canvas(EditorContext& ctx, ImVec2 p_min
     }
 
     doc.viewport.input(p_min, p_max);
-    if (doc.viewport.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) inspect(ctx);
     doc.on_tick(ctx);
     doc.tick(ctx, ImGui::GetIO().DeltaTime);
 
