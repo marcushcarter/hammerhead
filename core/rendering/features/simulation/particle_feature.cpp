@@ -135,6 +135,16 @@ void ParticleFeature::_create_sim_passes()
     constexpr VkAccessFlags2 READ = VK_ACCESS_2_SHADER_STORAGE_READ_BIT;
     constexpr VkAccessFlags2 WRITE = VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
 
+    static constexpr auto read_world = [](RenderGraph::Builder& b) {
+        b.read_buffer("Particles", COMPUTE, READ);
+        b.read_buffer("Wind", COMPUTE, READ);
+        SdfFeature::read(b);
+        if (b.graph->buffer_resource("TerrainHeights")) {
+            b.read_buffer("Terrain", COMPUTE, VK_ACCESS_2_UNIFORM_READ_BIT);
+            b.read_buffer("TerrainHeights", COMPUTE, READ);
+        }
+    };
+
     reset_pass.name = "ParticleReset";
     reset_pass.category = PASS_CATEGORY_EFFECTS;
     reset_pass.setup = [](RenderGraph::Builder& b) {
@@ -155,24 +165,18 @@ void ParticleFeature::_create_sim_passes()
     spawn_pass.name = "ParticleSpawn";
     spawn_pass.category = PASS_CATEGORY_EFFECTS;
     spawn_pass.setup = [](RenderGraph::Builder& b) {
-        b.read_buffer("Particles", COMPUTE, READ);
+        read_world(b);
         b.write_buffer("ParticleStates", COMPUTE, WRITE);
     };
-    spawn_pass.execute = [this](RenderGraph::CommandList& cl) { _dispatch(cl, spawn_pipe, "Particle spawn", sim_spawn); };
+    spawn_pass.execute = [this](RenderGraph::CommandList& cl) { _dispatch(cl, sim_spawn_pipe, "Particle spawn", sim_spawn); };
 
     update_pass.name = "ParticleUpdate";
     update_pass.category = PASS_CATEGORY_EFFECTS;
     update_pass.setup = [](RenderGraph::Builder& b) {
-        b.read_buffer("Particles", COMPUTE, READ);
-        b.read_buffer("Wind", COMPUTE, READ);
-        SdfFeature::read(b);
-        if (b.graph->buffer_resource("TerrainHeights")) {
-            b.read_buffer("Terrain", COMPUTE, VK_ACCESS_2_UNIFORM_READ_BIT);
-            b.read_buffer("TerrainHeights", COMPUTE, READ);
-        }
+        read_world(b);
         b.write_buffer("ParticleStates", COMPUTE, READ | WRITE);
     };
-    update_pass.execute = [this](RenderGraph::CommandList& cl) { _dispatch(cl, update_pipe, "Particle update", ctx->view->frame.particle_draws.sim_count); };
+    update_pass.execute = [this](RenderGraph::CommandList& cl) { _dispatch(cl, sim_update_pipe, "Particle update", ctx->view->frame.particle_draws.sim_count); };
 
 }
 
@@ -208,6 +212,9 @@ void ParticleFeature::build(RenderGraph& g)
     if (!_upload(g.current_frame)) return;
     g.import_buffer("Particles", &buffers[g.current_frame], VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, 0);
     if (!ctx->view->frame.particle_draws.simulated) return;
+    const ParticleProgramCache::Entry* program = ctx->resources->particle_programs.get(ctx->view->particle_sim.script);
+    sim_spawn_pipe = program ? program->spawn : spawn_pipe;
+    sim_update_pipe = program ? program->update : update_pipe;
     g.import_buffer("ParticleStates", &states, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, true);
     g.add(&reset_pass);
     if (sim_spawn > 0) g.add(&spawn_pass);

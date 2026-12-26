@@ -728,6 +728,11 @@ bool _cancelled(const ImportStep* p_step)
 
 }
 
+float SdfCooker::voxel_size(vec3 p_extent)
+{
+    return std::clamp(std::max(p_extent.x, std::max(p_extent.y, p_extent.z)) / VOXELS_PER_AXIS, VOXEL_MIN, VOXEL_MAX);
+}
+
 std::vector<uint32_t> SdfCooker::bake(const std::vector<vec3>& p_positions, const std::vector<uint32_t>& p_vertex_slots, const std::vector<uint32_t>& p_indices, const ImportStep* p_step, Stats& r_stats)
 {
     r_stats = {};
@@ -752,7 +757,7 @@ std::vector<uint32_t> SdfCooker::bake(const std::vector<vec3>& p_positions, cons
     }
     const vec3 extent = glm::max(hi - lo, vec3(0.0f));
 
-    float voxel = VOXEL;
+    float voxel = voxel_size(extent);
     uvec3 dims(2u);
     for (uint32_t guard = 0; guard < 512; guard++) {
         const vec3 span = extent + vec3(2.0f * PAD_VOXELS * voxel);

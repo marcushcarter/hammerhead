@@ -1,6 +1,7 @@
 #include <editor/documents/particle/particle_document.h>
 #include <editor/documents/particle/panels/particle_details_panel.h>
 #include <core/scene/components.h>
+#include <editor/tools/script_editor/particle_script_compiler.h>
 #include <glm/gtc/constants.hpp>
 #include <imgui.h>
 #include <algorithm>
@@ -38,13 +39,13 @@ Error ParticleDocument::create(EditorContext& ctx)
     preview.initialize();
     preview.load();
     restart();
+    if (ctx.particle_scripts) ctx.particle_scripts->request(ctx, asset);
     orbit.update();
     return OK;
 }
 
 Error ParticleDocument::save(EditorContext& ctx)
 {
-    (void)ctx;
     using enum Error;
     if (!dirty()) return OK;
     asset.sanitize();
@@ -57,6 +58,7 @@ Error ParticleDocument::save(EditorContext& ctx)
     std::error_code ec;
     _disk_time = std::filesystem::last_write_time(path, ec);
     _refresh_title();
+    if (ctx.particle_scripts) ctx.particle_scripts->request(ctx, asset);
     return OK;
 }
 
@@ -181,7 +183,7 @@ void ParticleDocument::reroll()
     cell = ParticleBatch::RANDOM_CELL;
 }
 
-void ParticleDocument::_refresh_disk()
+void ParticleDocument::_refresh_disk(EditorContext& ctx)
 {
     const double now = ImGui::GetTime();
     if (now - _disk_poll < DISK_POLL_S || dirty()) return;
@@ -193,17 +195,17 @@ void ParticleDocument::_refresh_disk()
     if (disk.load(path) != Error::OK) return;
     _disk_time = t;
     asset = saved = disk;
+    if (ctx.particle_scripts) ctx.particle_scripts->request(ctx, asset);
     cell = ParticleBatch::RANDOM_CELL;
 }
 
 void ParticleDocument::tick(EditorContext& ctx, float p_dt)
 {
-    (void)ctx;
     viewport.drag.can_pan = test.simulate;
     _update_orbit();
     _show_props();
     if (test.simulate) _simulate(p_dt);
-    _refresh_disk();
+    _refresh_disk(ctx);
     _frame();
     orbit.update();
 }

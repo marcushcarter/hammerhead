@@ -1,5 +1,6 @@
 #include <editor/assets/content_browser_panel.h>
 #include <editor/ui/toolbar_row.h>
+#include <core/assets/particle_program.h>
 #include <core/assets/material.h>
 #include <core/assets/locomotion.h>
 #include <core/base/jobs.h>
@@ -30,6 +31,7 @@
 #include <core/assets/particle.h>
 #include <editor/documents/particle/particle_document.h>
 #include <editor/ui/ui_widgets.h>
+#include <drivers/toml/toml_helpers.h>
 #include <toml++/toml.hpp>
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -40,7 +42,6 @@
 #include <cstring>
 #include <fstream>
 #include <iterator>
-#include <sstream>
 
 namespace hh {
 
@@ -96,8 +97,9 @@ static void _duplicate_content(const Project& p_project, const std::filesystem::
 {
     const AssetInfo from = read_asset_info(p_from);
     const AssetInfo to = read_asset_info(p_to);
-    if (!from.valid() || !to.valid() || from.type != AssetType::SCENE) return;
+    if (!from.valid() || !to.valid() || (from.type != AssetType::SCENE && from.type != AssetType::PARTICLE)) return;
     _copy_content(p_project.content_path(from.guid), p_project.content_path(to.guid), to.guid);
+    if (from.type != AssetType::SCENE) return;
     _copy_content(p_project.source_path(from.guid), p_project.source_path(to.guid), to.guid);
 }
 
@@ -110,9 +112,7 @@ static std::filesystem::path _duplicate_asset(const std::filesystem::path& p_pat
     if (!asset) return {};
     asset->insert_or_assign("guid", Guid::generate().to_string());
 
-    std::ostringstream ss;
-    ss << tbl;
-    const std::string text = ss.str();
+    const std::string text = toml_text(tbl);
     const std::filesystem::path dst = _unique_path(p_path.parent_path(), p_path.stem().string().c_str(), p_path.extension().string().c_str());
     if (!write_file_atomic(dst, text.data(), text.size())) return {};
     return dst;
@@ -859,6 +859,10 @@ void ContentBrowserPanel::_duplicate_selection(EditorContext& ctx)
         }
         if (ctx.renderer && dst.extension() == ".material") ctx.renderer->resources.materials.load(dst);
         if (ctx.project) _duplicate_content(*ctx.project, p, dst);
+        if (ctx.project && ctx.renderer && dst.extension() == ParticleAsset::EXTENSION) {
+            const Guid guid = read_asset_info(dst).guid;
+            ctx.renderer->resources.particle_programs.load(guid, ctx.project->content_path(guid));
+        }
         created.push_back(dst);
     }
     if (created.empty()) return;
@@ -927,6 +931,7 @@ void ContentBrowserPanel::_delete_content(EditorContext& ctx, const std::filesys
             case AssetType::TEXTURE: ctx.renderer->resources.textures.unload(info.guid); break;
             case AssetType::MESH: ctx.renderer->resources.geometry.unload(info.guid); ctx.renderer->resources.skeletons.unload(info.guid); ctx.renderer->resources.mesh_slots.unload(info.guid); break;
             case AssetType::MATERIAL: ctx.renderer->resources.materials.unload(info.guid); break;
+            case AssetType::PARTICLE: ctx.renderer->resources.particle_programs.unload(info.guid); break;
             default: break;
         }
     }
@@ -969,7 +974,7 @@ void ContentBrowserPanel::_delete_folder(EditorContext& ctx, const std::filesyst
         if (ec) break;
         if (it->is_directory(ec)) continue;
         const std::filesystem::path ext = it->path().extension();
-        if (ext == ".texture" || ext == ".mesh" || ext == ".material" || ext == ".anim" || ext == SceneFile::EXTENSION) _delete_content(ctx, it->path(), files);
+        if (ext == ".texture" || ext == ".mesh" || ext == ".material" || ext == ".anim" || ext == ".particle" || ext == SceneFile::EXTENSION) _delete_content(ctx, it->path(), files);
     }
     files.push_back(p_folder);
     _delete_files(std::move(files));
@@ -1084,7 +1089,12 @@ void ContentBrowserPanel::_create_asset(EditorContext& ctx, NewAsset p_kind)
         } break;
         case NewAsset::MATERIAL: { Material a; a.guid = Guid::generate(); err = a.save(path); } break;
         case NewAsset::LOCOMOTION: { LocomotionSet a; a.guid = Guid::generate(); err = a.save(path); } break;
-        case NewAsset::PARTICLE: { ParticleAsset a; a.guid = Guid::generate(); err = a.save(path); } break;
+        case NewAsset::PARTICLE: {
+            ParticleAsset a;
+            a.guid = Guid::generate();
+            err = a.save(path);
+            if (err == Error::OK && ctx.project) err = a.save_cooked(ctx.project->content_path(a.guid), ParticleProgram{});
+        } break;
         case NewAsset::COUNT: break;
     }
     if (err != Error::OK) {

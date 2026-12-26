@@ -74,6 +74,12 @@ Error EditorApplication::on_init()
         fa_cfg.GlyphOffset.y = ui_style().font.icon_offset_y;
         fa_cfg.FontDataOwnedByAtlas = false;
         io.Fonts->AddFontFromMemoryTTF((void*)fa.data, (int)fa.size, ui_style().font.icon_size, &fa_cfg, fa_ranges);
+
+        wchar_t windows[MAX_PATH] = {};
+        GetWindowsDirectoryW(windows, MAX_PATH);
+        std::error_code ec;
+        const std::filesystem::path mono = std::filesystem::path(windows) / "Fonts" / "consola.ttf";
+        if (std::filesystem::exists(mono, ec)) ui_style().font.mono = io.Fonts->AddFontFromFileTTF(mono.string().c_str(), ui_style().font.size);
         io.Fonts->Build();
     }
 
@@ -131,6 +137,9 @@ Error EditorApplication::on_init()
     _ctx.thumbnails = &thumbnails;
     _ctx.resource_viewer = &workspace.resource_viewer;
     _ctx.material_editor = &workspace.material_editor;
+    _ctx.particle_scripts = &workspace.particle_scripts;
+    _ctx.textures = &workspace.textures;
+    _ctx.open_script_editor = [this] { workspace.workbench.open(&workspace.script_editor); };
     _ctx.open_project_callback = [this](const std::filesystem::path& p_root) { open_project(p_root); };
     _ctx.close_project_callback = [this] { close_project(); };
     _ctx.save_all_callback = [this] { save_all(); };
@@ -422,7 +431,10 @@ void EditorApplication::_tick_imports()
     }
     ResourceViewerPanel& viewer = workspace.resource_viewer;
     const bool viewer_hit = viewer.document && std::any_of(imports.completed.begin(), imports.completed.end(), [&](const AssetImportTracker::Completed& c) { return c.dst == viewer.path || c.guid == viewer.guid; });
-    if (!imports.completed.empty()) workspace.material_editor.refresh(_context());
+    if (!imports.completed.empty()) {
+        workspace.material_editor.refresh(_context());
+        workspace.textures.refresh(_context());
+    }
     imports.completed.clear();
     imports_notified = 0;
     if (viewer_hit) viewer.reload(_context());

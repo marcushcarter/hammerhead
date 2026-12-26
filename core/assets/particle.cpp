@@ -1,10 +1,12 @@
 #include <core/assets/particle.h>
 #include <core/assets/asset_common.h>
+#include <core/assets/particle_program.h>
 #include <core/io/file_io.h>
+#include <drivers/toml/toml_helpers.h>
 #include <toml++/toml.hpp>
 #include <algorithm>
 #include <cmath>
-#include <sstream>
+#include <cstring>
 
 namespace hh {
 
@@ -17,6 +19,29 @@ const char* particle_facing_name(ParticleFacing p_facing)
 {
     return p_facing == ParticleFacing::CAMERA ? "Camera" : "Free";
 }
+
+struct CookedParticle
+{
+    static constexpr uint32_t REVISION = 2;
+
+    uint32_t revision;
+    uint32_t shape;
+    uint32_t facing;
+    uint32_t segments;
+    glm::vec2 size;
+    glm::vec2 bend;
+    glm::vec3 tint_a;
+    glm::vec3 tint_b;
+    float atlas_aspect;
+    uint32_t cell_count;
+    Guid material;
+    uint64_t source_hash;
+    uint32_t api;
+    uint32_t spawn_words;
+    uint32_t update_words;
+    uint32_t _pad;
+};
+static_assert(sizeof(CookedParticle) == 96, "CookedParticle layout changed: raise REVISION");
 
 static float _finite(float p_v, float p_fallback)
 {
@@ -33,6 +58,7 @@ static void _read(toml::node_view<const toml::node> p_node, float* r_values, siz
 void ParticleAsset::sanitize()
 {
     const ParticleAsset defaults;
+    code.erase(0, std::min(code.find_first_not_of('\n'), code.size()));
     for (int i = 0; i < 2; ++i) {
         size[i] = std::clamp(_finite(size[i], defaults.size[i]), MIN_SIZE, MAX_SIZE);
         bend[i] = std::clamp(_finite(bend[i], defaults.bend[i]), -MAX_BEND_DEG, MAX_BEND_DEG);
@@ -80,6 +106,8 @@ Error ParticleAsset::load(const std::filesystem::path& p_path)
     _read(s["tint_a"], &tint_a.x, 3);
     _read(s["tint_b"], &tint_b.x, 3);
     material = Guid::from_string(s["material"].value_or(std::string{}));
+    code = s["code"].value_or(std::string{});
+    std::erase(code, '\r');
     atlas_aspect = (float)s["atlas_aspect"].value_or((double)atlas_aspect);
     if (const toml::array* list = s["cells"].as_array()) {
         for (const toml::node& node : *list) {
@@ -111,12 +139,90 @@ Error ParticleAsset::save(const std::filesystem::path& p_path) const
             { "tint_a", toml::array{ (double)tint_a.x, (double)tint_a.y, (double)tint_a.z } },
             { "tint_b", toml::array{ (double)tint_b.x, (double)tint_b.y, (double)tint_b.z } },
             { "material", material.valid() ? material.to_string() : std::string{} },
+            { "code", code },
             { "atlas_aspect", (double)atlas_aspect },
             { "cells", std::move(list) } }},
     };
-    std::ostringstream ss;
-    ss << tbl;
-    return write_file_atomic(p_path, ss.str()) ? OK : FAILED;
+    return write_file_atomic(p_path, toml_text(tbl)) ? OK : FAILED;
+}
+
+Error ParticleAsset::load_cooked(const std::filesystem::path& p_path, ParticleProgram& r_program)
+{
+    using enum Error;
+    AssetHeader header{};
+    std::vector<uint8_t> payload;
+    if (!read_cooked_asset(p_path, AssetType::PARTICLE, header, payload)) return FAILED;
+    CookedParticle p{};
+    if (payload.size() < sizeof(p)) return FAILED;
+    std::memcpy(&p, payload.data(), sizeof(p));
+    if (p.revision != CookedParticle::REVISION || p.shape >= (uint32_t)ParticleShape::COUNT || p.facing >= (uint32_t)ParticleFacing::COUNT || p.cell_count > MAX_CELLS) return FAILED;
+    const size_t cells_size = p.cell_count * sizeof(ParticleCell);
+    if (payload.size() != sizeof(p) + cells_size + ((uint64_t)p.spawn_words + p.update_words) * sizeof(uint32_t)) return FAILED;
+
+    *this = ParticleAsset{};
+    guid = header.guid;
+    shape = (ParticleShape)p.shape;
+    facing = (ParticleFacing)p.facing;
+    segments = p.segments;
+    size = p.size;
+    bend = p.bend;
+    tint_a = p.tint_a;
+    tint_b = p.tint_b;
+    atlas_aspect = p.atlas_aspect;
+    material = p.material;
+    cells.resize(p.cell_count);
+    const uint8_t* at = payload.data() + sizeof(p);
+    if (cells_size) std::memcpy(cells.data(), at, cells_size);
+    at += cells_size;
+    sanitize();
+
+    r_program = {};
+    if (p.api != ParticleProgram::API_VERSION || !p.spawn_words || !p.update_words) return OK;
+    r_program.source_hash = p.source_hash;
+    r_program.spawn.resize(p.spawn_words);
+    r_program.update.resize(p.update_words);
+    std::memcpy(r_program.spawn.data(), at, p.spawn_words * sizeof(uint32_t));
+    std::memcpy(r_program.update.data(), at + p.spawn_words * sizeof(uint32_t), p.update_words * sizeof(uint32_t));
+    return OK;
+}
+
+Error ParticleAsset::save_cooked(const std::filesystem::path& p_path, const ParticleProgram& p_program) const
+{
+    using enum Error;
+    CookedParticle p{};
+    p.revision = CookedParticle::REVISION;
+    p.shape = (uint32_t)shape;
+    p.facing = (uint32_t)facing;
+    p.segments = segments;
+    p.size = size;
+    p.bend = bend;
+    p.tint_a = tint_a;
+    p.tint_b = tint_b;
+    p.atlas_aspect = atlas_aspect;
+    p.cell_count = (uint32_t)cells.size();
+    p.material = material;
+    if (!p_program.empty()) {
+        p.source_hash = p_program.source_hash;
+        p.api = ParticleProgram::API_VERSION;
+        p.spawn_words = (uint32_t)p_program.spawn.size();
+        p.update_words = (uint32_t)p_program.update.size();
+    }
+    std::vector<uint8_t> payload;
+    const auto append = [&](const void* p_data, size_t p_size) { payload.insert(payload.end(), (const uint8_t*)p_data, (const uint8_t*)p_data + p_size); };
+    append(&p, sizeof(p));
+    append(cells.data(), cells.size() * sizeof(ParticleCell));
+    append(p_program.spawn.data(), p.spawn_words * sizeof(uint32_t));
+    append(p_program.update.data(), p.update_words * sizeof(uint32_t));
+    return write_cooked_asset(p_path, AssetType::PARTICLE, guid, payload.data(), payload.size()) ? OK : FAILED;
+}
+
+bool ParticleAsset::cooked_current(const std::filesystem::path& p_path, const ParticleProgram& p_program) const
+{
+    ParticleAsset cooked;
+    ParticleProgram program;
+    if (cooked.load_cooked(p_path, program) != Error::OK) return false;
+    cooked.code = code;
+    return cooked == *this && program.source_hash == p_program.source_hash && program.empty() == p_program.empty();
 }
 
 }

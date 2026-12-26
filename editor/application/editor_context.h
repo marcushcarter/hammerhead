@@ -32,6 +32,8 @@ struct OrbitCamera;
 struct FrameStats;
 struct ResourceViewerPanel;
 struct MaterialEditor;
+struct ParticleScriptCompiler;
+struct TexturesTab;
 enum class AssetType : uint32_t;
 
 struct EditorContext
@@ -67,12 +69,15 @@ struct EditorContext
     ThumbnailCache* thumbnails = nullptr;
     ResourceViewerPanel* resource_viewer = nullptr;
     MaterialEditor* material_editor = nullptr;
+    ParticleScriptCompiler* particle_scripts = nullptr;
+    TexturesTab* textures = nullptr;
 
     std::function<void(const std::filesystem::path&)> open_project_callback;
     std::function<void()> close_project_callback;
     std::function<void()> save_all_callback;
     std::function<void(const std::vector<std::filesystem::path>&)> reload_asset_documents;
     std::function<bool(AssetType, Guid, const std::filesystem::path&)> view_asset;
+    std::function<void()> open_script_editor;
     std::function<void(std::function<void()>)> reload_project_callback;
 
     std::function<bool(const std::filesystem::path&)> run_is_running;

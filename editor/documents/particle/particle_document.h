@@ -53,7 +53,7 @@ struct ParticleDocument : AssetDocument
 
     const char* _type_name() const override { return "Particle"; }
     void _frame();
-    void _refresh_disk();
+    void _refresh_disk(EditorContext& ctx);
     void reframe();
     void reroll();
     void set_simulate(bool p_simulate);

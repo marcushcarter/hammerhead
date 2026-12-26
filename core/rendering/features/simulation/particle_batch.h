@@ -31,6 +31,7 @@ struct ParticleSim
 
     bool active = false;
     uint64_t id = 0;
+    Guid script;
     ParticleBatch batch;
     uint32_t spawn = 0;
     GPUParticleSim params{};

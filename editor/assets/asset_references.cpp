@@ -4,6 +4,8 @@
 #include <editor/assets/import/icon_cooker.h>
 #include <editor/documents/document_manager.h>
 #include <editor/documents/scene/scene_document.h>
+#include <core/assets/particle.h>
+#include <core/assets/particle_program.h>
 #include <core/assets/anim.h>
 #include <core/assets/mesh.h>
 #include <core/io/file_io.h>
@@ -14,8 +16,8 @@
 #include <core/scene/scene.h>
 #include <drivers/windows/dialogs_win32.h>
 #include <drivers/windows/window_driver_win32.h>
+#include <drivers/toml/toml_helpers.h>
 #include <toml++/toml.hpp>
-#include <sstream>
 #include <string_view>
 
 namespace hh {
@@ -201,6 +203,13 @@ static void _update_binary(EditorContext& ctx, const AssetReference& p_ref, cons
             if (clip.save_cooked(bin) != Error::OK) log_write("References: couldn't update the skeleton inside '%s'.", p_ref.path.filename().string().c_str());
         }
     }
+    if (p_ref.type == AssetType::PARTICLE) {
+        ParticleAsset particle;
+        ParticleAsset previous;
+        ParticleProgram program;
+        if (previous.load_cooked(bin, program) != Error::OK) program = {};
+        if (particle.load(p_ref.path) != Error::OK || particle.save_cooked(bin, program) != Error::OK) log_write("References: couldn't update the binary of '%s'.", p_ref.path.filename().string().c_str());
+    }
 }
 
 static void _reload(EditorContext& ctx, const AssetReference& p_ref)
@@ -242,9 +251,7 @@ ReplaceResult replace_asset_references(EditorContext& ctx, Guid p_from, Guid p_t
                     result.failed++;
                     break;
                 }
-                std::ostringstream ss;
-                ss << tbl;
-                if (!write_file_atomic(r.path, ss.str())) {
+                if (!write_file_atomic(r.path, toml_text(tbl))) {
                     log_write("References: couldn't write '%s'.", r.path.string().c_str());
                     result.failed++;
                     break;

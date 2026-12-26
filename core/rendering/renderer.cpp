@@ -122,6 +122,7 @@ Error Renderer::initialize(drivers::DeviceDriverVulkan& r_dd, const ProfilingSet
     ERR_FAIL_COND_V(err != OK, err);
     err = resources.materials.initialize(r_dd, frame_count);
     ERR_FAIL_COND_V(err != OK, err);
+    resources.particle_programs.initialize(r_dd, frame_count);
     err = resources.terrain.initialize(r_dd, frame_count);
     ERR_FAIL_COND_V(err != OK, err);
 
@@ -152,6 +153,7 @@ void Renderer::shutdown()
     unload();
     resources.materials.shutdown();
     resources.mesh_slots.shutdown();
+    resources.particle_programs.shutdown();
     resources.terrain.shutdown();
     resources.geometry.shutdown();
     resources.textures.shutdown();
@@ -223,6 +225,9 @@ Error Renderer::load(const std::filesystem::path& p_content_dir, const std::file
                 resources.mesh_slots.set(ah.guid, ah.guid, slots);
                 break;
             }
+            case AssetType::PARTICLE:
+                resources.particle_programs.load(ah.guid, path);
+                break;
             case AssetType::TERRAIN:
                 resources.terrain.register_path(ah.guid, path);
                 break;
@@ -246,6 +251,7 @@ void Renderer::unload()
     resources.mesh_slots.clear();
     resources.materials.clear();
     resources.skeletons.clear();
+    resources.particle_programs.clear();
     resources.terrain.clear();
     resources.geometry.free();
     _view_reset(main_view);
@@ -1304,6 +1310,7 @@ Error Renderer::begin_frame(const Scene& p_world, bool p_scene)
     resources.textures.begin_frame(frame_number, frame_count);
     cpu.zone_end();
     cpu.zone_begin("Materials");
+    resources.particle_programs.begin_frame(frame_number);
     resources.materials.begin_frame(frame_number);
     resources.materials.resolve(resources.textures);
     resources.materials.upload(current_frame);

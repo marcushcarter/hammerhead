@@ -105,6 +105,7 @@ struct UiStyle
         float size = 16.5f;
         float icon_size = 15.0f;
         float icon_offset_y = 1.0f;
+        ImFont* mono = nullptr;
     };
 
     struct Space {

@@ -12,6 +12,7 @@ layout(set = 0, binding = 2) uniform sampler u_samplers[];
 
 const uint COLLISION_LEVEL = 0u;
 const float COLLISION_NORMAL_RANGE = 0.75;
+const float COLLISION_CURVE_LIFT = 0.25;
 
 struct ParticleSurface {
     vec3 normal;
@@ -24,6 +25,19 @@ bool sdf_terrain_at(SdfLevel p_level, vec3 p_position) {
     const int n = int(pc.sdf.resolution);
     const ivec3 v = ivec3(floor(p_position / p_level.voxel));
     return texelFetch(u_utextures3d[nonuniformEXT(p_level.material_index)], ((v % n) + n) % n, 0).r == SDF_MATERIAL_TERRAIN;
+}
+
+vec3 sdf_mesh_normal(SdfLevel p_level, vec3 p_position, float p_distance, out float r_lift) {
+    const vec2 k = vec2(1.0, -1.0) * p_level.voxel;
+    const vec4 d = vec4(
+        sdf_sample(pc.sdf, p_level, p_position + k.xyy),
+        sdf_sample(pc.sdf, p_level, p_position + k.yyx),
+        sdf_sample(pc.sdf, p_level, p_position + k.yxy),
+        sdf_sample(pc.sdf, p_level, p_position + k.xxx));
+    r_lift = max(0.0, dot(d, vec4(0.25)) - p_distance) * COLLISION_CURVE_LIFT;
+    const vec3 g = vec3(d.x - d.y - d.z + d.w, -d.x - d.y + d.z + d.w, -d.x + d.y - d.z + d.w);
+    const float len = length(g);
+    return len > 1e-6 ? g / len : vec3(0.0, 1.0, 0.0);
 }
 
 ParticleSurface particle_surface(vec3 p_position) {
@@ -56,7 +70,11 @@ ParticleSurface particle_surface(vec3 p_position) {
     if (d >= s.distance || sdf_terrain_at(level, p_position)) return s;
     s.distance = d;
     s.mesh = true;
-    if (d < COLLISION_NORMAL_RANGE) s.normal = sdf_normal(pc.sdf, COLLISION_LEVEL, p_position);
+    if (d < COLLISION_NORMAL_RANGE) {
+        float lift;
+        s.normal = sdf_mesh_normal(level, p_position, d, lift);
+        s.distance = d - lift;
+    }
     return s;
 }
 

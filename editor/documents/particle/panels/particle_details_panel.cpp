@@ -1,5 +1,6 @@
 #include <editor/documents/particle/panels/particle_details_panel.h>
 #include <editor/documents/particle/particle_document.h>
+#include <editor/tools/script_editor/script_editor_panel.h>
 #include <core/rendering/renderer.h>
 #include <editor/assets/asset_field.h>
 #include <editor/assets/asset_registry.h>
@@ -9,6 +10,7 @@
 #include <editor/ui/ui_style.h>
 #include <imgui.h>
 #include <imgui_internal.h>
+#include <cfloat>
 #include <algorithm>
 #include <cstdio>
 
@@ -215,6 +217,17 @@ void ParticleDetailsPanel::draw_contents(EditorContext& ctx)
         asset_field(ctx, nullptr, "###particle_material", a.material, AssetType::MATERIAL);
         ImGui::ColorEdit3("Tint A", &a.tint_a.x, ImGuiColorEditFlags_NoInputs);
         ImGui::ColorEdit3("Tint B", &a.tint_b.x, ImGuiColorEditFlags_NoInputs);
+    }
+
+    if (ui_category("Script")) {
+        if (ImGui::Button(a.code.empty() ? ICON_FA_PLUS "  Add Script###script" : ICON_FA_CODE "  Edit Script###script", ImVec2(-FLT_MIN, 0.0f))) {
+            ScriptEditorPanel::add_script(*tab);
+            if (ctx.open_script_editor) ctx.open_script_editor();
+        }
+        if (ctx.particle_scripts) {
+            if (ctx.particle_scripts->errors(tab->guid)) ui_warning("Compile failed: see the Script Editor");
+            else ImGui::TextDisabled("%s", ctx.particle_scripts->status(ctx, tab->guid, a.code));
+        }
     }
 
     if (ui_category("Atlas")) _draw_atlas(ctx);

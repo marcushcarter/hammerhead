@@ -16,6 +16,8 @@ enum class ParticleFacing : uint8_t { FREE, CAMERA, COUNT };
 const char* particle_shape_name(ParticleShape p_shape);
 const char* particle_facing_name(ParticleFacing p_facing);
 
+struct ParticleProgram;
+
 struct ParticleCell
 {
     glm::vec2 min = glm::vec2(0.0f);
@@ -43,12 +45,16 @@ struct ParticleAsset
     glm::vec3 tint_a = glm::vec3(1.0f);
     glm::vec3 tint_b = glm::vec3(0.85f, 0.72f, 0.62f);
     Guid material;
+    std::string code;
     float atlas_aspect = 1.0f;
     std::vector<ParticleCell> cells;
 
     void sanitize();
     Error load(const std::filesystem::path& p_path);
     Error save(const std::filesystem::path& p_path) const;
+    Error load_cooked(const std::filesystem::path& p_path, ParticleProgram& r_program);
+    Error save_cooked(const std::filesystem::path& p_path, const ParticleProgram& p_program) const;
+    bool cooked_current(const std::filesystem::path& p_path, const ParticleProgram& p_program) const;
 
     bool operator==(const ParticleAsset&) const = default;
 };

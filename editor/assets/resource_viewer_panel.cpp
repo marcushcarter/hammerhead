@@ -1,6 +1,5 @@
 #include <editor/assets/resource_viewer_panel.h>
 #include <core/assets/asset_common.h>
-#include <core/assets/texture.h>
 #include <core/project/project.h>
 #include <core/rendering/renderer.h>
 #include <drivers/imgui/imgui_driver.h>
@@ -19,7 +18,6 @@
 #include <core/rendering/render_path/editor_render_path.h>
 #include <core/settings/settings_apply.h>
 #include <editor/ui/ui_style.h>
-#include <toml++/toml.hpp>
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <algorithm>
@@ -27,29 +25,6 @@
 #include <cstdio>
 
 namespace hh {
-
-using Image = drivers::DeviceDriverVulkan::Image;
-
-static void _draw_checker(ImDrawList* p_dl, ImVec2 p_min, ImVec2 p_max, ImVec2 p_clip_min, ImVec2 p_clip_max)
-{
-    const ImVec2 v0(std::max(p_min.x, p_clip_min.x), std::max(p_min.y, p_clip_min.y));
-    const ImVec2 v1(std::min(p_max.x, p_clip_max.x), std::min(p_max.y, p_clip_max.y));
-    if (v0.x >= v1.x || v0.y >= v1.y) return;
-
-    const float s = ResourceViewerPanel::CHECKER_SIZE;
-    p_dl->AddRectFilled(v0, v1, IM_COL32(58, 58, 58, 255));
-    const int x0 = (int)std::floor((v0.x - p_min.x) / s);
-    const int y0 = (int)std::floor((v0.y - p_min.y) / s);
-    const int x1 = (int)std::ceil((v1.x - p_min.x) / s);
-    const int y1 = (int)std::ceil((v1.y - p_min.y) / s);
-    for (int y = y0; y < y1; ++y) {
-        for (int x = x0 + ((x0 + y) & 1 ? 0 : 1); x < x1; x += 2) {
-            const ImVec2 a(std::max(p_min.x + x * s, v0.x), std::max(p_min.y + y * s, v0.y));
-            const ImVec2 b(std::min(p_min.x + (x + 1) * s, v1.x), std::min(p_min.y + (y + 1) * s, v1.y));
-            p_dl->AddRectFilled(a, b, IM_COL32(84, 84, 84, 255));
-        }
-    }
-}
 
 ResourceViewerPanel::ResourceViewerPanel() = default;
 ResourceViewerPanel::~ResourceViewerPanel() = default;
@@ -62,7 +37,6 @@ bool ResourceViewerPanel::_close_current(EditorContext& ctx)
         document.reset();
         scrubbing = false;
     }
-    _release_views(ctx);
     kind = ViewerKind::NONE;
     guid = {};
     path.clear();
@@ -99,7 +73,6 @@ void ResourceViewerPanel::_park(EditorContext& ctx)
         }
     }
     scrubbing = false;
-    _release_views(ctx);
     kind = ViewerKind::NONE;
     guid = {};
     path.clear();
@@ -112,7 +85,7 @@ bool ResourceViewerPanel::activate(EditorContext& ctx, size_t p_index)
     const Tab& t = tabs[p_index];
     const Guid g = t.guid;
     const std::filesystem::path p = t.path;
-    return t.kind == ViewerKind::TEXTURE ? open_texture(ctx, g, p) : open_document(ctx, t.kind, g, p);
+    return open_document(ctx, t.kind, g, p);
 }
 
 bool ResourceViewerPanel::close_tab(EditorContext& ctx, size_t p_index)
@@ -152,34 +125,6 @@ bool ResourceViewerPanel::confirm_discard_all(EditorContext& ctx)
     for (Tab& t : tabs) {
         if (t.document && t.document->dirty() && !DocumentManager::_confirm_discard(ctx, *t.document)) return false;
     }
-    return true;
-}
-
-bool ResourceViewerPanel::open_texture(EditorContext& ctx, Guid p_guid, const std::filesystem::path& p_path)
-{
-    if (kind == ViewerKind::TEXTURE && guid == p_guid) return true;
-    _park(ctx);
-    if (_find_tab(p_guid) < 0) tabs.push_back({ ViewerKind::TEXTURE, p_guid, p_path, nullptr });
-    kind = ViewerKind::TEXTURE;
-    guid = p_guid;
-    path = p_path;
-    _title = p_path.filename().string();
-    channels = TextureViewer::CHANNEL_ALL;
-    zoom = 1.0f;
-    pan = ImVec2(0.0f, 0.0f);
-    _fit_pending = true;
-
-    std::string usage;
-    _source.clear();
-    try {
-        const toml::table tbl = toml::parse_file(p_path.string());
-        usage = tbl[asset_type_section(AssetType::TEXTURE)]["usage"].value_or(std::string());
-        _source = tbl["import"]["source"].value_or(std::string());
-    } catch (const toml::parse_error&) {}
-    std::error_code ec;
-    const uintmax_t bytes = ctx.project ? std::filesystem::file_size(ctx.project->content_path(p_guid), ec) : 0;
-    _disk_size = ec ? 0 : (uint64_t)bytes;
-    normal_view = usage == texture_usage_name(TextureUsage::NORMAL);
     return true;
 }
 
@@ -255,7 +200,6 @@ void ResourceViewerPanel::release(EditorContext& ctx)
     }
     for (Tab& t : tabs) if (t.document) t.document->destroy(ctx);
     tabs.clear();
-    _release_views(ctx);
     kind = ViewerKind::NONE;
     guid = {};
     path.clear();
@@ -346,7 +290,6 @@ void ResourceViewerPanel::prepare_view(EditorContext& ctx)
 
 void ResourceViewerPanel::draw_tools(EditorContext& ctx, ToolbarRow& r_row)
 {
-    if (kind == ViewerKind::TEXTURE) _draw_texture_tools(ctx, r_row);
     AnimationDocument* anim = animation();
     if (!anim) return;
     r_row.gap();
@@ -390,68 +333,17 @@ Error ResourceViewerPanel::save(EditorContext& ctx)
 
 void ResourceViewerPanel::draw_properties(EditorContext& ctx)
 {
-    if (kind == ViewerKind::TEXTURE) {
-        _draw_texture_info(ctx);
-        return;
-    }
     if (!document) return;
     if (Panel* details = document->details()) details->draw_contents(ctx);
 }
 
-void ResourceViewerPanel::_draw_texture_info(EditorContext& ctx)
-{
-    ui_field_push_style();
-    if (ui_category("Info")) {
-        ImGui::Text("Name: %s", _title.c_str());
-        ImGui::Text("Type: Texture");
-        if (_disk_size) ImGui::Text("Disk Size: %s", fmt_bytes(_disk_size));
-        ImGui::PushTextWrapPos(0.0f);
-        ImGui::TextDisabled("Source: %s", _source.empty() ? "None" : _source.c_str());
-        ImGui::PopTextWrapPos();
-        if (const Texture* tex = texture(ctx)) {
-            const Image& image = tex->image;
-            char format[64];
-            TextureViewer::format_name(image.format, format, sizeof(format));
-            ImGui::Text("Resolution: %u x %u", image.extent.width, image.extent.height);
-            ImGui::Text("Format: %s", format);
-            ImGui::Text("Mips: %u", image.mip_levels);
-            ImGui::Text("Memory: %s", fmt_bytes(image.mem_req.size));
-        } else {
-            ImGui::TextDisabled("Not loaded");
-        }
-    }
-    ui_category_flush();
-    ui_field_pop_style();
-}
-
-const Texture* ResourceViewerPanel::texture(EditorContext& ctx) const
-{
-    return kind == ViewerKind::TEXTURE && ctx.renderer ? ctx.renderer->resources.textures.get(guid) : nullptr;
-}
-
-uint8_t ResourceViewerPanel::visible_channels(EditorContext& ctx) const
-{
-    const Texture* tex = texture(ctx);
-    if (!tex) return 0;
-    const uint8_t mask = channels & TextureViewer::channel_mask(TextureViewer::channel_count(tex->image.format));
-    return normal_view ? mask | TextureViewer::VIEW_NORMAL : mask;
-}
-
 void ResourceViewerPanel::draw_contents(EditorContext& ctx)
 {
-    const Texture* tex = texture(ctx);
-    const VkImage image = tex ? tex->image.image : VK_NULL_HANDLE;
-    if (image != _image) {
-        _release_views(ctx);
-        _image = image;
-    }
-
     const ImVec2 origin = ImGui::GetCursorScreenPos();
     const ImVec2 avail = ImGui::GetContentRegionAvail();
     const ImVec2 canvas_max(origin.x + avail.x, origin.y + avail.y);
 
     switch (kind) {
-        case ViewerKind::TEXTURE: _draw_texture_canvas(ctx, origin, canvas_max); break;
         case ViewerKind::NONE: _draw_empty(origin, canvas_max, "Double-click an asset to view it."); break;
         default: _draw_document_canvas(ctx, origin, canvas_max); break;
     }
@@ -470,84 +362,6 @@ void ResourceViewerPanel::_draw_empty(ImVec2 p_min, ImVec2 p_max, const char* p_
     const ImVec2 ts = ImGui::CalcTextSize(p_text);
     dl->PushClipRect(p_min, p_max, true);
     dl->AddText(ImVec2(ImFloor(p_min.x + (size.x - ts.x) * 0.5f), ImFloor(p_min.y + (size.y - ts.y) * 0.5f)), ui.color.text_dim, p_text);
-    dl->PopClipRect();
-}
-
-void ResourceViewerPanel::_draw_texture_tools(EditorContext& ctx, ToolbarRow& r_bar)
-{
-    static constexpr const char* LABELS[4] = { "R##channel_r", "G##channel_g", "B##channel_b", "A##channel_a" };
-    static constexpr const char* TIPS[4] = { "Red", "Green", "Blue", "Alpha" };
-    const Texture* tex = texture(ctx);
-    const uint8_t available = tex ? TextureViewer::channel_mask(TextureViewer::channel_count(tex->image.format)) : 0;
-
-    for (uint32_t i = 0; i < 4; i++) {
-        const uint8_t bit = (uint8_t)(1u << i);
-        const bool enabled = (available & bit) != 0;
-        if (r_bar.button(LABELS[i], enabled ? TIPS[i] : "Not in this texture", enabled && (channels & bit), enabled)) channels ^= bit;
-    }
-    r_bar.gap();
-    if (tex) {
-        char info[64];
-        std::snprintf(info, sizeof(info), "%ux%u  %.0f%%", tex->image.extent.width, tex->image.extent.height, zoom * 100.0f);
-        r_bar.text(info);
-    }
-}
-
-void ResourceViewerPanel::_draw_texture_canvas(EditorContext& ctx, ImVec2 p_min, ImVec2 p_max)
-{
-    const UiStyle& ui = ui_style();
-    const ImGuiIO& io = ImGui::GetIO();
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    const ImVec2 size(p_max.x - p_min.x, p_max.y - p_min.y);
-    if (size.x < 1.0f || size.y < 1.0f) return;
-
-    const Texture* tex = texture(ctx);
-    if (!tex) {
-        _draw_empty(p_min, p_max, "Texture is not loaded.");
-        return;
-    }
-    _draw_checker(dl, p_min, p_max, p_min, p_max);
-
-    const Image& image = tex->image;
-    const float w = (float)image.extent.width;
-    const float h = (float)image.extent.height;
-    if (w < 1.0f || h < 1.0f) return;
-    const ImVec2 center(p_min.x + size.x * 0.5f, p_min.y + size.y * 0.5f);
-
-    ImGui::SetCursorScreenPos(p_min);
-    ImGui::InvisibleButton("##texture_canvas", size, ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonMiddle);
-    const bool hovered = ImGui::IsItemHovered();
-    if (ImGui::IsItemActive()) {
-        pan.x += io.MouseDelta.x;
-        pan.y += io.MouseDelta.y;
-        if (ImGui::IsMouseDragging(ImGuiMouseButton_Left) || ImGui::IsMouseDragging(ImGuiMouseButton_Middle)) ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
-    }
-    if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) _fit_pending = true;
-
-    if (_fit_pending) {
-        zoom = std::clamp(std::min(size.x / w, size.y / h), MIN_ZOOM, MAX_ZOOM);
-        pan = ImVec2(0.0f, 0.0f);
-        _fit_pending = false;
-    }
-
-    if (hovered && io.MouseWheel != 0.0f) {
-        const float next = std::clamp(zoom * std::pow(ZOOM_STEP, io.MouseWheel), MIN_ZOOM, MAX_ZOOM);
-        const ImVec2 rel((io.MousePos.x - center.x - pan.x) / zoom, (io.MousePos.y - center.y - pan.y) / zoom);
-        pan.x = io.MousePos.x - center.x - rel.x * next;
-        pan.y = io.MousePos.y - center.y - rel.y * next;
-        zoom = next;
-    }
-
-    const ImVec2 p0(std::floor(center.x + pan.x - w * zoom * 0.5f), std::floor(center.y + pan.y - h * zoom * 0.5f));
-    const ImVec2 p1(p0.x + w * zoom, p0.y + h * zoom);
-
-    dl->PushClipRect(p_min, p_max, true);
-    const TextureViewer& viewer = *ctx.texture_viewer;
-    const VkSampler sampler = zoom >= 1.0f ? viewer.sampler_nearest.sampler : viewer.sampler_linear.sampler;
-    const VkDescriptorSet set = ctx.imgui->texture_cache.get(_view(ctx, image), sampler);
-    if (set) dl->AddImage((ImTextureID)set, p0, p1);
-    dl->AddRect(ImVec2(p0.x - 1.0f, p0.y - 1.0f), ImVec2(p1.x + 1.0f, p1.y + 1.0f), ui.color.line);
-    if (!_title.empty()) dl->AddText(ImVec2(p_min.x + ui.space.md, p_min.y + ui.space.md), ui.color.text_dim, _title.c_str());
     dl->PopClipRect();
 }
 
@@ -730,26 +544,6 @@ void ResourceViewerPanel::_draw_animation_controls(ToolbarRow& r_bar, float p_re
         scrubbing = false;
     }
     r_bar.text(time);
-}
-
-VkImageView ResourceViewerPanel::_view(EditorContext& ctx, const Image& p_image)
-{
-    const uint8_t mask = visible_channels(ctx);
-    for (const View& v : _views) {
-        if (v.mask == mask) return v.view;
-    }
-    const VkImageView view = ctx.texture_viewer->create_view(p_image, -1, mask);
-    if (view) _views.push_back({ view, mask });
-    return view;
-}
-
-void ResourceViewerPanel::_release_views(EditorContext& ctx)
-{
-    if (ctx.texture_viewer) {
-        for (const View& v : _views) ctx.texture_viewer->retire(ctx, v.view);
-    }
-    _views.clear();
-    _image = VK_NULL_HANDLE;
 }
 
 }

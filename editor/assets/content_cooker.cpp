@@ -1,11 +1,13 @@
 #include <editor/assets/content_cooker.h>
 #include <core/assets/particle.h>
+#include <core/assets/particle_program.h>
 #include <core/assets/material.h>
 #include <core/assets/locomotion.h>
 #include <core/assets/mesh.h>
 #include <core/project/project.h>
 #include <core/scene/scene_file.h>
 #include <core/scene/template.h>
+#include <editor/tools/script_editor/particle_script_compiler.h>
 #include <system_error>
 
 namespace hh {
@@ -96,6 +98,38 @@ void ContentCooker::_cook_copy(const Project& p_project, const std::filesystem::
     r_result.cooked++;
 }
 
+void ContentCooker::_cook_particle(const Project& p_project, const std::filesystem::path& p_source, Result& r_result)
+{
+    ParticleAsset particle;
+    if (particle.load(p_source) != Error::OK || !particle.guid.valid()) {
+        log_write("Cook: couldn't read '%s'.", p_source.string().c_str());
+        r_result.failed++;
+        return;
+    }
+    std::error_code ec;
+    std::filesystem::remove(p_project.content_path(particle.guid, ParticleAsset::EXTENSION), ec);
+
+    const std::filesystem::path cooked = p_project.content_path(particle.guid);
+    ParticleAsset previous;
+    ParticleProgram program;
+    if (previous.load_cooked(cooked, program) != Error::OK || particle.code.empty()) program = {};
+    bool failed = false;
+    if (!program.matches(particle.code)) {
+        ParticleScriptCompiler::Result built = ParticleScriptCompiler::compile(particle.code);
+        for (const ParticleScriptCompiler::Message& e : built.errors) log_write("Cook: '%s' line %u: %s", p_source.string().c_str(), e.line, e.text.c_str());
+        if (built.ok) program = std::move(built.program);
+        failed = !built.ok;
+    }
+    const bool current = particle.cooked_current(cooked, program);
+    if (!current && particle.save_cooked(cooked, program) != Error::OK) {
+        log_write("Cook: couldn't write '%s'.", cooked.string().c_str());
+        failed = true;
+    }
+    if (failed) r_result.failed++;
+    else if (current) r_result.current++;
+    else r_result.cooked++;
+}
+
 ContentCooker::Result ContentCooker::cook(const Project& p_project)
 {
     Result result;
@@ -110,7 +144,7 @@ ContentCooker::Result ContentCooker::cook(const Project& p_project)
         else if (ext == SceneFile::EXTENSION) _cook_copy(p_project, it->path(), SceneFile::EXTENSION, result);
         else if (ext == TemplateLibrary::EXTENSION) _cook_copy(p_project, it->path(), TemplateLibrary::EXTENSION, result);
         else if (ext == LocomotionSet::EXTENSION) _cook_copy(p_project, it->path(), LocomotionSet::EXTENSION, result);
-        else if (ext == ParticleAsset::EXTENSION) _cook_copy(p_project, it->path(), ParticleAsset::EXTENSION, result);
+        else if (ext == ParticleAsset::EXTENSION) _cook_particle(p_project, it->path(), result);
     }
     if (ec) {
         log_write("Cook: couldn't scan '%s' (%s).", p_project.assets_dir.string().c_str(), ec.message().c_str());

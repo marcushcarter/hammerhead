@@ -45,6 +45,8 @@ struct ParticleFeature : Feature
     RenderGraph::Pass update_pass;
     drivers::DeviceDriverVulkan::Pipeline spawn_pipe;
     drivers::DeviceDriverVulkan::Pipeline update_pipe;
+    drivers::DeviceDriverVulkan::Pipeline sim_spawn_pipe;
+    drivers::DeviceDriverVulkan::Pipeline sim_update_pipe;
 
     bool _upload(uint32_t p_slot);
     bool _create_states();

@@ -5,7 +5,7 @@
 
 namespace hh {
 
-enum class PropertiesTab : uint8_t { SCENE, ENTITY, GAME, ASSET, MATERIAL };
+enum class PropertiesTab : uint8_t { SCENE, ENTITY, GAME, ASSET, MATERIAL, TEXTURE };
 
 struct PropertiesPanel : Panel
 {
@@ -22,6 +22,7 @@ struct PropertiesPanel : Panel
     ImVec2 window_padding() const override { return ImVec2(0.0f, 0.0f); }
     ImGuiWindowFlags window_flags() const override { return ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse; }
 
+    static bool _stays(PropertiesTab p_tab) { return p_tab == PropertiesTab::MATERIAL || p_tab == PropertiesTab::TEXTURE; }
     void _sync_tab(EditorContext& ctx);
     void _draw_tabs(EditorContext& ctx, ImVec2 p_min, ImVec2 p_max);
     void _draw_asset(EditorContext& ctx);

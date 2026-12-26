@@ -32,6 +32,7 @@ ParticleSim ParticleSim::from(const ParticleAsset& p_asset)
 {
     ParticleSim sim;
     sim.active = true;
+    sim.script = p_asset.guid;
     sim.batch = ParticleBatch::from(p_asset);
     sim.params.tint_a = p_asset.tint_a;
     sim.params.tint_b = p_asset.tint_b;

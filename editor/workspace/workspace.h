@@ -3,6 +3,7 @@
 #include <editor/application/editor_context.h>
 #include <editor/assets/content_browser_panel.h>
 #include <editor/assets/resource_viewer_panel.h>
+#include <editor/assets/textures_tab.h>
 #include <editor/documents/material/material_editor.h>
 #include <editor/documents/scene/scene_document.h>
 #include <editor/export/build_panel.h>
@@ -13,6 +14,7 @@
 #include <editor/tools/gpu_profiler_panel.h>
 #include <editor/tools/graph_view_panel.h>
 #include <editor/tools/memory_panel.h>
+#include <editor/tools/script_editor/script_editor_panel.h>
 #include <editor/tools/tool_panel.h>
 #include <memory>
 #include <string>
@@ -34,8 +36,11 @@ struct Workspace
     ContentBrowserPanel content;
     ResourceViewerPanel resource_viewer;
     MaterialEditor material_editor;
+    TexturesTab textures;
     BuildPanel build;
     GraphViewPanel graph_view;
+    ScriptEditorPanel script_editor;
+    ParticleScriptCompiler particle_scripts;
     GpuProfilerPanel gpu_profiler;
     MemoryPanel memory;
     std::unique_ptr<ToolPanel> version_control;

@@ -33,6 +33,7 @@ void Workspace::initialize()
     project_settings = std::make_unique<ToolPanel>(std::make_unique<ProjectSettingsTool>(), "Project Settings", ICON_FA_WRENCH);
     workbench.add(&content, false);
     workbench.add(&graph_view, false);
+    workbench.add(&script_editor, false);
     layout.add(&workbench, DockZone::BOTTOM);
     _default_slots = layout.slots;
 }
@@ -40,7 +41,6 @@ void Workspace::initialize()
 static ViewerKind _viewer_kind(AssetType p_type)
 {
     switch (p_type) {
-        case AssetType::TEXTURE: return ViewerKind::TEXTURE;
         case AssetType::ANIMATION: return ViewerKind::ANIMATION;
         case AssetType::MESH: return ViewerKind::MESH;
         case AssetType::PARTICLE: return ViewerKind::PARTICLE;
@@ -56,10 +56,15 @@ bool Workspace::view_asset(EditorContext& ctx, AssetType p_type, Guid p_guid, co
         scene.properties.tab = PropertiesTab::MATERIAL;
         return true;
     }
+    if (p_type == AssetType::TEXTURE) {
+        textures.open(ctx, p_guid, p_path);
+        active_document = nullptr;
+        scene.properties.tab = PropertiesTab::TEXTURE;
+        return true;
+    }
     const ViewerKind kind = _viewer_kind(p_type);
     if (kind == ViewerKind::NONE) return false;
-    const bool ok = kind == ViewerKind::TEXTURE ? resource_viewer.open_texture(ctx, p_guid, p_path) : resource_viewer.open_document(ctx, kind, p_guid, p_path);
-    if (!ok) return false;
+    if (!resource_viewer.open_document(ctx, kind, p_guid, p_path)) return false;
     viewing_asset = true;
     active_document = nullptr;
     resource_viewer.inspect(ctx);
@@ -86,6 +91,8 @@ void Workspace::_release_tools(EditorContext& ctx)
 {
     resource_viewer.release(ctx);
     material_editor.release(ctx);
+    textures.release(ctx);
+    particle_scripts.release();
     version_control->release(ctx);
     editor_settings->release(ctx);
     project_settings->release(ctx);
@@ -127,6 +134,7 @@ bool Workspace::dirty() const
 
 Error Workspace::save(EditorContext& ctx)
 {
+    if (script_editor.takes_save(ctx)) return resource_viewer.save(ctx);
     if (!active_document && material_editor.takes_save()) return material_editor.save(ctx);
     if (active_document) return active_document->locked(ctx) ? Error::OK : active_document->save(ctx);
     if (resource_viewer.inspecting && resource_viewer.dirty()) return resource_viewer.save(ctx);
@@ -140,6 +148,8 @@ void Workspace::tick(EditorContext& ctx)
     resource_viewer.sync_inspect(ctx);
     material_editor.viewing_mesh = viewing_asset && !active_document;
     material_editor.tick(ctx);
+    textures.tick(ctx);
+    particle_scripts.tick(ctx);
     scene.tick(ctx);
 }
 

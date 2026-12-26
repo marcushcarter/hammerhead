@@ -81,7 +81,9 @@ struct ImportStep;
 
 struct SdfCooker
 {
-    static constexpr float VOXEL = 0.25f;
+    static constexpr float VOXEL_MIN = 0.0625f;
+    static constexpr float VOXEL_MAX = 0.25f;
+    static constexpr float VOXELS_PER_AXIS = 48.0f;
     static constexpr float PAD_VOXELS = 2.0f;
     static constexpr float SEED_VOXELS = 1.5f;
     static constexpr uint32_t MAX_AXIS = 192;
@@ -102,6 +104,7 @@ struct SdfCooker
         uint32_t words = 0;
     };
 
+    static float voxel_size(vec3 p_extent);
     static std::vector<uint32_t> bake(const std::vector<vec3>& p_positions, const std::vector<uint32_t>& p_vertex_slots, const std::vector<uint32_t>& p_indices, const ImportStep* p_step, Stats& r_stats);
 };
 

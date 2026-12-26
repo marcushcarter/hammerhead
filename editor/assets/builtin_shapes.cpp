@@ -10,6 +10,7 @@
 #include <array>
 #include <cfloat>
 #include <cmath>
+#include <cstring>
 #include <map>
 #include <random>
 #include <sstream>
@@ -325,10 +326,20 @@ static std::string _obj(const ShapeMesh& p_mesh)
     return ss.str();
 }
 
-static bool _cooked(const std::filesystem::path& p_bin, Guid p_guid)
+static bool _cooked(const std::filesystem::path& p_bin, Guid p_guid, const ShapeMesh& p_shape)
 {
     AssetHeader ah{};
-    return read_asset_header(p_bin, ah) && ah.type == AssetType::MESH && ah.guid == p_guid;
+    if (!read_asset_header(p_bin, ah) || ah.type != AssetType::MESH || ah.guid != p_guid) return false;
+    std::vector<uint8_t> bytes;
+    MeshSdfHeader sdf{};
+    if (!mesh_read_section(p_bin, MeshSectionType::SDF, bytes) || bytes.size() < sizeof(sdf)) return true;
+    std::memcpy(&sdf, bytes.data(), sizeof(sdf));
+    vec3 lo(FLT_MAX), hi(-FLT_MAX);
+    for (const vec3& p : p_shape.positions) {
+        lo = min(lo, p);
+        hi = max(hi, p);
+    }
+    return std::abs(sdf.voxel - SdfCooker::voxel_size(hi - lo)) < sdf.voxel * 0.01f;
 }
 
 static bool _cook(BuiltinMesh p_kind, const ShapeMesh& p_shape, const std::filesystem::path& p_mesh_asset, const std::filesystem::path& p_bin)
@@ -371,7 +382,7 @@ void builtin_shapes_prepare(const Project& p_project, Renderer& r_renderer)
         std::filesystem::create_directories(bin.parent_path(), ec);
         ShapeMesh shape;
         g_volumes[i] = _build(kind, shape);
-        if (!_cooked(bin, mesh) && !_cook(kind, shape, dir / (std::string(BUILTIN_NAMES[i]) + ".mesh"), bin)) continue;
+        if (!_cooked(bin, mesh, shape) && !_cook(kind, shape, dir / (std::string(BUILTIN_NAMES[i]) + ".mesh"), bin)) continue;
         if (r_renderer.resources.geometry.find(mesh) == GeometryPool::INVALID_MESH) r_renderer.resources.geometry.load(mesh, bin);
         r_renderer.resources.mesh_slots.set(mesh, mesh, {});
     }
