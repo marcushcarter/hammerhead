@@ -190,16 +190,20 @@ Error MaterialCache::_grow(uint32_t p_capacity)
     return OK;
 }
 
-void MaterialCache::resolve(const TextureCache& p_textures)
+void MaterialCache::resolve(TextureCache& r_textures)
 {
-    if (_built_content == content_version && _built_textures == p_textures.version) return;
+    if (_built_content == content_version && _built_textures == r_textures.version) return;
 
     materials[MATERIAL_DEFAULT] = default_material();
     for (uint32_t i : free_slots) materials[i] = default_material();
-    for (const auto& [guid, entry] : by_guid) materials[entry.index] = _build(entry.material, p_textures);
+    r_textures.reset_floors();
+    for (const auto& [guid, entry] : by_guid) {
+        materials[entry.index] = _build(entry.material, r_textures);
+        r_textures.raise_floor(entry.material.mask_texture, TextureCache::MASK_SIZE);
+    }
 
     _built_content = content_version;
-    _built_textures = p_textures.version;
+    _built_textures = r_textures.version;
     version++;
 }
 

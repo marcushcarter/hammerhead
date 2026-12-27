@@ -166,7 +166,7 @@ void GeometryPool::shutdown()
     dd->pipeline_free(upload_pipe);
 }
 
-void GeometryPool::begin_frame(uint64_t p_frame_number, uint32_t p_slot, VkDeviceAddress p_slot_table, VkDeviceAddress p_materials)
+void GeometryPool::begin_frame(uint64_t p_frame_number, uint32_t p_slot, VkDeviceAddress p_slot_table, VkDeviceAddress p_materials, VkDeviceAddress p_texture_requests)
 {
     frame_number = p_frame_number;
     current_slot = p_slot;
@@ -196,6 +196,7 @@ void GeometryPool::begin_frame(uint64_t p_frame_number, uint32_t p_slot, VkDevic
     a.stream_request_capacity = STREAM_REQUEST_CAPACITY;
     a.sdfs = _arena(ArenaKind::SDF).buffer.device_address;
     a.morphs = _arena(ArenaKind::MORPHS).buffer.device_address;
+    a.texture_requests = p_texture_requests;
 
     Buffer& b = address_buffers[p_slot];
     dd->buffer_update(b, &a, sizeof(a));

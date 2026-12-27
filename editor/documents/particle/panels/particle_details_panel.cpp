@@ -36,10 +36,11 @@ void ParticleDetailsPanel::_draw_atlas(EditorContext& ctx)
         if (it != ctx.renderer->resources.materials.by_guid.end()) material = &it->second.material;
     }
     const Guid guid = !material ? Guid{} : material->base_color_texture.valid() ? material->base_color_texture : material->mask_texture;
+    if (guid.valid()) ctx.renderer->resources.textures.require(guid);
     const Texture* texture = guid.valid() ? ctx.renderer->resources.textures.get(guid) : nullptr;
     const VkImageView view = texture && ctx.thumbnails ? ctx.thumbnails->get(ctx, guid, AssetType::TEXTURE) : VK_NULL_HANDLE;
     const VkDescriptorSet set = view && ctx.imgui ? ctx.imgui->texture_cache.get(view) : VK_NULL_HANDLE;
-    if (!set || !texture->image.extent.width || !texture->image.extent.height) {
+    if (!set || !texture->extent.width || !texture->extent.height) {
         _drag = Drag::NONE;
         ImGui::TextDisabled("Needs a material with a Base Color Map");
         return;
@@ -49,7 +50,7 @@ void ParticleDetailsPanel::_draw_atlas(EditorContext& ctx)
     ImGui::TextDisabled("Drag a box around each leaf. Each particle picks one. Click shows it, right-click removes it.");
     ImGui::PopTextWrapPos();
 
-    const float aspect = (float)texture->image.extent.width / (float)texture->image.extent.height;
+    const float aspect = (float)texture->extent.width / (float)texture->extent.height;
     const float width = ImMax(ImFloor(ImGui::GetContentRegionAvail().x), 1.0f);
     const ImVec2 size(width, ImMax(ImFloor(width / aspect), 1.0f));
     const ImVec2 origin = ImGui::GetCursorScreenPos();

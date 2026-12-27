@@ -5,6 +5,7 @@
 #extension GL_EXT_samplerless_texture_functions : require
 
 #include "translucency/surface.glsl"
+#include "common/texture_request.glsl"
 #include "common/color.glsl"
 #include "common/sky.glsl"
 #include "common/brdf.glsl"
@@ -24,6 +25,11 @@ layout(location = 0) out vec4 o_color;
 const float HDR_MAX = 60000.0;
 const vec3 DEV_SKY = vec3(1.1, 1.15, 1.25);
 const vec3 DEV_GROUND = vec3(0.45);
+
+void request_texture(uint p_tex, vec2 p_dx, vec2 p_dy) {
+    if (p_tex == TEXTURE_NONE) return;
+    texture_request(pc.geometry, p_tex, textureSize(u_textures[nonuniformEXT(p_tex)], 0), p_dx, p_dy);
+}
 
 vec4 surface_sample(uint p_tex) {
     return texture(sampler2D(u_textures[nonuniformEXT(p_tex)], u_samplers[pc.sampler_index]), v_uv);
@@ -59,6 +65,14 @@ void main() {
     const vec3 dy = dFdy(v_world);
     const vec2 uv_dx = dFdx(v_uv);
     const vec2 uv_dy = dFdy(v_uv);
+    if (texture_request_pixel(uvec2(gl_FragCoord.xy), pc.geometry.stream_frame)) {
+        request_texture(m.mask_tex, uv_dx, uv_dy);
+        request_texture(m.base_tex, uv_dx, uv_dy);
+        request_texture(m.roughness_tex, uv_dx, uv_dy);
+        request_texture(m.metallic_tex, uv_dx, uv_dy);
+        request_texture(m.ao_tex, uv_dx, uv_dy);
+        request_texture(m.normal_tex, uv_dx, uv_dy);
+    }
     if (m.normal_tex != TEXTURE_NONE) {
         const vec2 bump = surface_sample(m.normal_tex).rg;
         vec3 t, bt;

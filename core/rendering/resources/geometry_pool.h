@@ -41,6 +41,7 @@ struct GeometryAddresses
     uint32_t stream_request_capacity;
     VkDeviceAddress sdfs;
     VkDeviceAddress morphs;
+    VkDeviceAddress texture_requests;
 };
 
 struct Mesh
@@ -310,7 +311,7 @@ struct GeometryPool
 
     Error initialize(drivers::DeviceDriverVulkan& r_dd, uint32_t p_frame_count);
     void shutdown();
-    void begin_frame(uint64_t p_frame_number, uint32_t p_slot, VkDeviceAddress p_slot_table, VkDeviceAddress p_materials);
+    void begin_frame(uint64_t p_frame_number, uint32_t p_slot, VkDeviceAddress p_slot_table, VkDeviceAddress p_materials, VkDeviceAddress p_texture_requests);
     void record_begin(VkCommandBuffer p_cmd);
     void record_end(VkCommandBuffer p_cmd);
 

@@ -59,7 +59,7 @@ struct MaterialCache
     static uint8_t _bin(const Material& p_material);
     void _set_bin(uint32_t p_index, uint8_t p_bin);
     Error _grow(uint32_t p_capacity);
-    void resolve(const TextureCache& p_textures);
+    void resolve(TextureCache& r_textures);
     void upload(uint32_t p_frame);
     static GPUMaterial default_material();
 

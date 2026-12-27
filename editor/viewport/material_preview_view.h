@@ -21,6 +21,7 @@ struct MaterialPreviewView
     static constexpr uint32_t SAMPLES_DISCRETE = 12;
     static constexpr double SETTLE_SECONDS = 0.15;
     static constexpr uint32_t MAX_SIZE = 4096;
+    static constexpr uint32_t TEXTURE_SIZE = 1024;
 
     struct Input {
         GPUMaterial material{};

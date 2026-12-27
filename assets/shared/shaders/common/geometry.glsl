@@ -58,6 +58,7 @@ layout(buffer_reference, scalar) readonly buffer PageMeshletsBuffer { uvec2 data
 layout(buffer_reference, scalar) readonly buffer PageResidentBuffer { uint data[]; };
 layout(buffer_reference, scalar) buffer PageStampBuffer { uint data[]; };
 layout(buffer_reference, scalar) buffer StreamRequestBuffer { uint count; uint _pad; uvec2 data[]; };
+layout(buffer_reference, scalar) buffer TextureRequestBuffer { uint data[]; };
 
 const uint MESH_FLAG_STREAMED = 1u;
 
@@ -114,6 +115,7 @@ layout(buffer_reference, scalar) readonly buffer GeometryBuffer {
     uint stream_request_capacity;
     UintBuffer sdfs;
     UintBuffer morphs;
+    TextureRequestBuffer texture_requests;
 };
 
 mat3 obb_quat_axes(vec4 p_q) {

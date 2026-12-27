@@ -47,6 +47,7 @@ struct TexturesTab
     bool _fit_pending = true;
     ImVec2 _fit_size = ImVec2(0.0f, 0.0f);
     VkImage _image = VK_NULL_HANDLE;
+    uint32_t _generation = 0;
     std::vector<View> _views;
 
     uint64_t _context_key = 0;

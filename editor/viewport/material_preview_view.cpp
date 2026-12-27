@@ -128,8 +128,9 @@ void MaterialPreviewView::draw(EditorContext& ctx, Guid p_material, PreviewShape
     _collect(ctx, false);
     if (_ensure(ctx) != Error::OK) return;
 
-    const Renderer& r = *ctx.renderer;
-    const Input input{ r.resources.materials.materials[r.resources.materials.index_of(p_material)], p_shape, (uint32_t)ImMin(size.x, (float)MAX_SIZE), (uint32_t)ImMin(size.y, (float)MAX_SIZE), r.resources.textures.version };
+    Renderer& r = *ctx.renderer;
+    if (const auto it = r.resources.materials.by_guid.find(p_material); it != r.resources.materials.by_guid.end()) it->second.material.for_each_texture([&](Guid g) { r.resources.textures.require(g, TEXTURE_SIZE); });
+    const Input input{ r.resources.materials.materials[r.resources.materials.index_of(p_material)], p_shape, (uint32_t)ImMin(size.x, (float)MAX_SIZE), (uint32_t)ImMin(size.y, (float)MAX_SIZE), r.resources.textures.content_version };
     const double now = ImGui::GetTime();
     if (input != _latest) {
         _latest = input;

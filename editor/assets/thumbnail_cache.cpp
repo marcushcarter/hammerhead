@@ -307,6 +307,7 @@ void ThumbnailCache::_retire_view(EditorContext& ctx, VkImageView p_view)
 
 VkImageView ThumbnailCache::_texture_view(EditorContext& ctx, Guid p_guid)
 {
+    ctx.renderer->resources.textures.require(p_guid, RENDER_SIZE);
     const Texture* tex = ctx.renderer->resources.textures.get(p_guid);
     if (!tex) return VK_NULL_HANDLE;
     const drivers::DeviceDriverVulkan::Image& image = tex->image;
@@ -549,12 +550,19 @@ ThumbnailCache::Readiness ThumbnailCache::_ready(EditorContext& ctx, const Job& 
     if (settling) return WAIT;
 
     for (Guid t : p_job.textures) {
-        if (r.resources.textures.get(t)) continue;
+        if (r.resources.textures.get(t)) {
+            r.resources.textures.require(t, RENDER_SIZE);
+            settling = settling || !r.resources.textures.settled(t);
+            continue;
+        }
         const std::filesystem::path bin = _content_file(ctx, t);
         if (_stamp(bin) == STAMP_MISSING) continue;
         r.resources.textures.load(t, bin);
         if (!r.resources.textures.get(t)) return WAIT;
+        r.resources.textures.require(t, RENDER_SIZE);
+        settling = settling || !r.resources.textures.settled(t);
     }
+    if (settling) return WAIT;
 
     for (Guid g : p_job.materials) {
         if (!g.valid()) continue;

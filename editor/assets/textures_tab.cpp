@@ -81,13 +81,16 @@ void TexturesTab::release(EditorContext& ctx)
 
 void TexturesTab::tick(EditorContext& ctx)
 {
+    if (guid.valid() && ctx.renderer) ctx.renderer->resources.textures.require(guid);
     const Texture* texture = _texture(ctx);
     const VkImage image = texture ? texture->image.image : VK_NULL_HANDLE;
     if (image != _image) {
         _release_views(ctx);
         _image = image;
-        if (texture && mip >= (int32_t)texture->image.mip_levels) mip = ALL_MIPS;
-        _fit_pending = true;
+        if (texture && mip >= (int32_t)texture->mip_count) mip = ALL_MIPS;
+        const uint32_t generation = texture ? texture->generation : 0;
+        if (generation != _generation) _fit_pending = true;
+        _generation = generation;
     }
     if (!guid.valid() || !ctx.assets || ctx.assets->dirty) return;
     if (const AssetRegistry::Entry* e = ctx.assets->find(guid)) path = e->path;
@@ -297,7 +300,7 @@ void TexturesTab::_draw_channels(ImVec2 p_min, float p_size, uint8_t p_available
 void TexturesTab::_draw_preview(EditorContext& ctx)
 {
     const Texture* texture = _texture(ctx);
-    if (!texture || !ctx.texture_viewer || !ctx.imgui || !texture->image.extent.width || !texture->image.extent.height) {
+    if (!texture || !ctx.texture_viewer || !ctx.imgui || !texture->extent.width || !texture->extent.height) {
         ImGui::TextDisabled("Not loaded");
         return;
     }
@@ -320,8 +323,8 @@ void TexturesTab::_draw_canvas(EditorContext& ctx, const Texture& p_texture, ImV
 {
     const ImGuiIO& io = ImGui::GetIO();
     const ImVec2 size(p_max.x - p_min.x, p_max.y - p_min.y);
-    const float w = (float)p_texture.image.extent.width;
-    const float h = (float)p_texture.image.extent.height;
+    const float w = (float)p_texture.extent.width;
+    const float h = (float)p_texture.extent.height;
     const ImVec2 center(p_min.x + size.x * 0.5f, p_min.y + size.y * 0.5f);
     const float fit = std::clamp(std::min(size.x / w, size.y / h), MIN_ZOOM, MAX_ZOOM);
 
@@ -369,7 +372,7 @@ void TexturesTab::_draw_canvas(EditorContext& ctx, const Texture& p_texture, ImV
 
 void TexturesTab::_draw_mips(const Texture& p_texture)
 {
-    const VkExtent2D full{ p_texture.image.extent.width, p_texture.image.extent.height };
+    const VkExtent2D full = p_texture.extent;
     const auto label = [&](int32_t p_mip, char* r_out, size_t p_size) {
         if (p_mip < 0) std::snprintf(r_out, p_size, "All Mips");
         else std::snprintf(r_out, p_size, "Mip %d  (%u x %u)", p_mip, std::max(full.width >> p_mip, 1u), std::max(full.height >> p_mip, 1u));
@@ -380,7 +383,7 @@ void TexturesTab::_draw_mips(const Texture& p_texture)
     label(mip, text, sizeof(text));
     ImGui::SetNextItemWidth(ImMax(1.0f, ImGui::GetContentRegionAvail().x - ImGui::CalcTextSize("0000%").x - ImGui::GetStyle().ItemSpacing.x));
     if (ImGui::BeginCombo("##mip", text)) {
-        for (int32_t i = ALL_MIPS; i < (int32_t)p_texture.image.mip_levels; i++) {
+        for (int32_t i = ALL_MIPS; i < (int32_t)p_texture.mip_count; i++) {
             label(i, text, sizeof(text));
             if (ImGui::Selectable(text, i == mip)) mip = i;
         }
@@ -397,9 +400,9 @@ void TexturesTab::_draw_info(EditorContext& ctx)
     if (const Texture* texture = _texture(ctx)) {
         char format[64];
         TextureViewer::format_name(texture->image.format, format, sizeof(format));
-        ImGui::Text("Resolution: %u x %u", texture->image.extent.width, texture->image.extent.height);
+        ImGui::Text("Resolution: %u x %u", texture->extent.width, texture->extent.height);
         ImGui::Text("Format: %s", format);
-        ImGui::Text("Mips: %u", texture->image.mip_levels);
+        ImGui::Text("Mips: %u", texture->mip_count);
         ImGui::Text("Memory: %s", fmt_bytes(texture->image.mem_req.size));
     }
     if (disk_size) ImGui::Text("Disk Size: %s", fmt_bytes(disk_size));
@@ -422,7 +425,7 @@ VkImageView TexturesTab::_view(EditorContext& ctx, const Texture& p_texture)
     uint8_t mask = channels & TextureViewer::channel_mask(TextureViewer::channel_count(p_texture.image.format));
     if (normal_view) mask |= TextureViewer::VIEW_NORMAL;
     for (const View& v : _views) if (v.mask == mask && v.mip == mip) return v.view;
-    const VkImageView view = ctx.texture_viewer->create_view(p_texture.image, mip, mask);
+    const VkImageView view = ctx.texture_viewer->create_view(p_texture.image, mip < 0 ? mip : std::max(mip - (int32_t)p_texture.base_mip, 0), mask);
     if (view) _views.push_back({ view, mip, mask });
     return view;
 }

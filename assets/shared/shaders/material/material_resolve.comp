@@ -10,6 +10,7 @@
 #extension GL_KHR_shader_subgroup_quad : require
 
 #include "common/geometry.glsl"
+#include "common/texture_request.glsl"
 #include "common/camera.glsl"
 #include "common/instances.glsl"
 #include "common/gbuffer.glsl"
@@ -91,7 +92,15 @@ void surface_defaults(out Surface r_s, float p_roughness) {
     r_s.custom = 0u;
 }
 
+bool g_request_textures = false;
+
+void request_texture(uint p_tex, vec2 p_dx, vec2 p_dy) {
+    if (!g_request_textures || p_tex == TEXTURE_NONE) return;
+    texture_request(pc.geometry, p_tex, textureSize(u_textures[nonuniformEXT(p_tex)], 0), p_dx * pc.mip_scale, p_dy * pc.mip_scale);
+}
+
 vec4 sample_grad(uint p_tex, vec2 p_uv, vec2 p_dx, vec2 p_dy) {
+    request_texture(p_tex, p_dx, p_dy);
     return textureGrad(sampler2D(u_textures[nonuniformEXT(p_tex)], u_samplers[pc.sampler_index]), p_uv, p_dx * pc.mip_scale, p_dy * pc.mip_scale);
 }
 
@@ -338,6 +347,7 @@ bool resolve_surface(uint p_vis, vec2 p_ndc, vec3 p_dir, vec3 p_ddx, vec3 p_ddy,
             const vec2 bary_dy = abs(hit_dy.x) < 1e-20 ? vec2(0.0) : hit_dy.yz / hit_dy.x - bary;
             const vec2 uv_dx = d1 * bary_dx.x + d2 * bary_dx.y;
             const vec2 uv_dy = d1 * bary_dy.x + d2 * bary_dy.y;
+            request_texture(m.mask_tex, uv_dx, uv_dy);
             if (model == MODEL_EYE) {
                 const float side = d1.x * d2.y - d2.x * d1.y < 0.0 ? -1.0 : 1.0;
                 const EyeSurface eye = eye_surface(m, uv, uv_dx, uv_dy, normalize(p_dir), side_n, (e1 * d2.y - e2 * d1.y) * side, (e2 * d1.x - e1 * d2.x) * side);
@@ -444,6 +454,7 @@ shared uint s_paths;
 
 bool resolve_pixel(ivec2 coord, out Surface s) {
     const uint v = texelFetch(u_textures_uint[pc.vis_index], coord, 0).x;
+    g_request_textures = texture_request_pixel(uvec2(coord), pc.geometry.stream_frame);
 
     const vec2 ndc = (vec2(coord) + 0.5) * (2.0 / vec2(pc.width, pc.height)) - 1.0;
     const vec3 dir = camera_ray(pc.camera, ndc);

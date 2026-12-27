@@ -266,6 +266,13 @@ void MemoryPanel::_draw_streaming(const GeometryPool& p_geometry)
     if (streamed == 0) ImGui::TextDisabled("No streamed meshes. Re-import static meshes to stream them; skinned and older meshes stay fully resident.");
 }
 
+void MemoryPanel::_draw_texture_streaming(const TextureCache& p_textures)
+{
+    const TextureCache::StreamStats& st = p_textures.stream_stats;
+    _usage_bar("Texture streaming", st.resident_bytes, st.budget_bytes);
+    ImGui::Text("Textures %u   full size %u   in flight %u   waiting %u   failed %u   everything loaded %s", st.textures, st.full, st.in_flight, st.waiting, st.failed, fmt_bytes(st.total_bytes));
+}
+
 void MemoryPanel::draw_contents(EditorContext& ctx)
 {
     drivers::DeviceDriverVulkan& dd = *ctx.renderer->dd;
@@ -286,6 +293,7 @@ void MemoryPanel::draw_contents(EditorContext& ctx)
     _draw_budgets(heaps, dd.memory_budget_enabled());
     ui_section_gap();
     _draw_streaming(ctx.renderer->resources.geometry);
+    _draw_texture_streaming(ctx.renderer->resources.textures);
     ui_section_gap();
 
     const ImVec2 avail = ImGui::GetContentRegionAvail();

@@ -114,7 +114,7 @@ Error Renderer::initialize(drivers::DeviceDriverVulkan& r_dd, const ProfilingSet
         for (uint32_t i = 0; i < frame_count; i++) gpu_time_pools[i] = dd->query_pool_create_timestamp(2);
     }
 
-    Error err = resources.textures.initialize(r_dd);
+    Error err = resources.textures.initialize(r_dd, frame_count);
     ERR_FAIL_COND_V(err != OK, err);
     err = resources.geometry.initialize(r_dd, frame_count);
     ERR_FAIL_COND_V(err != OK, err);
@@ -1333,7 +1333,7 @@ Error Renderer::begin_frame(const Scene& p_world, bool p_scene)
 
     CpuProfiler& cpu = cpu_profiler();
     cpu.zone_begin("Textures");
-    resources.textures.begin_frame(frame_number, frame_count);
+    resources.textures.begin_frame(frame_number, current_frame);
     cpu.zone_end();
     cpu.zone_begin("Materials");
     resources.particle_programs.begin_frame(frame_number);
@@ -1342,7 +1342,7 @@ Error Renderer::begin_frame(const Scene& p_world, bool p_scene)
     resources.materials.upload(current_frame);
     cpu.zone_end();
     cpu.zone_begin("Geometry Streaming");
-    resources.geometry.begin_frame(frame_number, current_frame, resources.mesh_slots.slot_table_address(current_frame), resources.materials.address(current_frame));
+    resources.geometry.begin_frame(frame_number, current_frame, resources.mesh_slots.slot_table_address(current_frame), resources.materials.address(current_frame), resources.textures.requests.device_address);
     cpu.zone_end();
     cpu.zone_begin("Mesh Slots");
     resources.mesh_slots.resolve(resources.geometry, resources.materials);
@@ -1480,6 +1480,7 @@ Error Renderer::record()
     dd->command_bind_graphics_uniform_sets(cmd, { dd->bindless_heap.set });
     dd->command_bind_compute_uniform_sets(cmd, { dd->bindless_heap.set });
     cpu_profiler().zone_begin("Geometry Uploads");
+    resources.textures.record_begin(cmd);
     resources.geometry.record_begin(cmd);
     cpu_profiler().zone_end();
 
@@ -1492,6 +1493,7 @@ Error Renderer::record()
     main_view.graph.execute(cmd);
     _queued_views.clear();
     resources.geometry.record_end(cmd);
+    resources.textures.record_end(cmd);
 
     if (gpu_time) {
         dd->command_write_timestamp(cmd, gpu_time_pools[current_frame], VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, 1);

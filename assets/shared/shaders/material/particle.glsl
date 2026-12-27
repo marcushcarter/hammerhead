@@ -73,6 +73,7 @@ bool resolve_particle(uint p_vis, vec2 p_ndc, vec3 p_dir, vec3 p_ddx, vec3 p_ddy
         const vec2 uv_dx = d1 * bary_dx.x + d2 * bary_dx.y;
         const vec2 uv_dy = d1 * bary_dy.x + d2 * bary_dy.y;
 
+        request_texture(m.mask_tex, uv_dx, uv_dy);
         if (m.base_tex != TEXTURE_NONE) r_s.albedo *= sample_grad(m.base_tex, uv, uv_dx, uv_dy).rgb;
         uint cached_tex = TEXTURE_NONE;
         vec4 cached = vec4(1.0);

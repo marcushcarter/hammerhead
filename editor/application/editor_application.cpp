@@ -44,6 +44,8 @@ Error EditorApplication::on_init()
     using enum Error;
     Error err;
 
+    renderer.resources.textures.on_view_retired = [this](VkImageView p_view) { imgui.texture_cache.retire(p_view, renderer.frame_number, renderer.frame_count); };
+
     ui_style().build();
     ui_style().apply_to_imgui();
     viewport_view().stats = debug;
@@ -416,7 +418,6 @@ void EditorApplication::_tick_imports()
         if (!read_asset_header(c.content_bin, ah)) continue;
         switch (ah.type) {
             case AssetType::TEXTURE:
-                if (const Texture* old = renderer.resources.textures.get(c.guid)) imgui.texture_cache.retire(old->image.image_view, renderer.frame_number, renderer.frame_count);
                 renderer.resources.textures.unload(c.guid);
                 renderer.resources.textures.load(c.guid, c.content_bin);
                 if (c.guid == project.settings.window_icon) IconCooker::cook_icon(project);

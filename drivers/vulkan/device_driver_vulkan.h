@@ -188,6 +188,7 @@ struct DeviceDriverVulkan
     void image_clear(Image& r_image, const VkClearColorValue& p_color);
     Image image_create_texture(const void* p_rgba, uint32_t p_width, uint32_t p_height, const char* p_name);
     Image image_create_volume(const void* p_data, VkFormat p_format, uint32_t p_texel_bytes, uint32_t p_width, uint32_t p_height, uint32_t p_depth, const char* p_name);
+    static VkDeviceSize texture_mip_bytes(VkFormat p_format, uint32_t p_width, uint32_t p_height);
     Image image_create_texture_mips(VkFormat p_format, uint32_t p_width, uint32_t p_height, uint32_t p_mip_count, const void* p_blocks, VkDeviceSize p_blocks_size, const char* p_name);
 
     /*****************/
