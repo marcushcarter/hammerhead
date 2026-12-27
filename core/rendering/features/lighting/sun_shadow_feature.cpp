@@ -62,6 +62,7 @@ void SunShadowFeature::_create_cascade_passes(uint32_t p_cascade)
     cascade_names[c][NAME_MATERIALS] = "SunCascadeMaterials" + index;
     cascade_names[c][NAME_SPILL] = "SunCascadeSpill" + index;
     cascade_names[c][NAME_FEEDBACK] = "SunCascadeFeedback" + index;
+    cascade_names[c][NAME_PARTICLES] = "SunCascadeParticles" + index;
 
     RenderGraph::Pass& reset = cascade_reset_pass[c];
     reset.name = "SunCascadeReset" + index;
@@ -88,6 +89,9 @@ void SunShadowFeature::_create_cascade_passes(uint32_t p_cascade)
         spill_ci.device_local = true;
         b.create_buffer(cascade_names[c][NAME_SPILL], spill_ci);
         b.write_buffer(cascade_names[c][NAME_LIST], VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+        if (!cascade_particles[c]) return;
+        b.create_buffer(cascade_names[c][NAME_PARTICLES], { .size = PARTICLE_LIST_SIZE, .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, .device_local = true });
+        b.write_buffer(cascade_names[c][NAME_PARTICLES], VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
     };
     reset.execute = [this, c](RenderGraph::CommandList& cl) {
         auto* list = cl.graph->buffer(cascade_names[c][NAME_LIST]);
@@ -95,6 +99,10 @@ void SunShadowFeature::_create_cascade_passes(uint32_t p_cascade)
         uint32_t header[CASCADE_HEADER_WORDS] = {};
         header[CASCADE_CAPACITY_WORD] = SUN_CASCADE_MAX_MESHLETS;
         cl.update_buffer("Sun cascade reset", *list, header, sizeof(header));
+        auto* particles = cascade_particles[c] ? cl.graph->buffer(cascade_names[c][NAME_PARTICLES]) : nullptr;
+        if (!particles) return;
+        const VkDrawIndirectCommand args{ (_particle_segments(c) + 1) * 2, 0, 0, 0 };
+        cl.update_buffer("Sun particle reset", *particles, &args, sizeof(args));
     };
 
     RenderGraph::Pass& select = cascade_select_pass[c];
@@ -110,8 +118,13 @@ void SunShadowFeature::_create_cascade_passes(uint32_t p_cascade)
         if (b.graph->buffer_resource("SkinVerts")) b.read_buffer("SkinVerts", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
         if (b.graph->buffer_resource("SunReceivers")) b.read_buffer("SunReceivers", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
         b.write_buffer(cascade_names[c][NAME_LIST], VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+        if (!cascade_particles[c]) return;
+        b.read_buffer("Particles", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+        b.read_buffer("ParticleStates", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+        b.write_buffer(cascade_names[c][NAME_PARTICLES], VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
     };
     select.execute = [this, c](RenderGraph::CommandList& cl) {
+        if (cascade_particles[c]) _cull_particles(cl, c);
         auto* list = cl.graph->buffer(cascade_names[c][NAME_LIST]);
         auto* work = cl.graph->buffer(cascade_names[c][NAME_WORK]);
         if (!list || !work || cascade_work_count[c] == 0) return;
@@ -264,6 +277,9 @@ void SunShadowFeature::_create_cascade_passes(uint32_t p_cascade)
         b.read_buffer("Geometry", VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_UNIFORM_READ_BIT);
         b.read_buffer("Instances", VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
         b.read_buffer("Transforms", VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+        if (!cascade_particles[c]) return;
+        b.read_buffer("Particles", VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+        b.read_buffer(cascade_names[c][NAME_PARTICLES], VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT, VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
     };
     draw.execute = [this, c](RenderGraph::CommandList& cl) {
         auto* image = cl.graph->image(cascade_names[c][NAME_IMAGE]);
@@ -342,7 +358,107 @@ void SunShadowFeature::_create_cascade_passes(uint32_t p_cascade)
             cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
             cl.draw_indirect(SPILL_NAMES[k], *list, CASCADE_SPILL_DRAW_OFFSET + (uint64_t)k * CASCADE_SPILL_DRAW_STRIDE, 1, CASCADE_SPILL_DRAW_STRIDE);
         }
+        if (cascade_particles[c]) _draw_particles(cl, c);
     };
+}
+
+float SunShadowFeature::_cascade_texel(uint32_t p_cascade) const
+{
+    return 2.0f * ctx->view->frame.sun_cascade_sphere[p_cascade].w / (float)std::max(cascade_images[p_cascade].extent.width, 1u);
+}
+
+uint32_t SunShadowFeature::_particle_segments(uint32_t p_cascade) const
+{
+    const GPUParticleSim& sim = ctx->view->particle_sim.params;
+    const float bend = std::max(std::abs(sim.bend.x), std::abs(sim.bend.y));
+    const float texels = std::max(sim.size.x, sim.size.y) / _cascade_texel(p_cascade);
+    const float wanted = std::ceil(std::sqrt(texels * bend / (8.0f * PARTICLE_BEND_ERROR_TEXELS)));
+    return (uint32_t)std::clamp(wanted, 1.0f, (float)ctx->view->frame.particle_draws.sim_segments);
+}
+
+bool SunShadowFeature::_particles_cast(RenderGraph& g, uint32_t p_cascade) const
+{
+    const ParticleDraws& particles = ctx->view->frame.particle_draws;
+    if (!particles.simulated || particles.sim_count == 0 || !g.buffer_resource("ParticleStates")) return false;
+    if (p_cascade != SUN_DYNAMIC0 && !(p_cascade == SUN_NEAR_FIELD && ctx->view->near_field_only)) return false;
+    const MaterialCache& materials = ctx->resources->materials;
+    if (particles.sim_material >= materials.materials.size()) return false;
+    if (materials.bin_of(particles.sim_material) & RASTER_BIN_TRANSLUCENT) return false;
+    return (materials.materials[particles.sim_material].flags & MATERIAL_FLAG_NO_SHADOW) == 0;
+}
+
+void SunShadowFeature::_cull_particles(RenderGraph::CommandList& cl, uint32_t p_cascade)
+{
+    auto* frame = cl.graph->buffer("Particles");
+    auto* states = cl.graph->buffer("ParticleStates");
+    auto* light = cl.graph->buffer("DirectLight");
+    auto* list = cl.graph->buffer(cascade_names[p_cascade][NAME_PARTICLES]);
+    auto* camera = cl.graph->buffer("Camera");
+    if (!frame || !states || !light || !list || !camera) return;
+    auto* receivers = p_cascade == SUN_DYNAMIC0 ? cl.graph->buffer("SunReceivers") : nullptr;
+    const ParticleDraws& particles = ctx->view->frame.particle_draws;
+    struct Push {
+        VkDeviceAddress sim_addr;
+        VkDeviceAddress states_addr;
+        VkDeviceAddress cells_addr;
+        VkDeviceAddress light_addr;
+        VkDeviceAddress receivers_addr;
+        VkDeviceAddress list_addr;
+        VkDeviceAddress camera_addr;
+        uint32_t cascade;
+        uint32_t count;
+        uint32_t face_light;
+        float min_size;
+        float px_per_unit;
+        float min_radius_px;
+    } pc{};
+    static_assert(sizeof(Push) <= drivers::DeviceDriverVulkan::BindlessHeap::PUSH_CONSTANT_SIZE);
+    pc.sim_addr = frame->device_address + particles.sim_offset;
+    pc.states_addr = states->device_address;
+    pc.cells_addr = frame->device_address + particles.cells_offset;
+    pc.light_addr = light->device_address;
+    pc.receivers_addr = receivers ? receivers->device_address : 0;
+    pc.list_addr = list->device_address;
+    pc.cascade = p_cascade;
+    pc.count = particles.sim_count;
+    pc.face_light = particles.sim_flags & PARTICLE_FACE_CAMERA;
+    pc.min_size = _cascade_texel(p_cascade);
+    pc.camera_addr = camera->device_address;
+    pc.px_per_unit = ctx->view->frame.screen_px_per_unit;
+    pc.min_radius_px = particles.min_radius_px;
+    cl.dd->command_bind_pipeline(cl.cmd, particle_cull_pipe);
+    cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
+    cl.dispatch("Sun particle cull", (pc.count + GROUP_SIZE - 1) / GROUP_SIZE);
+}
+
+void SunShadowFeature::_draw_particles(RenderGraph::CommandList& cl, uint32_t p_cascade)
+{
+    auto* frame = cl.graph->buffer("Particles");
+    auto* geometry = cl.graph->buffer("Geometry");
+    auto* list = cl.graph->buffer(cascade_names[p_cascade][NAME_PARTICLES]);
+    if (!frame || !geometry || !list) return;
+    const ParticleDraws& particles = ctx->view->frame.particle_draws;
+    struct Push {
+        VkDeviceAddress geometry_addr;
+        VkDeviceAddress list_addr;
+        VkDeviceAddress cells_addr;
+        uint32_t material;
+        uint32_t sampler_index;
+        float mip_bias;
+        float segment_step;
+    } pc{};
+    static_assert(sizeof(Push) <= drivers::DeviceDriverVulkan::BindlessHeap::PUSH_CONSTANT_SIZE);
+    pc.geometry_addr = geometry->device_address;
+    pc.list_addr = list->device_address;
+    pc.cells_addr = frame->device_address + particles.cells_offset;
+    pc.material = particles.sim_material;
+    pc.sampler_index = ctx->resources->linear_sampler.bindless_sampler;
+    pc.mip_bias = CASCADE_MASK_MIP_BIAS[p_cascade];
+    pc.segment_step = 1.0f / (float)_particle_segments(p_cascade);
+    const bool masked = ctx->resources->materials.materials[particles.sim_material].mask_tex != TEXTURE_NONE;
+    cl.dd->command_bind_pipeline(cl.cmd, masked ? particle_masked_pipe : particle_opaque_pipe);
+    cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
+    cl.draw_indirect("Sun cascade particles", *list, 0, 1, sizeof(VkDrawIndirectCommand));
 }
 
 void SunShadowFeature::_create_stage_passes()
@@ -580,6 +696,22 @@ Error SunShadowFeature::create_pipelines()
     cascade_terrain_pipe = ctx->dd->graphics_pipeline_create(tci);
     ctx->dd->shader_free(terrain_vs);
     ctx->dd->shader_free(terrain_fs);
+    particle_cull_pipe = _compute_pipeline(L"SHADERS_LIGHTING_SUN_PARTICLE_CULL_COMP", "lighting/sun_particle_cull.comp");
+    VkShaderModule particle_vs = _shader(L"SHADERS_LIGHTING_SUN_PARTICLE_VERT", "lighting/sun_particle.vert");
+    VkShaderModule particle_masked_vs = _shader(L"SHADERS_LIGHTING_SUN_PARTICLE_MASKED_VERT", "lighting/sun_particle_masked.vert");
+    VkShaderModule particle_masked_fs = _shader(L"SHADERS_LIGHTING_SUN_PARTICLE_MASKED_FRAG", "lighting/sun_particle_masked.frag");
+    tci.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
+    tci.vertex_shader = particle_vs;
+    tci.fragment_shader = VK_NULL_HANDLE;
+    tci.name = "lighting/sun_particle";
+    particle_opaque_pipe = ctx->dd->graphics_pipeline_create(tci);
+    tci.vertex_shader = particle_masked_vs;
+    tci.fragment_shader = particle_masked_fs;
+    tci.name = "lighting/sun_particle_masked";
+    particle_masked_pipe = ctx->dd->graphics_pipeline_create(tci);
+    ctx->dd->shader_free(particle_vs);
+    ctx->dd->shader_free(particle_masked_vs);
+    ctx->dd->shader_free(particle_masked_fs);
     return Error::OK;
 }
 
@@ -587,7 +719,7 @@ void SunShadowFeature::destroy_resources()
 {
     ctx->dd->sampler_free(shadow_sampler);
     shadow_sampler = {};
-    for (drivers::DeviceDriverVulkan::Pipeline* p : { &cascade_select_pipe, &cascade_args_pipe, &cascade_compact_pipe, &receiver_mask_pipe, &receiver_pyramid_pipe, &cascade_opaque_pipe, &cascade_masked_pipe, &cascade_two_sided_pipe, &cascade_mixed_pipe, &cascade_spill_opaque_pipe, &cascade_spill_two_sided_pipe, &cascade_spill_masked_pipe, &cascade_terrain_pipe }) {
+    for (drivers::DeviceDriverVulkan::Pipeline* p : { &cascade_select_pipe, &cascade_args_pipe, &cascade_compact_pipe, &receiver_mask_pipe, &receiver_pyramid_pipe, &cascade_opaque_pipe, &cascade_masked_pipe, &cascade_two_sided_pipe, &cascade_mixed_pipe, &cascade_spill_opaque_pipe, &cascade_spill_two_sided_pipe, &cascade_spill_masked_pipe, &cascade_terrain_pipe, &particle_cull_pipe, &particle_opaque_pipe, &particle_masked_pipe }) {
         if (p->pipeline) ctx->dd->pipeline_free(*p);
         *p = {};
     }
@@ -783,6 +915,7 @@ void SunShadowFeature::build(RenderGraph& g)
     for (uint32_t c = 0; c < SUN_CASCADE_COUNT; c++) {
         cascade_terrain[c] = false;
         cascade_meshlets[c] = false;
+        cascade_particles[c] = false;
         if (f.direct_light.cascade_params[c].z == 0.0f || !cascade_images[c].image) {
             ctx->view->sun_shadows.cascades[c].history = false;
             continue;
@@ -802,6 +935,7 @@ void SunShadowFeature::build(RenderGraph& g)
         _cascade_casters(c);
         if (!_cascade_upload(c)) continue;
         cascade_meshlets[c] = true;
+        cascade_particles[c] = _particles_cast(g, c);
         CascadeWork& w = cascade_work[g.current_frame % cascade_work.size()][c];
         g.import_buffer(cascade_names[c][NAME_WORK], &w.buffer, VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, 0);
         cascade_active.push_back(c);

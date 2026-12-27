@@ -2,20 +2,13 @@
 #extension GL_EXT_samplerless_texture_functions : require
 #extension GL_EXT_nonuniform_qualifier : require
 #include "simulation/particles/particle_sim.glsl"
+#include "simulation/particles/particle_look.glsl"
 #include "common/hiz.glsl"
 
 layout(local_size_x = 64) in;
 
-const float GROW_TIME = 0.2;
-const float SHRINK_TIME = 0.5;
-const float BOUNDS_SCALE = 0.75;
 const vec3 COLOR_FALLING = vec3(1.0, 0.35, 0.1);
 const vec3 COLOR_RESTING = vec3(0.15, 0.45, 1.0);
-
-bool too_small(vec3 p_center, float p_radius) {
-    const float d = distance(p_center, pc.camera.position.xyz);
-    return d > p_radius && p_radius * pc.px_per_unit < pc.min_radius_px * d;
-}
 
 bool occluded(vec3 p_center, float p_radius) {
     if (pc.hiz_enabled == 0u) return false;
@@ -30,12 +23,11 @@ void main() {
     if (i >= min(pc.sim.first + pc.sim.count, pc.sim.capacity)) return;
     const ParticleState s = pc.states.data[i];
     if (s.status == PARTICLE_DEAD) return;
-    const float size = particle_size(s.seed) * clamp(s.age / GROW_TIME, 0.0, 1.0) * clamp((pc.sim.lifetime - s.age) / SHRINK_TIME, 0.0, 1.0);
-    const float radius = size * BOUNDS_SCALE;
+    const float size = particle_look_size(pc.sim, s.seed, s.age);
+    const float radius = size * PARTICLE_BOUNDS_SCALE;
     if (size <= 0.0 || frustum_cull_sphere(pc.camera, s.position, radius)) return;
-    if (too_small(s.position, radius) || occluded(s.position, radius)) return;
+    if (particle_too_small(pc.camera, s.position, radius, pc.px_per_unit, pc.min_radius_px) || occluded(s.position, radius)) return;
 
-    const uint cells = max(pc.sim.cell_count, 1u);
     Particle p;
     p.position = s.position;
     p.size = size;
@@ -46,7 +38,7 @@ void main() {
     vec3 tint = mix(pc.sim.tint_a, pc.sim.tint_b, particle_random(s.seed, RANDOM_TINT));
     if (pc.sim.show_state != 0u) tint = s.status == PARTICLE_RESTING ? COLOR_RESTING : COLOR_FALLING;
     p.tint = packUnorm4x8(vec4(tint, 1.0));
-    p.bend = mix(pc.sim.bend.x, pc.sim.bend.y, particle_random(s.seed, RANDOM_BEND));
-    p.cell = min(uint(particle_random(s.seed, RANDOM_CELL) * float(cells)), cells - 1u);
+    p.bend = particle_look_bend(pc.sim, s.seed);
+    p.cell = particle_look_cell(pc.sim, s.seed);
     pc.particles.data[atomicAdd(pc.args.instance_count, 1u)] = p;
 }

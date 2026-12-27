@@ -84,6 +84,10 @@ bool ParticleFeature::_upload(uint32_t p_slot)
         frame_draws.simulated = true;
         frame_draws.sim_count = std::min(sim_spawned, ParticleSim::CAPACITY);
         frame_draws.sim_offset = params_offset;
+        frame_draws.cells_offset = cells_offset;
+        frame_draws.sim_material = types[0].material;
+        frame_draws.sim_segments = types[0].segments;
+        frame_draws.sim_flags = types[0].flags;
     }
     uint8_t* out = bytes.data() + particles_offset;
     uint32_t type = 0;

@@ -44,6 +44,11 @@ struct ParticleDraws
     bool simulated = false;
     uint32_t sim_count = 0;
     uint64_t sim_offset = 0;
+    uint64_t cells_offset = 0;
+    uint32_t sim_material = 0;
+    uint32_t sim_segments = 1;
+    uint32_t sim_flags = 0;
+    float min_radius_px = 0.0f;
 };
 
 struct FrameData

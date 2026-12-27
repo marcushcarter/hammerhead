@@ -2,6 +2,7 @@
 #include <core/rendering/features/feature.h>
 #include <drivers/vulkan/device_driver_vulkan.h>
 #include <core/rendering/gpu/direct_light.h>
+#include <core/rendering/features/simulation/particle_batch.h>
 #include <array>
 #include <string>
 #include <vector>
@@ -41,7 +42,11 @@ struct SunShadowFeature : Feature
         bool written = false;
     };
 
-    enum CascadeName { NAME_LIST, NAME_WORK, NAME_IMAGE, NAME_INDICES, NAME_MATERIALS, NAME_SPILL, NAME_FEEDBACK, NAME_COUNT };
+    static constexpr float PARTICLE_BEND_ERROR_TEXELS = 0.25f;
+    static constexpr VkDeviceSize PARTICLE_CASTER_SIZE = 9 * sizeof(uint32_t);
+    static constexpr VkDeviceSize PARTICLE_LIST_SIZE = sizeof(VkDrawIndirectCommand) + ParticleSim::CAPACITY * PARTICLE_CASTER_SIZE;
+
+    enum CascadeName { NAME_LIST, NAME_WORK, NAME_IMAGE, NAME_INDICES, NAME_MATERIALS, NAME_SPILL, NAME_FEEDBACK, NAME_PARTICLES, NAME_COUNT };
 
     std::vector<std::array<CascadeWork, SUN_CASCADE_COUNT>> cascade_work;
     uint32_t cascade_work_count[SUN_CASCADE_COUNT] = {};
@@ -54,6 +59,7 @@ struct SunShadowFeature : Feature
     drivers::DeviceDriverVulkan::Image cascade_images[SUN_CASCADE_COUNT];
     bool cascade_terrain[SUN_CASCADE_COUNT] = {};
     bool cascade_meshlets[SUN_CASCADE_COUNT] = {};
+    bool cascade_particles[SUN_CASCADE_COUNT] = {};
     uint64_t static_version = UINT64_MAX;
     uint64_t terrain_signature = UINT64_MAX;
     std::vector<uvec2> work_scratch;
@@ -86,6 +92,9 @@ struct SunShadowFeature : Feature
     drivers::DeviceDriverVulkan::Pipeline cascade_spill_two_sided_pipe;
     drivers::DeviceDriverVulkan::Pipeline cascade_spill_masked_pipe;
     drivers::DeviceDriverVulkan::Pipeline cascade_terrain_pipe;
+    drivers::DeviceDriverVulkan::Pipeline particle_cull_pipe;
+    drivers::DeviceDriverVulkan::Pipeline particle_opaque_pipe;
+    drivers::DeviceDriverVulkan::Pipeline particle_masked_pipe;
     drivers::DeviceDriverVulkan::Sampler shadow_sampler;
 
     static void read(RenderGraph::Builder& b, VkPipelineStageFlags2 p_stage = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT);
@@ -95,6 +104,11 @@ struct SunShadowFeature : Feature
     void _create_stage_passes();
     void _create_receiver_passes();
     void _create_maps_pass();
+    float _cascade_texel(uint32_t p_cascade) const;
+    uint32_t _particle_segments(uint32_t p_cascade) const;
+    bool _particles_cast(RenderGraph& g, uint32_t p_cascade) const;
+    void _cull_particles(RenderGraph::CommandList& cl, uint32_t p_cascade);
+    void _draw_particles(RenderGraph::CommandList& cl, uint32_t p_cascade);
     void _cascade_casters(uint32_t p_cascade);
     bool _cascade_upload(uint32_t p_cascade);
     void _cascade_capacity_update(uint32_t p_cascade);

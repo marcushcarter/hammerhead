@@ -62,6 +62,12 @@ vec3 particle_orient(CameraBuffer p_camera, ParticleType p_type, vec3 p_position
     return right * p_v.x + n * p_v.y - up * p_v.z;
 }
 
+vec2 particle_arc(float p_bend, float p_s) {
+    if (abs(p_bend) < PARTICLE_BEND_MIN) return vec2(0.0, p_s);
+    const float angle = p_bend * p_s;
+    return vec2(1.0 - cos(angle), sin(angle)) / p_bend;
+}
+
 ParticleVertex particle_vertex(uint p_segments, float p_bend, ParticleCell p_cell, uint p_tri, uint p_corner) {
     const vec2 even[3] = vec2[3](vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(0.0, 1.0));
     const vec2 odd[3] = vec2[3](vec2(1.0, 0.0), vec2(1.0, 1.0), vec2(0.0, 1.0));
@@ -71,8 +77,7 @@ ParticleVertex particle_vertex(uint p_segments, float p_bend, ParticleCell p_cel
     v.uv = p_cell.rect.xy + p_cell.rect.zw * uv;
     const float s = uv.y - 0.5;
     const float angle = p_bend * s;
-    const bool flat_quad = abs(p_bend) < PARTICLE_BEND_MIN;
-    v.position = vec3(uv.x - 0.5, flat_quad ? 0.0 : (1.0 - cos(angle)) / p_bend, flat_quad ? s : sin(angle) / p_bend) * p_cell.scale.xyy;
+    v.position = vec3(uv.x - 0.5, particle_arc(p_bend, s)) * p_cell.scale.xyy;
     v.normal = vec3(0.0, cos(angle), -sin(angle));
     return v;
 }

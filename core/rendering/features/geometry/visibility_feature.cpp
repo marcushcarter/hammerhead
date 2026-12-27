@@ -673,7 +673,7 @@ void VisibilityFeature::_create_particle_passes()
         pc.screen_size[0] = (float)depth->extent.width;
         pc.screen_size[1] = (float)depth->extent.height;
         pc.px_per_unit = ctx->view->frame.screen_px_per_unit;
-        pc.min_radius_px = contribution_culling ? particle_contribution_px : 0.0f;
+        pc.min_radius_px = particles.min_radius_px;
         pc.hiz_index = hiz->bindless_sampled;
         pc.hiz_mips = hiz->mip_levels;
         pc.hiz_enabled = hiz_build_frame ? 1u : 0u;
@@ -1459,7 +1459,8 @@ void VisibilityFeature::build(RenderGraph& g)
         g.add(&freeze_capture_pass);
         frozen_ready = true;
     }
-    const ParticleDraws& particles = ctx->view->frame.particle_draws;
+    ParticleDraws& particles = ctx->view->frame.particle_draws;
+    particles.min_radius_px = contribution_culling ? particle_contribution_px : 0.0f;
     if ((particles.simulated || !particles.draws.empty()) && g.buffer_resource("Particles")) {
         if (particles.simulated && particles.sim_count > 0) g.add(&particle_cull_pass);
         g.add(&particle_draw_pass);
