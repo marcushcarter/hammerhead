@@ -165,7 +165,12 @@ bool CharacterIdle::bind(const Skeleton& p_skeleton, const std::vector<std::stri
     face.bind(p_shapes);
     _next_expression = 0.0f;
     _stop_line();
+    return fit(p_skeleton);
+}
 
+bool CharacterIdle::fit(const Skeleton& p_skeleton)
+{
+    ready = false;
     _global.resize(p_skeleton.joint_count());
     p_skeleton.globals(p_skeleton.rest.data(), _global.data());
     for (uint32_t i = 0; i < JOINT_COUNT; ++i) {

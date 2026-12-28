@@ -1,4 +1,5 @@
 import argparse
+import itertools
 import json
 import os
 import struct
@@ -18,6 +19,42 @@ IRIS_UV_RADIUS = 0.23
 EYE_IRIS_SLOPE = 0.45
 MORPH_MIN_MOVE = 1e-5
 MORPH_MIN_TURN = 0.01
+PHENOTYPE = dict(gender=0.5, age=ADULT_AGE, muscle=0.5, weight=0.5, height=0.5, proportions=0.6)
+PHENOTYPE_ANCHORS = dict(gender=(0, 1), age=(2 / 3, 1), muscle=(0, 0.5, 1), weight=(0, 0.5, 1), height=(0, 1), proportions=(0, 1))
+SHAPE_MAGIC = 0x48505348
+SHAPE_VERSION = 2
+SHAPE_MAX_ERROR = 3e-4
+SHAPE_MIN_MOVE = 1e-5
+CHEST_MAX_ERROR = 1e-4
+CHEST_STEPS = [c for c in itertools.product((0.0, 0.5, 1.0), repeat=2) if c != (0.5, 0.5)]
+SOLE_HEIGHT = 0.004
+HEAD_FIT_DROP = 0.08
+HEAD_REACH = 0.15
+
+
+def both(name, amount=1.0):
+    return {"l-" + name: amount, "r-" + name: amount}
+
+
+BODY_PARTS = {
+    "neck_length": {"measure-neck-height-incr": 1.0},
+    "neck_thickness": {"measure-neck-circ-incr": 1.0},
+    "shoulders": {"measure-shoulder-dist-incr": 1.0},
+    "torso_length": {"torso-scale-vert-incr": 1.0},
+    "torso_depth": {"torso-scale-depth-incr": 1.0},
+    "torso_taper": {"torso-vshape-incr": 1.0},
+    "waist": {"measure-waist-circ-incr": 1.0},
+    "belly": {"stomach-pregnant-incr": 1.0},
+    "hips": {"hip-scale-horiz-incr": 1.0},
+    "buttocks": {"buttocks-volume-incr": 1.0},
+    "arm_length": {"measure-upperarm-length-incr": 1.0, "measure-lowerarm-length-incr": 1.0},
+    "arm_thickness": {**both("upperarm-fat-incr"), **both("lowerarm-fat-incr")},
+    "hands": both("hand-scale-incr"),
+    "leg_length": {"upperlegs-height-incr": 1.0, "lowerlegs-height-incr": 1.0},
+    "thighs": both("upperleg-fat-incr"),
+    "calves": {"measure-calf-circ-incr": 1.0},
+    "feet": both("foot-scale-incr"),
+}
 KEPT_FACE_BONES = ("eye.L", "eye.R")
 ICT_PARTS = {"M_Face": "Face", "M_BackHead": "Head", "M_GumsTongue": "Mouth", "M_Teeth": "Teeth"}
 ICT_SKIN_FACES = 11144
@@ -39,13 +76,98 @@ def load_anny(cache):
         from anny import Anny
         torch.set_grad_enabled(False)
         model = Anny(rig="makehuman", topology="anny", phenotype_blendshapes="original").to(torch.float32)
-        out = model(phenotype_kwargs=dict(gender=0.5, age=ADULT_AGE, muscle=0.5, weight=0.5, height=0.5, proportions=0.6))
+        out = model(phenotype_kwargs=PHENOTYPE)
         np.savez(path,
                  v=out["rest_vertices"][0].numpy(), pose=out["rest_bone_poses"][0].numpy(),
                  f=np.asarray(model.faces), uv=np.asarray(model.texture_coordinates), fuv=np.asarray(model.face_texture_coordinate_indices),
                  w=np.asarray(model.vertex_bone_weights), j=np.asarray(model.vertex_bone_indices),
                  bones=np.array(model.bone_labels), parents=np.array([-1 if p is None else p for p in model.bone_parents]))
     return dict(np.load(path))
+
+
+def load_corners(cache):
+    path = os.path.join(cache, "anny_corners.npz")
+    if not os.path.exists(path):
+        import torch
+        from anny import Anny
+        torch.set_grad_enabled(False)
+        model = Anny(rig="makehuman", topology="anny", phenotype_blendshapes="original").to(torch.float32)
+        rest = [PHENOTYPE] + [dict(zip(PHENOTYPE_ANCHORS, c)) for c in itertools.product(*PHENOTYPE_ANCHORS.values())]
+        out = [model(phenotype_kwargs=k) for k in rest]
+        v = np.stack([o["rest_vertices"][0].numpy() for o in out])
+        b = np.stack([o["rest_bone_poses"][0, :, :3, 3].numpy() for o in out])
+        np.savez(path, v=v[1:] - v[0], b=b[1:] - b[0])
+    return dict(np.load(path))
+
+
+def load_body(cache):
+    path = os.path.join(cache, "anny_parts.npz")
+    if not os.path.exists(path):
+        import torch
+        from anny import Anny
+        torch.set_grad_enabled(False)
+
+        def rest(model, rows):
+            out = [model(**row) for row in rows]
+            return np.stack([o["rest_vertices"][0].numpy() for o in out]), np.stack([o["rest_bone_poses"][0, :, :3, 3].numpy() for o in out])
+
+        model = Anny(rig="makehuman", topology="anny", phenotypes="all", phenotype_blendshapes="original").to(torch.float32)
+        rows = [dict(phenotype_kwargs=dict(gender=1.0, age=a, muscle=m, weight=w, height=0.5, proportions=0.5, cupsize=c, firmness=f))
+                for a, m, w in itertools.product(*(PHENOTYPE_ANCHORS[k] for k in ("age", "muscle", "weight")))
+                for c, f in [(0.5, 0.5)] + CHEST_STEPS]
+        v, b = rest(model, rows)
+        steps = len(CHEST_STEPS) + 1
+        v, b = v.reshape(-1, steps, *v.shape[1:]), b.reshape(-1, steps, *b.shape[1:])
+        chest_v, chest_b = (v[:, 1:] - v[:, :1]).reshape(-1, *v.shape[2:]), (b[:, 1:] - b[:, :1]).reshape(-1, *b.shape[2:])
+        model = Anny(rig="makehuman", topology="anny", local_changes="all", phenotype_blendshapes="original").to(torch.float32)
+        rows = [dict(phenotype_kwargs=PHENOTYPE)]
+        for part in BODY_PARTS.values():
+            rows += [dict(phenotype_kwargs=PHENOTYPE, local_changes_kwargs={k: sign * s for k, s in part.items()}) for sign in (1.0, -1.0)]
+        v, b = rest(model, rows)
+        np.savez(path, chest_v=chest_v, chest_b=chest_b, part_v=v[1:] - v[0], part_b=b[1:] - b[0])
+    return dict(np.load(path))
+
+
+def fit_shapes(moves, joints, head, centered, tolerance):
+    corners = len(moves)
+    pull = np.sqrt(moves.shape[1] / 4) * np.array([1, 1, 1, HEAD_REACH])
+    flat = np.concatenate([moves.reshape(corners, -1), joints.reshape(corners, -1), head * pull], 1)
+    units = np.concatenate([np.ones(flat.shape[1] - 4), pull / [1, 1, 1, HEAD_REACH]])
+    center = flat.mean(0) if centered else np.zeros(flat.shape[1])
+    u, s, basis = np.linalg.svd(flat - center, full_matrices=False)
+    for count in range(1, corners + 1):
+        error = (np.abs(u[:, :count] * s[:count] @ basis[:count] + center - flat).max(0) / units).max()
+        if error < tolerance:
+            break
+    weights = u[:, :count] * s[:count]
+    reach = np.maximum(np.ptp(weights, axis=0), 1e-12)
+    weights, basis = weights / reach, basis[:count] * reach[:, None]
+    n = moves.shape[1] * 3
+    print("%d corners in %d shapes, worst error %.3f mm" % (corners, count, error * 1000))
+    return weights, basis[:, :n].reshape(count, -1, 3), basis[:, n:-4].reshape(count, -1, 3), basis[:, -4:] / pull
+
+
+def write_shapes(path, base, pivot, top, names, body, chest, parts):
+    body = fit_shapes(*body, True, SHAPE_MAX_ERROR)
+    chest = fit_shapes(*chest, False, CHEST_MAX_ERROR)
+    move, joint, head = (np.concatenate([body[k], chest[k], parts[k - 1]]) for k in (1, 2, 3))
+    scale = np.maximum(np.abs(move).max((1, 2)), 1e-9)
+    packed = np.round(move / scale[:, None, None] * 32767).astype("<i2")
+    dense = len(body[1])
+    spots = [np.flatnonzero((np.linalg.norm(m, axis=1) > SHAPE_MIN_MOVE) & k.any(1)) for m, k in zip(move[dense:], packed[dense:])]
+    text = b"".join(str(name).encode() + b"\0" for name in names)
+    text += b"\0" * (-len(text) % 4)
+    with open(path, "wb") as file:
+        file.write(struct.pack("<12I4f", SHAPE_MAGIC, SHAPE_VERSION, len(body[0]), dense, len(base), len(names), len(text), len(chest[0]), len(chest[1]), len(parts[0]),
+                               sum(map(len, spots)), 0, *pivot, top))
+        for block in (body[0], chest[0], scale, head, joint, base):
+            file.write(np.ascontiguousarray(block).astype("<f4").tobytes())
+        file.write(text)
+        file.write(np.array([len(k) for k in spots], "<u4").tobytes())
+        file.write(packed[:dense].transpose(1, 0, 2).tobytes())
+        file.write(np.concatenate([packed[dense + i][k] for i, k in enumerate(spots)]).tobytes())
+        file.write(np.concatenate(spots).astype("<u2").tobytes())
+    print("%d shapes, %d moving vertices, %.2f MB" % (len(move), len(base), os.path.getsize(path) / 1048576))
 
 
 def read_vertices(path):
@@ -271,7 +393,7 @@ def shape_name(name):
     return name.replace("_L", "Left").replace("_R", "Right")
 
 
-def build(ict_folder, cache, out_path, points_path=None):
+def build(ict_folder, cache, out_path, points_path=None, shapes_path=None):
     body = load_anny(cache)
     head = load_ict(ict_folder, cache)
 
@@ -387,6 +509,41 @@ def build(ict_folder, cache, out_path, points_path=None):
     weights /= np.maximum(weights.sum(1, keepdims=True), 1e-9)
     joints = np.where(weights > 0, joints, 0)
 
+    if shapes_path:
+        fit = (dense[:, head_joint] > 0.99) & (body_v[:, 1] > eyes[1] - HEAD_FIT_DROP)
+        sole = body_v[:, 1] < SOLE_HEIGHT
+        shown = np.zeros(len(v), bool)
+        shown[skin_all.ravel()] = True
+        free = np.zeros(len(v), bool)
+        free[band] = True
+        free[base:] = True
+        free &= shown
+
+        def carried(moved, bones):
+            moved, bones = y_up(moved.astype(np.float64)), y_up(bones.astype(np.float64))
+            lift = moved[:, sole, 1].mean(1)
+            moved[:, :, 1] -= lift[:, None]
+            bones[:, :, 1] -= lift[:, None]
+            arm = body_v[fit] - eyes
+            middle = arm - arm.mean(0)
+            size = (moved[:, fit] * middle).sum((1, 2)) / (middle ** 2).sum()
+            shift = moved[:, fit].mean(1) - size[:, None] * arm.mean(0)
+            full = np.zeros((len(moved), len(v), 3))
+            full[:, :base] = shift[:, None] + size[:, None, None] * (v[:base] - eyes)
+            near_neck = (moved[:, body_f[tri]] * bary[None, :, :, None]).sum(2)
+            full[:, band] += (near_neck - full[:, band]) * blend[band][None, :, None]
+            full[:, base:] = moved
+            bones = bones[:, used]
+            for bone in KEPT_FACE_BONES:
+                arm = (eye_center[bone] - ict_eyes) * ICT_SCALE
+                bones[:, joint_of[names.index(bone)]] = shift + size[:, None] * arm
+            return full[:, free], bones, np.concatenate([shift, size[:, None]], 1)
+
+        corners, extra = load_corners(cache), load_body(cache)
+        write_shapes(shapes_path, v[free], eyes, v[shown, 1].max(), [names[b] for b in used], carried(corners["v"], corners["b"]),
+                     carried(extra["chest_v"], extra["chest_b"]), carried(extra["part_v"], extra["part_b"]))
+        np.savez(os.path.join(cache, "shape_check.npz"), v=v, f=skin_all, eyes=eyes, free=free)
+
     glb = Glb()
     nodes = glb.json["nodes"]
     for bone in KEPT_FACE_BONES:
@@ -482,6 +639,7 @@ if __name__ == "__main__":
     parser.add_argument("ict", help="ICT-FaceKit/FaceXModel folder")
     parser.add_argument("out", help="output .glb")
     parser.add_argument("--points", help="output header with the 68 face landmarks")
+    parser.add_argument("--shapes", help="output file with the body shapes behind the phenotype sliders")
     parser.add_argument("--cache", default=".", help="folder for converted source data")
     args = parser.parse_args()
-    build(args.ict, args.cache, args.out, args.points)
+    build(args.ict, args.cache, args.out, args.points, args.shapes)

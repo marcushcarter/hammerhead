@@ -42,6 +42,27 @@ void RigPreview::refresh(EditorContext& ctx, Guid p_mesh)
     if (_stale || skeleton != _skeleton_loaded) _load_skeleton(ctx);
 }
 
+void RigPreview::show(Guid p_mesh, const MeshRig& p_rig, const Skeleton& p_skeleton, const std::vector<std::string>& p_morphs)
+{
+    _mesh = p_mesh;
+    rig = p_rig;
+    skinned = true;
+    skeleton = p_mesh;
+    _skeleton_loaded = p_mesh;
+    _stale = false;
+    _skeleton = p_skeleton;
+    missing_joints = 0;
+    if (morph_names != p_morphs) {
+        morph_names = p_morphs;
+        morph_weights.assign(morph_names.size(), 0.0f);
+    }
+    _global.resize(_skeleton.joint_count());
+    _skeleton.globals(_skeleton.rest.data(), _global.data());
+    rig_joint_map(_skeleton, rig, _map);
+    rig_skin(_global, rig, _map, _skin);
+    version++;
+}
+
 void RigPreview::_load_skeleton(EditorContext& ctx)
 {
     _stale = false;

@@ -24,7 +24,10 @@ struct BuiltinMeshes
     static constexpr uint32_t HUMAN_IRIS_REVISION = 1;
 
     static std::filesystem::path human_bin();
+    static constexpr Guid HUMAN_PREVIEW = { 0x48554D414E000200ull };
+
     static std::filesystem::path human_iris_bin();
+    static std::filesystem::path human_preview_bin();
     static bool human_ready();
     static bool cook_human();
     static State request_human();

@@ -7,6 +7,8 @@
 #include <editor/application/editor_context.h>
 #include <editor/assets/asset_registry.h>
 #include <editor/assets/builtin_meshes.h>
+#include <editor/assets/human_shapes.h>
+#include <core/base/jobs.h>
 #include <algorithm>
 #include <cstring>
 #include <fstream>
@@ -51,16 +53,16 @@ static std::vector<uint8_t> _read_file(const std::filesystem::path& p_path)
     return bytes;
 }
 
-static bool _mesh_current(const std::filesystem::path& p_bin, Guid p_human)
+static bool _mesh_current(const std::filesystem::path& p_bin, const HumanAsset& p_asset)
 {
     AssetHeader ah{};
     MeshPayloadHeader header{};
     std::ifstream f(p_bin, std::ios::binary);
     if (!f.read(reinterpret_cast<char*>(&ah), sizeof(ah)) || !f.read(reinterpret_cast<char*>(&header), sizeof(header))) return false;
-    if (ah.magic != BCON_MAGIC || ah.type != AssetType::MESH || ah.version != MESH_VERSION || ah.guid != p_human || header.source_revision != BuiltinMeshes::HUMAN_REVISION) return false;
+    if (ah.magic != BCON_MAGIC || ah.type != AssetType::MESH || ah.version != MESH_VERSION || ah.guid != p_asset.guid || header.source_revision != BuiltinMeshes::HUMAN_REVISION || header.source_shape != HumanShapes::hash(p_asset)) return false;
     f.close();
     std::vector<Guid> materials;
-    return mesh_read_materials(p_bin, materials) && materials == HumanLibrary::slots(p_human);
+    return mesh_read_materials(p_bin, materials) && materials == HumanLibrary::slots(p_asset.guid);
 }
 
 static bool _stamp_mesh(const std::filesystem::path& p_bin, Guid p_human)
@@ -117,39 +119,68 @@ void HumanLibrary::set_materials(RenderResources& r_resources, const HumanAsset&
     for (const Material& m : materials(p_asset)) r_resources.materials.set(m);
 }
 
-bool HumanLibrary::cooked(const Project& p_project, Guid p_human)
+bool HumanLibrary::cooked(const Project& p_project, const HumanAsset& p_asset)
 {
     AssetHeader ah{};
     if (!read_asset_header(p_project.content_path(BuiltinMeshes::HUMAN_IRIS), ah) || ah.type != AssetType::TEXTURE) return false;
-    return _mesh_current(p_project.content_path(p_human), p_human);
+    return _mesh_current(p_project.content_path(p_asset.guid), p_asset);
+}
+
+bool HumanLibrary::_cook_mesh(const std::filesystem::path& p_bin, const HumanAsset& p_asset)
+{
+    if (HumanShapes::hash(p_asset) == 0) return _stamp_mesh(p_bin, p_asset.guid);
+    return HumanShapes::get().build(p_asset, p_bin) && mesh_write_materials(p_bin, slots(p_asset.guid));
 }
 
 HumanLibrary::Cook HumanLibrary::cook(const Project& p_project, const HumanAsset& p_asset)
 {
-    Cook result = Cook::CURRENT;
+    bool changed = false;
+    const std::filesystem::path bin = p_project.content_path(p_asset.guid);
+    if (!_mesh_current(bin, p_asset)) {
+        if (!_cook_mesh(bin, p_asset)) return Cook::FAILED;
+        changed = true;
+    }
+    if (!_cook_shared(p_project, p_asset, changed)) return Cook::FAILED;
+    return changed ? Cook::COOKED : Cook::CURRENT;
+}
+
+bool HumanLibrary::_cook_shared(const Project& p_project, const HumanAsset& p_asset, bool& r_changed)
+{
     const std::filesystem::path iris = p_project.content_path(BuiltinMeshes::HUMAN_IRIS);
     const std::vector<uint8_t> source = _read_file(BuiltinMeshes::human_iris_bin());
     if (!source.empty() && source != _read_file(iris)) {
         std::error_code ec;
         std::filesystem::create_directories(iris.parent_path(), ec);
-        if (!write_file_atomic(iris, source.data(), source.size())) return Cook::FAILED;
-        result = Cook::COOKED;
-    }
-
-    const std::filesystem::path bin = p_project.content_path(p_asset.guid);
-    if (!_mesh_current(bin, p_asset.guid)) {
-        if (!_stamp_mesh(bin, p_asset.guid)) return Cook::FAILED;
-        result = Cook::COOKED;
+        if (!write_file_atomic(iris, source.data(), source.size())) return false;
+        r_changed = true;
     }
 
     for (const Material& m : materials(p_asset)) {
         const std::filesystem::path path = p_project.content_path(m.guid);
         Material current;
         if (current.load_cooked(path) == Error::OK && current == m) continue;
-        if (m.save_cooked(path) != Error::OK) return Cook::FAILED;
-        result = Cook::COOKED;
+        if (m.save_cooked(path) != Error::OK) return false;
+        r_changed = true;
     }
-    return result;
+    return true;
+}
+
+HumanLibrary::Cook HumanLibrary::save(EditorContext& ctx, const HumanAsset& p_asset)
+{
+    if (!ctx.project) return Cook::FAILED;
+    bool changed = false;
+    if (!_cook_shared(*ctx.project, p_asset, changed)) return Cook::FAILED;
+    const bool building = _build && _build->asset.guid == p_asset.guid;
+    if (building || !_mesh_current(ctx.project->content_path(p_asset.guid), p_asset)) _queue.insert_or_assign(p_asset.guid, p_asset);
+    else _queue.erase(p_asset.guid);
+    return changed ? Cook::COOKED : Cook::CURRENT;
+}
+
+void HumanLibrary::reset()
+{
+    states.clear();
+    _queue.clear();
+    _build.reset();
 }
 
 void HumanLibrary::unload(RenderResources& r_resources, Guid p_human)
@@ -166,10 +197,10 @@ HumanLibrary::State HumanLibrary::state(Guid p_human) const
     return it == states.end() ? State::PENDING : it->second;
 }
 
-HumanLibrary::State HumanLibrary::_load(EditorContext& ctx, const HumanAsset& p_asset)
+HumanLibrary::State HumanLibrary::_load(EditorContext& ctx, const HumanAsset& p_asset, bool p_replaced)
 {
     const std::filesystem::path bin = ctx.project->content_path(p_asset.guid);
-    const bool stale = !_mesh_current(bin, p_asset.guid);
+    const bool stale = p_replaced || !_mesh_current(bin, p_asset);
     if (cook(*ctx.project, p_asset) == Cook::FAILED) return State::FAILED;
 
     RenderResources& resources = ctx.renderer->resources;
@@ -183,9 +214,47 @@ HumanLibrary::State HumanLibrary::_load(EditorContext& ctx, const HumanAsset& p_
     return State::READY;
 }
 
+void HumanLibrary::_tick_build(EditorContext& ctx)
+{
+    if (_build) {
+        const State built = _build->state;
+        if (built == State::PENDING) return;
+        const Guid guid = _build->asset.guid;
+        const std::filesystem::path bin = ctx.project->content_path(guid);
+        std::error_code ec;
+        if (!ctx.assets->find(guid) || _queue.contains(guid)) {
+            std::filesystem::remove(_build->bin, ec);
+        } else if (built == State::READY) {
+            ctx.renderer->resources.geometry.unload(guid);
+            std::filesystem::rename(_build->bin, bin, ec);
+            if (ec && ++_build->tries < Build::MAX_TRIES) return;
+            if (ec) std::filesystem::remove(_build->bin, ec);
+            states[guid] = _load(ctx, _build->asset, true);
+        } else {
+            log_write("Human: couldn't build the body of %s.", guid.to_string().c_str());
+            if (state(guid) != State::READY) states[guid] = State::FAILED;
+        }
+        _build.reset();
+    }
+    if (_queue.empty()) return;
+    const BuiltinMeshes::State base = BuiltinMeshes::request_human();
+    if (base == BuiltinMeshes::State::COOKING) return;
+    const HumanAsset asset = _queue.begin()->second;
+    _queue.erase(_queue.begin());
+    if (base != BuiltinMeshes::State::READY) {
+        if (state(asset.guid) != State::READY) states[asset.guid] = State::FAILED;
+        return;
+    }
+    _build = std::make_shared<Build>();
+    _build->asset = asset;
+    _build->bin = ctx.project->content_path(asset.guid).replace_extension(".build");
+    job_system().run_background_owned([build = _build] { build->state = _cook_mesh(build->bin, build->asset) ? State::READY : State::FAILED; }, nullptr, "Human Body");
+}
+
 void HumanLibrary::tick(EditorContext& ctx)
 {
     if (!ctx.renderer || !ctx.project || !ctx.assets || ctx.assets->dirty) return;
+    _tick_build(ctx);
 
     for (auto it = states.begin(); it != states.end();) {
         if (ctx.assets->find(it->first)) {
@@ -193,6 +262,7 @@ void HumanLibrary::tick(EditorContext& ctx)
             continue;
         }
         unload(ctx.renderer->resources, it->first);
+        _queue.erase(it->first);
         std::error_code ec;
         for (const Guid m : slots(it->first)) std::filesystem::remove(ctx.project->content_path(m), ec);
         it = states.erase(it);
@@ -214,13 +284,18 @@ void HumanLibrary::tick(EditorContext& ctx)
             states[guid] = State::FAILED;
             continue;
         }
-        if (!cooked(*ctx.project, guid)) {
+        if (!cooked(*ctx.project, asset)) {
             const BuiltinMeshes::State base = BuiltinMeshes::request_human();
             if (base == BuiltinMeshes::State::FAILED) {
                 states[guid] = State::FAILED;
                 continue;
             }
             if (base != BuiltinMeshes::State::READY) return;
+            if (HumanShapes::hash(asset) != 0 && !_mesh_current(ctx.project->content_path(guid), asset)) {
+                _queue.insert_or_assign(guid, asset);
+                states[guid] = State::PENDING;
+                continue;
+            }
         }
         const State loaded = _load(ctx, asset);
         if (loaded == State::FAILED) log_write("Human: couldn't build '%s'.", entry->path.string().c_str());

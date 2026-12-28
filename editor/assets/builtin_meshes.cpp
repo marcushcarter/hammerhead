@@ -1,4 +1,5 @@
 #include <editor/assets/builtin_meshes.h>
+#include <editor/assets/human_shapes.h>
 #include <editor/assets/import/mesh_cooker.h>
 #include <editor/assets/import/texture_cooker.h>
 #include <core/assets/asset_common.h>
@@ -110,6 +111,19 @@ std::filesystem::path BuiltinMeshes::human_iris_bin()
     return Paths::local_data(L"builtin") / name;
 }
 
+std::filesystem::path BuiltinMeshes::human_preview_bin()
+{
+    char name[48];
+    std::snprintf(name, sizeof(name), "human_preview_r%u_s%u_v%u.bin", HUMAN_REVISION, HumanShapes::VERSION, MESH_VERSION);
+    return Paths::local_data(L"builtin") / name;
+}
+
+static bool _preview_ready()
+{
+    AssetHeader ah{};
+    return read_asset_header(BuiltinMeshes::human_preview_bin(), ah) && ah.type == AssetType::MESH && ah.version == MESH_VERSION && ah.guid == BuiltinMeshes::HUMAN_PREVIEW;
+}
+
 static bool _mesh_ready()
 {
     AssetHeader ah{};
@@ -175,12 +189,12 @@ static bool _cook_human_mesh()
 
 bool BuiltinMeshes::human_ready()
 {
-    return _mesh_ready() && _iris_ready();
+    return _mesh_ready() && _iris_ready() && _preview_ready();
 }
 
 bool BuiltinMeshes::cook_human()
 {
-    return (_iris_ready() || _cook_iris()) && (_mesh_ready() || _cook_human_mesh());
+    return (_iris_ready() || _cook_iris()) && (_mesh_ready() || _cook_human_mesh()) && (_preview_ready() || HumanShapes::get().build_preview());
 }
 
 BuiltinMeshes::State BuiltinMeshes::request_human()

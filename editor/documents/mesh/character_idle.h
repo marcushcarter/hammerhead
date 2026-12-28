@@ -58,6 +58,7 @@ struct CharacterIdle
     void _choose_expression(float p_dt);
     void _build_stance(const Skeleton& p_skeleton);
     void _turn(const Skeleton& p_skeleton, Joint p_joint, const glm::quat& p_rotation);
+    bool fit(const Skeleton& p_skeleton);
     bool bind(const Skeleton& p_skeleton, const std::vector<std::string>& p_shapes);
     void update(const Skeleton& p_skeleton, float p_dt, const glm::vec3& p_camera);
 };

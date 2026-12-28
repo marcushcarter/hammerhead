@@ -26,6 +26,7 @@ struct HumanFacePoints
 
     std::vector<Point> points;
 
+    static const HumanFacePoints& shared();
     bool load(const std::filesystem::path& p_bin);
     std::vector<vec3> positions(const std::vector<mat4>& p_skin, const std::vector<float>& p_morphs) const;
     void draw(DebugDraw& r_draw, const std::vector<mat4>& p_skin, const std::vector<float>& p_morphs) const;

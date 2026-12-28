@@ -134,7 +134,8 @@ struct MeshPayloadHeader
     uint32_t morph_count;
     uint32_t hair_tri_count;
     uint32_t source_revision;
-    uint32_t _pad[2];
+    uint32_t source_shape;
+    uint32_t _pad;
     vec3 pos_min, pos_extent;
     vec2 uv_min, uv_extent;
     vec4 bounds_sphere;
@@ -176,7 +177,7 @@ static_assert(sizeof(MeshPage) == 48, "MeshPage layout changed");
 
 enum class MeshSectionType : uint32_t { RASTER_RESIDENT = 1, RASTER_PAGES = 2, COLLISION = 5, JOINT_BOXES = 6, SKELETON = 8, MATERIALS = 9, SDF = 11, MORPHS = 12, HAIR_GRID = 13 };
 
-static constexpr uint32_t MESH_MAX_MORPHS = 256;
+static constexpr uint32_t MESH_MAX_MORPHS = 512;
 static constexpr uint32_t MESH_MORPH_HEADER_WORDS = 12;
 static constexpr uint32_t MESH_MORPH_ENTRY_WORDS = 3;
 static constexpr uint32_t MESH_MORPH_RADIUS_SHIFT = 16;
@@ -395,6 +396,10 @@ std::vector<float> mesh_build_morph_radii(const MeshData& p_data);
 std::vector<std::string> mesh_morph_names(const std::vector<uint32_t>& p_words);
 bool mesh_read_morph_names(const std::filesystem::path& p_bin, std::vector<std::string>& r_names);
 std::vector<MeshJointBox> mesh_build_joint_boxes(const MeshData& p_data);
+void mesh_reshape(MeshData& r_data, const std::vector<vec3>& p_positions, const std::vector<vec3>& p_normals);
+void mesh_append_morphs(MeshData& r_data, const std::vector<std::string>& p_names, const std::vector<MeshMorphDelta>& p_deltas);
+vec3 mesh_position(const MeshData& p_data, uint32_t p_vertex);
+vec3 mesh_normal(const MeshData& p_data, uint32_t p_vertex);
 bool mesh_write(const std::filesystem::path& p_bin, Guid p_guid, const MeshData& p_data);
 bool mesh_open(const std::filesystem::path& p_bin, MeshData& r_tables, uint32_t& r_version, std::string& r_error);
 const char* mesh_decode_page(const uint8_t* p_blob, size_t p_size, const MeshPage& p_page, uint32_t p_flags, MeshPageData& r_out);

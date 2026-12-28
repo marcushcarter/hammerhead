@@ -614,7 +614,7 @@ bool ui_category(const char* p_label, bool* r_remove, bool* r_revert)
         ImGui::PushStyleColor(ImGuiCol_Border, ui.color.transparent);
         *r_revert = ImGui::Button(ICON_FA_ROTATE_LEFT "##revert", ImVec2(button, button));
         ImGui::PopStyleColor(2);
-        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Revert to the template's value");
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Revert");
     }
 
     ImGui::SetCursorScreenPos(ImVec2(min_x, y0));
@@ -761,7 +761,7 @@ bool ui_list_item(const char* p_id, const char* p_icon, const char* p_label, con
         ImGui::PushStyleColor(ImGuiCol_Border, ui.color.transparent);
         *r_revert = ImGui::Button(ICON_FA_ROTATE_LEFT "##revert", ImVec2(h, h));
         ImGui::PopStyleColor(2);
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Revert to the template's value");
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Revert");
     }
     if (r_remove) {
         ImGui::SetCursorScreenPos(ImVec2(p1.x - h, p0.y));

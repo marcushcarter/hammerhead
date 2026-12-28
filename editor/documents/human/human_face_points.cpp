@@ -1,5 +1,7 @@
 #include <editor/documents/human/human_face_points.h>
 #include <core/base/debug_draw.h>
+#include <core/base/error.h>
+#include <editor/assets/builtin_meshes.h>
 #include <editor/assets/human_face_points.h>
 #include <algorithm>
 #include <cfloat>
@@ -23,16 +25,14 @@ static constexpr FaceChain CHAINS[] = {
 };
 static_assert(std::size(HUMAN_FACE_POINTS) == 68);
 
-static vec3 _normal(i16vec2 p_packed)
+const HumanFacePoints& HumanFacePoints::shared()
 {
-    const vec2 e = vec2(p_packed) / 32767.0f;
-    vec3 n(e.x, e.y, 1.0f - std::abs(e.x) - std::abs(e.y));
-    if (n.z < 0.0f) {
-        const float x = n.x;
-        n.x = (1.0f - std::abs(n.y)) * (x < 0.0f ? -1.0f : 1.0f);
-        n.y = (1.0f - std::abs(x)) * (n.y < 0.0f ? -1.0f : 1.0f);
-    }
-    return normalize(n);
+    static const HumanFacePoints face = [] {
+        HumanFacePoints f;
+        if (!f.load(BuiltinMeshes::human_preview_bin())) log_write("Human: no face points on the base human.");
+        return f;
+    }();
+    return face;
 }
 
 bool HumanFacePoints::load(const std::filesystem::path& p_bin)
@@ -51,11 +51,11 @@ bool HumanFacePoints::load(const std::filesystem::path& p_bin)
     float best[std::size(HUMAN_FACE_POINTS)];
     std::fill(std::begin(best), std::end(best), FLT_MAX);
     for (uint32_t v = first; v < end; v++) {
-        const vec3 p = data.header.pos_min + vec3(data.vertices[v].position.position) / 65535.0f * data.header.pos_extent;
+        const vec3 p = mesh_position(data, v);
         for (size_t i = 0; i < std::size(HUMAN_FACE_POINTS); i++) {
             const float d = distance(p, HUMAN_FACE_POINTS[i].position);
             if (d >= best[i] || d > MATCH_MAX_DISTANCE) continue;
-            const float score = d + MATCH_NORMAL_WEIGHT * (1.0f - dot(_normal(data.vertices[v].attributes.normal), HUMAN_FACE_POINTS[i].normal));
+            const float score = d + MATCH_NORMAL_WEIGHT * (1.0f - dot(mesh_normal(data, v), HUMAN_FACE_POINTS[i].normal));
             if (score >= best[i]) continue;
             best[i] = score;
             match[i] = v;
@@ -68,7 +68,7 @@ bool HumanFacePoints::load(const std::filesystem::path& p_bin)
     const auto axis = [&](uint32_t p_bits) { return (float)(int16_t)(uint16_t)p_bits / 32767.0f * morphs.scale; };
     for (const uint32_t v : match) {
         Point& point = points.emplace_back();
-        point.position = data.header.pos_min + vec3(data.vertices[v].position.position) / 65535.0f * data.header.pos_extent;
+        point.position = mesh_position(data, v);
         point.skin = data.skin[v];
         for (uint32_t i = data.morphs[MESH_MORPH_HEADER_WORDS + v]; i < data.morphs[MESH_MORPH_HEADER_WORDS + v + 1]; i++) {
             const uint32_t* e = data.morphs.data() + morphs.entries + (size_t)i * MESH_MORPH_ENTRY_WORDS;

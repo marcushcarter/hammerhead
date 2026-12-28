@@ -141,7 +141,7 @@ void ContentCooker::_cook_human(const Project& p_project, const std::filesystem:
         r_result.failed++;
         return;
     }
-    const bool ready = HumanLibrary::cooked(p_project, human.guid) || BuiltinMeshes::human_ready() || BuiltinMeshes::cook_human();
+    const bool ready = HumanLibrary::cooked(p_project, human) || BuiltinMeshes::human_ready() || BuiltinMeshes::cook_human();
     const HumanLibrary::Cook cooked = ready ? HumanLibrary::cook(p_project, human) : HumanLibrary::Cook::FAILED;
     if (cooked == HumanLibrary::Cook::FAILED) {
         log_write("Cook: couldn't build '%s'.", p_source.string().c_str());

@@ -944,6 +944,95 @@ std::vector<MeshJointBox> mesh_build_joint_boxes(const MeshData& p_data)
     return boxes;
 }
 
+vec3 mesh_position(const MeshData& p_data, uint32_t p_vertex)
+{
+    return p_data.header.pos_min + vec3(p_data.vertices[p_vertex].position.position) / 65535.0f * p_data.header.pos_extent;
+}
+
+vec3 mesh_normal(const MeshData& p_data, uint32_t p_vertex)
+{
+    const vec2 e = vec2(p_data.vertices[p_vertex].attributes.normal) / 32767.0f;
+    vec3 n(e.x, e.y, 1.0f - std::abs(e.x) - std::abs(e.y));
+    if (n.z < 0.0f) {
+        const float x = n.x;
+        n.x = (1.0f - std::abs(n.y)) * (x < 0.0f ? -1.0f : 1.0f);
+        n.y = (1.0f - std::abs(x)) * (n.y < 0.0f ? -1.0f : 1.0f);
+    }
+    return normalize(n);
+}
+
+static i16vec2 _pack_normal(vec3 p_normal)
+{
+    const vec3 n = p_normal / std::max(std::abs(p_normal.x) + std::abs(p_normal.y) + std::abs(p_normal.z), 1e-12f);
+    vec2 e(n.x, n.y);
+    if (n.z < 0.0f) e = (1.0f - glm::abs(vec2(e.y, e.x))) * vec2(e.x >= 0.0f ? 1.0f : -1.0f, e.y >= 0.0f ? 1.0f : -1.0f);
+    return i16vec2(glm::round(glm::clamp(e, -1.0f, 1.0f) * 32767.0f));
+}
+
+void mesh_reshape(MeshData& r_data, const std::vector<vec3>& p_positions, const std::vector<vec3>& p_normals)
+{
+    vec3 lo(FLT_MAX), hi(-FLT_MAX);
+    for (const vec3& p : p_positions) {
+        lo = glm::min(lo, p);
+        hi = glm::max(hi, p);
+    }
+    MeshPayloadHeader& h = r_data.header;
+    h.pos_min = lo;
+    h.pos_extent = hi - lo;
+    h.bounds_sphere = vec4((lo + hi) * 0.5f, length(hi - lo) * 0.5f);
+    const vec3 scale = 65535.0f / glm::max(h.pos_extent, vec3(1e-9f));
+    for (size_t v = 0; v < p_positions.size(); v++) {
+        r_data.vertices[v].position.position = u16vec3(glm::round(glm::clamp((p_positions[v] - lo) * scale, 0.0f, 65535.0f)));
+        r_data.vertices[v].attributes.normal = _pack_normal(p_normals[v]);
+    }
+
+    std::vector<vec3> points;
+    for (const MeshPage& page : r_data.pages) {
+        for (uint32_t ci = page.meshlet_first; ci < page.meshlet_first + page.meshlet_count; ci++) {
+            MeshMeshlet& c = r_data.meshlets[ci];
+            points.clear();
+            for (uint32_t v = 0; v < c.vertex_count; v++) points.push_back(mesh_position(r_data, page.vertex_first + c.vertex_offset + v));
+            _meshlet_obb(points, h.pos_min, h.pos_extent, c.bounds);
+            vec3 a(FLT_MAX), b(-FLT_MAX);
+            for (const vec3& p : points) {
+                a = glm::min(a, p);
+                b = glm::max(b, p);
+            }
+            const vec3 center = (a + b) * 0.5f;
+            float radius = 0.0f;
+            for (const vec3& p : points) radius = std::max(radius, distance(p, center));
+            c.cull_sphere = vec4(center, radius);
+        }
+    }
+}
+
+void mesh_append_morphs(MeshData& r_data, const std::vector<std::string>& p_names, const std::vector<MeshMorphDelta>& p_deltas)
+{
+    const MeshMorphHeader old = _morph_header(r_data.morphs);
+    const std::vector<std::string> old_names = mesh_morph_names(r_data.morphs);
+    MeshSource source;
+    source.positions.resize(r_data.vertices.size());
+    source.morph_names = old_names;
+    source.morph_names.insert(source.morph_names.end(), p_names.begin(), p_names.end());
+    source.morphs.reserve((size_t)old.entry_count + p_deltas.size());
+    std::vector<uint32_t> source_of(r_data.vertices.size());
+    for (uint32_t v = 0; v < (uint32_t)source_of.size(); v++) {
+        source_of[v] = v;
+        if (r_data.morphs.empty()) continue;
+        for (uint32_t i = r_data.morphs[MESH_MORPH_HEADER_WORDS + v]; i < r_data.morphs[MESH_MORPH_HEADER_WORDS + v + 1]; i++) {
+            const uint32_t* e = r_data.morphs.data() + old.entries + (size_t)i * MESH_MORPH_ENTRY_WORDS;
+            const auto turn = [&](uint32_t p_shift) { return (float)((int32_t)(e[2] << (22u - p_shift)) >> 22) / 511.0f * 2.0f; };
+            source.morphs.push_back({ v, e[1] >> 16, vec3(_snorm16(e[0]), _snorm16(e[0] >> 16), _snorm16(e[1])) * old.scale, vec3(turn(0), turn(10), turn(20)) });
+        }
+    }
+    for (MeshMorphDelta d : p_deltas) {
+        d.morph += (uint32_t)old_names.size();
+        source.morphs.push_back(d);
+    }
+    r_data.morphs = _build_morphs(source, r_data, source_of);
+    r_data.header.morph_count = (uint32_t)source.morph_names.size();
+}
+
 bool mesh_write(const std::filesystem::path& p_bin, Guid p_guid, const MeshData& p_data)
 {
     const bool skinned = p_data.skinned();

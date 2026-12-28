@@ -38,6 +38,7 @@ struct RigPreview
     bool _stale = true;
 
     void refresh(EditorContext& ctx, Guid p_mesh);
+    void show(Guid p_mesh, const MeshRig& p_rig, const Skeleton& p_skeleton, const std::vector<std::string>& p_morphs);
     void invalidate() { _mesh = Guid{}; }
     const Skeleton& skeleton_data() const { return _skeleton; }
     void pose(const JointTransform* p_local);

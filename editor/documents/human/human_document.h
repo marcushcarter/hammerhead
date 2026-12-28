@@ -2,9 +2,9 @@
 #include <core/assets/human.h>
 #include <core/assets/mesh.h>
 #include <editor/assets/human_library.h>
+#include <editor/assets/human_shapes.h>
 #include <editor/assets/rig_preview.h>
 #include <editor/documents/asset_document.h>
-#include <editor/documents/human/human_face_points.h>
 #include <editor/documents/mesh/character_idle.h>
 #include <IconsFontAwesome6.h>
 
@@ -22,19 +22,21 @@ struct HumanDocument : AssetDocument
     MeshStats mesh_stats;
     RigPreview rig_preview;
     CharacterIdle idle;
-    HumanFacePoints face_points;
+    HumanShape shape;
     HumanLibrary::State state = HumanLibrary::State::PENDING;
 
     bool _shown = false;
     bool _framed = false;
-    uint64_t _applied_version = 0;
+    HumanPhenotype _posed;
+    HumanBody _posed_body;
 
     const char* _type_name() const override { return "Human"; }
     const char* status() const;
     void apply(EditorContext& ctx);
     void draw_bones(DebugDraw& r_draw) const;
     void _show(EditorContext& ctx);
-    void _frame_head(EditorContext& ctx);
+    void _frame_head();
+    void _fit_body();
     void _update_idle();
 
     bool dirty() const override { return asset != saved; }
