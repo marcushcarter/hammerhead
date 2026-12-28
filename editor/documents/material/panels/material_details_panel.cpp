@@ -115,6 +115,16 @@ static bool _model_section(EditorContext& ctx, Material& r_m, bool p_open)
     if (model == ShadingModel::SKIN) {
         changed |= ImGui::SliderFloat("Scatter Radius", &r_m.scatter_radius, 0.0f, 20.0f, "%.1f mm");
         changed |= ImGui::SliderFloat("Translucency", &r_m.translucency, 0.0f, 1.0f);
+        changed |= ImGui::SliderFloat("Oiliness", &r_m.oiliness, 0.0f, 2.0f);
+        changed |= ImGui::SliderFloat("Melanin", &r_m.melanin, -1.0f, 1.0f);
+        changed |= ImGui::SliderFloat("Redness", &r_m.redness, -1.0f, 1.0f);
+        changed |= asset_field(ctx, "Skin Map", "###mat_skin_tex", r_m.skin_texture, AssetType::TEXTURE);
+        if (r_m.skin_texture.valid()) changed |= ImGui::SliderFloat("Skin Variation", &r_m.skin_variation, 0.0f, 1.0f);
+        changed |= asset_field(ctx, "Pore Map", "###mat_pore_tex", r_m.pore_texture, AssetType::TEXTURE);
+        if (r_m.pore_texture.valid()) {
+            changed |= ImGui::SliderFloat("Pore Strength", &r_m.pore_scale, 0.0f, 1.0f);
+            changed |= ImGui::SliderFloat("Pore Tiles", &r_m.pore_tiles, 1.0f, 255.0f, "%.0f");
+        }
         changed |= asset_field(ctx, "Face Mask", "###mat_face_mask_tex", r_m.face_mask_texture, AssetType::TEXTURE);
         if (r_m.face_mask_texture.valid()) {
             changed |= _color("Blush Color", r_m.blush_color);
@@ -138,6 +148,8 @@ void MaterialDetailsPanel::_draw_warnings(EditorContext& ctx)
     if (m.active_model() == ShadingModel::HAIR && _is_color(ctx, m.anisotropy_texture)) ui_warning("Anisotropy Map is imported as Color: set its usage to Linear");
     if (m.active_model() == ShadingModel::SKIN) {
         if (_is_color(ctx, m.face_mask_texture)) ui_warning("Face Mask is imported as Color: set its usage to Linear");
+        if (_is_color(ctx, m.skin_texture)) ui_warning("Skin Map is imported as Color: set its usage to Linear");
+        if (_is_color(ctx, m.pore_texture)) ui_warning("Pore Map is imported as Color: set its usage to Normal");
         if (_is_color(ctx, m.wrinkle_texture)) ui_warning("Wrinkle Map is imported as Color: set its usage to Normal");
     }
     if (m.active_model() == ShadingModel::FOLIAGE) {

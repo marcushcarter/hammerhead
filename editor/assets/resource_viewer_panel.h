@@ -13,6 +13,7 @@
 namespace hh {
 
 struct ToolbarRow;
+struct ToolStrip;
 struct AssetDocument;
 struct AnimationDocument;
 struct MeshDocument;
@@ -27,6 +28,7 @@ struct ResourceViewerPanel : Panel
     static constexpr float SCRUB_MIN_W = 60.0f;
     static constexpr float MESH_FIELD_EMS = 12.0f;
     static constexpr float CAPTION_SCALE = 1.25f;
+    static constexpr float LIGHT_TURN_SPEED = 0.4f;
 
     struct Tab {
         ViewerKind kind = ViewerKind::NONE;
@@ -52,7 +54,8 @@ struct ResourceViewerPanel : Panel
     std::vector<Tab> tabs;
     const EditorSelection* _seen_from = nullptr;
     uint64_t _seen_selection = 0;
-    bool portrait_light = false;
+    bool glasshouse = false;
+    glm::vec2 light_turn = glm::vec2(0.0f);
     bool scrubbing = false;
     bool was_playing = false;
 
@@ -86,6 +89,9 @@ struct ResourceViewerPanel : Panel
     const RigPreview* rig() const;
     ViewportView* view();
     void prepare_view(EditorContext& ctx);
+    bool studio_shown() const;
+    void _turn_light(ImVec2 p_min, ImVec2 p_max);
+    void _draw_light_button(ToolStrip& r_strip);
     void draw_tools(EditorContext& ctx, ToolbarRow& r_row);
     void inspect(EditorContext& ctx);
     bool scene_picked(EditorContext& ctx);

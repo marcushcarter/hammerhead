@@ -38,6 +38,8 @@ struct BuiltinMeshes
     static constexpr Guid HUMAN_MOUTH_NORMAL = { 0x48554D414E000105ull };
     static constexpr Guid HUMAN_MOUTH_LINING = { 0x48554D414E000106ull };
     static constexpr Guid HUMAN_PORES = { 0x48554D414E000107ull };
+    static constexpr Guid HUMAN_SKIN_MAP = { 0x48554D414E000108ull };
+    static constexpr Guid HUMAN_SKIN_NORMAL = { 0x48554D414E000109ull };
 
     static constexpr HumanTexture HUMAN_TEXTURES[] = {
         { HUMAN_IRIS, L"IRIS_PNG", "iris", TextureUsage::COLOR, 3 },
@@ -48,6 +50,8 @@ struct BuiltinMeshes
         { HUMAN_MOUTH_NORMAL, L"MOUTH_NORMAL_PNG", "mouth_normal", TextureUsage::NORMAL, 1 },
         { HUMAN_MOUTH_LINING, L"MOUTH_LINING_PNG", "mouth_lining", TextureUsage::COLOR, 1 },
         { HUMAN_PORES, L"PORES_PNG", "pores", TextureUsage::NORMAL, 1 },
+        { HUMAN_SKIN_MAP, L"SKIN_MAP_PNG", "skin_map", TextureUsage::LINEAR, 1 },
+        { HUMAN_SKIN_NORMAL, L"SKIN_NORMAL_PNG", "skin_normal", TextureUsage::NORMAL, 1 },
     };
 
     static std::filesystem::path human_bin();

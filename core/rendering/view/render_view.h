@@ -83,7 +83,8 @@ struct RenderView
     bool near_field_only = false;
     bool hide_sky = false;
     bool studio = false;
-    bool portrait = false;
+    bool glasshouse = false;
+    vec2 studio_turn = vec2(0.0f);
     bool dev = false;
     bool camera_cut_pending = true;
     bool hiz_reset_pending = true;

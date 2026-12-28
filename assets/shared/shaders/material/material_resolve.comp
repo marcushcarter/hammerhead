@@ -208,6 +208,10 @@ const float SKIN_PORE_NEAR = 0.00012;
 const float SKIN_PORE_FAR = 0.0007;
 const float SKIN_PORE_FADE = 0.8;
 const float SKIN_PORE_ROUGHNESS = 0.02;
+const float SKIN_WIDE_TILES = 0.47;
+const float SKIN_WIDE_RELIEF = 1.1;
+const float SKIN_PORE_SHADE = 0.45;
+const float SKIN_PORE_DRY = 0.25;
 
 bool resolve_surface(uint p_vis, vec2 p_ndc, vec3 p_dir, vec3 p_ddx, vec3 p_ddy, bool p_motion, out Surface r_s) {
     surface_defaults(r_s, DEFAULT_ROUGHNESS);
@@ -379,6 +383,14 @@ bool resolve_surface(uint p_vis, vec2 p_ndc, vec3 p_dir, vec3 p_ddx, vec3 p_ddy,
                 if (m.model_extra != TEXTURE_NONE) wrinkle = min(dot(mask.gba, live.yzw), 1.0) * unpackUnorm4x8(m.model_params).z;
             }
 
+            vec4 skin = SKIN_PLAIN;
+            if (model == MODEL_SKIN) {
+                if (m.skin_tex != TEXTURE_NONE) skin = skin_map(sample_grad(m.skin_tex, uv, uv_dx, uv_dy), m.skin_params);
+                r_s.albedo = skin_pigment(r_s.albedo, skin, m.skin_params);
+                r_s.roughness = min(r_s.roughness * skin_shine(skin, m.skin_params), 1.0);
+                r_s.model_value *= skin_scatter(skin);
+            }
+
             uint cached_tex = TEXTURE_NONE;
             vec4 cached = vec4(1.0);
             if (m.roughness_tex != TEXTURE_NONE) r_s.roughness *= sample_channel(m.roughness_tex, material_roughness_channel(m), uv, uv_dx, uv_dy, cached_tex, cached);
@@ -427,9 +439,16 @@ bool resolve_surface(uint p_vis, vec2 p_ndc, vec3 p_dir, vec3 p_ddx, vec3 p_ddy,
                 }
                 if (pored) {
                     const float tiles = floor(unpackUnorm4x8(m.model_params).w * PORE_TILES_MAX + 0.5);
+                    const float relief = material_metallic(m) * min(skin.a * 2.0, 2.0);
                     const vec4 pores = sample_grad(m.metallic_tex, uv * tiles, uv_dx * tiles, uv_dy * tiles);
-                    bump.rg += (pores.rg - 0.5) * material_metallic(m) / max(scale, 1.0 / 255.0);
-                    bump.a *= mix(1.0, pores.a, material_metallic(m));
+                    const float wide_tiles = tiles * SKIN_WIDE_TILES;
+                    const vec4 wide = sample_grad(m.metallic_tex, uv.yx * wide_tiles, uv_dx.yx * wide_tiles, uv_dy.yx * wide_tiles);
+                    const float wide_relief = material_metallic(m) * SKIN_WIDE_RELIEF * smoothstep(0.35, 0.95, skin.a);
+                    bump.rg += ((pores.rg - 0.5) * relief + (wide.gr - 0.5) * wide_relief) / max(scale, 1.0 / 255.0);
+                    const float cavity = clamp(1.0 - (1.0 - pores.a) * relief - (1.0 - wide.a) * wide_relief, 0.0, 1.0);
+                    bump.a *= cavity;
+                    r_s.ao *= mix(1.0, cavity, SKIN_PORE_SHADE);
+                    r_s.roughness = min(r_s.roughness + (1.0 - cavity) * SKIN_PORE_DRY, 1.0);
                 }
                 if (model == MODEL_SKIN) {
                     const float pixel = length(p0 * b.x + p1 * b.y + p2 * b.z) * length(p_ddx) / length(p_dir);

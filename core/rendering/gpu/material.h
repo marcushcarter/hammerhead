@@ -59,8 +59,10 @@ struct GPUMaterial
     uint32_t ao_tex;
     uint32_t surface;
     uint32_t model_extra;
+    uint32_t skin_tex;
+    uint32_t skin_params;
 };
-static_assert(sizeof(GPUMaterial) == 56, "GPUMaterial layout changed");
+static_assert(sizeof(GPUMaterial) == 64, "GPUMaterial layout changed");
 
 static constexpr float HAIR_SPECULAR_MAX = 2.0f;
 static constexpr float SCATTER_RADIUS_MAX_MM = 20.0f;

@@ -16,6 +16,7 @@ const vec3 SKY_HORIZON = vec3(0.7, 0.8, 0.95);
 const vec3 SKY_GROUND = vec3(0.12);
 const float SKY_GRADIENT_STRENGTH = 0.35;
 const float STUDIO_SPECULAR_MIPS = 6.0;
+const uint STUDIO_GRAY = 2u;
 
 float sky_sun_scale(vec3 p_illuminance) {
     return max(max(p_illuminance.r, max(p_illuminance.g, p_illuminance.b)), 1e-6) / SKY_PI;
@@ -45,12 +46,12 @@ vec3 studio_ambient(DirectLightBuffer p_light, vec3 p_n) {
 }
 
 vec3 sky_radiance(DirectLightBuffer p_light, vec3 p_dir) {
-    if (SKY_STUDIO(p_light)) return studio_sample(p_light, p_light.studio_background, p_dir, 0.0);
+    if (SKY_STUDIO(p_light)) return p_light.studio == STUDIO_GRAY ? vec3(p_light.studio_fill) : studio_sample(p_light, p_light.studio_background, p_dir, 0.0);
     return sky_gradient(p_dir) * SKY_GRADIENT_STRENGTH * sky_sun_scale(p_light.illuminance);
 }
 
 vec3 sky_specular(DirectLightBuffer p_light, vec3 p_dir, float p_roughness) {
-    if (SKY_STUDIO(p_light)) return studio_sample(p_light, p_light.studio_specular, p_dir, sqrt(clamp(p_roughness, 0.0, 1.0)) * (STUDIO_SPECULAR_MIPS - 1.0));
+    if (SKY_STUDIO(p_light)) return p_light.studio == STUDIO_GRAY ? studio_ambient(p_light, p_dir) : studio_sample(p_light, p_light.studio_specular, p_dir, sqrt(clamp(p_roughness, 0.0, 1.0)) * (STUDIO_SPECULAR_MIPS - 1.0));
     return sky_radiance(p_light, p_dir);
 }
 

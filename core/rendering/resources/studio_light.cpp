@@ -13,12 +13,17 @@ static constexpr float RIM_YAW = 148.0f;
 static constexpr float RIM_PITCH = 24.0f;
 static constexpr vec3 RIM_COLOR = vec3(0.86f, 0.95f, 1.0f) * 4.0f;
 
-static constexpr float PORTRAIT_YAW = -52.0f;
-static constexpr float PORTRAIT_PITCH = 30.0f;
-static constexpr float PORTRAIT_ANGULAR_RADIUS = 0.2f;
-static constexpr vec3 PORTRAIT_COLOR = vec3(1.0f, 0.945f, 0.885f) * 7.0f;
-static constexpr float PORTRAIT_RIM = 0.3f;
-static constexpr float PORTRAIT_FILL = 0.16f;
+static constexpr uint32_t MODE_GLASSHOUSE = 1;
+static constexpr uint32_t MODE_GRAY = 2;
+static constexpr float GRAY_KEY_YAW = -46.0f;
+static constexpr float GRAY_KEY_PITCH = 40.0f;
+static constexpr float GRAY_KEY_PITCH_MAX = 85.0f;
+static constexpr float GRAY_KEY_ANGULAR_RADIUS = 0.22f;
+static constexpr vec3 GRAY_KEY_COLOR = vec3(1.0f, 0.975f, 0.945f) * 5.4f;
+static constexpr vec3 GRAY_RIM_COLOR = vec3(0.8f);
+static constexpr float GRAY_BACKDROP = 0.109f;
+static constexpr float GRAY_FILL = 0.20f;
+static constexpr float GRAY_FILL_UP = 0.08f;
 
 struct StudioHeader
 {
@@ -86,20 +91,33 @@ void StudioLight::shutdown(drivers::DeviceDriverVulkan& r_dd)
     _failed = false;
 }
 
-void StudioLight::apply(DirectLight& r_light, bool p_portrait) const
+void StudioLight::apply(DirectLight& r_light, bool p_glasshouse, vec2 p_turn) const
 {
-    r_light.direction = p_portrait ? -_to_light(PORTRAIT_YAW, PORTRAIT_PITCH) : -_to_light(KEY_YAW, KEY_PITCH);
-    r_light.angular_radius = p_portrait ? PORTRAIT_ANGULAR_RADIUS : KEY_ANGULAR_RADIUS;
-    r_light.illuminance = p_portrait ? PORTRAIT_COLOR : KEY_COLOR;
-    r_light.studio_fill = p_portrait ? PORTRAIT_FILL : 1.0f;
     r_light.light_scale = 1.0f;
-    r_light.studio = 1;
     r_light.studio_background = background.bindless_sampled;
     r_light.studio_specular = specular.bindless_sampled;
     r_light.studio_sampler = sampler.bindless_sampler;
-    r_light.rim_direction = -_to_light(RIM_YAW, RIM_PITCH);
-    r_light.rim_illuminance = p_portrait ? RIM_COLOR * PORTRAIT_RIM : RIM_COLOR;
-    for (uint32_t i = 0; i < STUDIO_HARMONICS; i++) r_light.studio_harmonics[i] = harmonics[i] * r_light.studio_fill;
+    if (p_glasshouse) {
+        r_light.studio = MODE_GLASSHOUSE;
+        r_light.direction = -_to_light(KEY_YAW, KEY_PITCH);
+        r_light.angular_radius = KEY_ANGULAR_RADIUS;
+        r_light.illuminance = KEY_COLOR;
+        r_light.studio_fill = 1.0f;
+        r_light.rim_direction = -_to_light(RIM_YAW, RIM_PITCH);
+        r_light.rim_illuminance = RIM_COLOR;
+        for (uint32_t i = 0; i < STUDIO_HARMONICS; i++) r_light.studio_harmonics[i] = harmonics[i];
+        return;
+    }
+    r_light.studio = MODE_GRAY;
+    r_light.direction = -_to_light(GRAY_KEY_YAW + p_turn.x, clamp(GRAY_KEY_PITCH + p_turn.y, -GRAY_KEY_PITCH_MAX, GRAY_KEY_PITCH_MAX));
+    r_light.angular_radius = GRAY_KEY_ANGULAR_RADIUS;
+    r_light.illuminance = GRAY_KEY_COLOR;
+    r_light.studio_fill = GRAY_BACKDROP;
+    r_light.rim_direction = -_to_light(RIM_YAW + p_turn.x, RIM_PITCH);
+    r_light.rim_illuminance = GRAY_RIM_COLOR;
+    for (vec4& h : r_light.studio_harmonics) h = vec4(0.0f);
+    r_light.studio_harmonics[0] = vec4(vec3(GRAY_FILL), 0.0f);
+    r_light.studio_harmonics[1] = vec4(vec3(GRAY_FILL_UP), 0.0f);
 }
 
 }

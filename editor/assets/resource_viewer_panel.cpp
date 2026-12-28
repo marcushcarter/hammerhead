@@ -298,6 +298,24 @@ ViewportView* ResourceViewerPanel::view()
     return tab >= 0 ? &tabs[tab].view : nullptr;
 }
 
+bool ResourceViewerPanel::studio_shown() const
+{
+    return (mesh() && mesh()->_character_shown) || (human() && human()->_framed);
+}
+
+void ResourceViewerPanel::_turn_light(ImVec2 p_min, ImVec2 p_max)
+{
+    const ImGuiIO& io = ImGui::GetIO();
+    if (!studio_shown() || glasshouse || io.WantTextInput || io.KeyCtrl || io.KeyAlt || !ImGui::IsKeyDown(ImGuiKey_L)) return;
+    if (!ImGui::IsWindowHovered() || !ImGui::IsMouseHoveringRect(p_min, p_max)) return;
+    if (io.KeyShift) {
+        light_turn = glm::vec2(0.0f);
+        return;
+    }
+    light_turn.x = std::fmod(light_turn.x + io.MouseDelta.x * LIGHT_TURN_SPEED, 360.0f);
+    light_turn.y = glm::clamp(light_turn.y - io.MouseDelta.y * LIGHT_TURN_SPEED, -90.0f, 45.0f);
+}
+
 void ResourceViewerPanel::prepare_view(EditorContext& ctx)
 {
     if (!document) return;
@@ -306,10 +324,11 @@ void ResourceViewerPanel::prepare_view(EditorContext& ctx)
     const ViewportView* settings = view();
     const uint32_t debug_view = settings ? (uint32_t)std::clamp(settings->debug_view, 0, DEBUG_VIEW_COUNT - 1) : 0u;
 
-    const bool studio = (mesh() && mesh()->_character_shown) || (human() && human()->_framed);
-    if (target.studio != studio || target.portrait != portrait_light) target.camera_cut_pending = true;
+    const bool studio = studio_shown();
+    if (target.studio != studio || target.glasshouse != glasshouse) target.camera_cut_pending = true;
     target.studio = studio;
-    target.portrait = portrait_light;
+    target.glasshouse = glasshouse;
+    target.studio_turn = light_turn;
     target.motion_blur = 0.0f;
     settings_apply_dev(DEBUG_VIEWS[debug_view].dev, target);
     if (ParticleDocument* p = particle()) p->show_state = settings && settings->overlay(ViewOverlay::PARTICLES);
@@ -441,6 +460,7 @@ void ResourceViewerPanel::_draw_document_canvas(EditorContext& ctx, ImVec2 p_min
         if (const VkDescriptorSet set = ctx.imgui->texture_cache.get(res->image->image_view)) ImGui::GetWindowDrawList()->AddImage((ImTextureID)set, p_min, p_max, ImVec2(0.0f, 1.0f), ImVec2(1.0f, 0.0f));
     }
 
+    _turn_light(p_min, p_max);
     doc.viewport.input(p_min, p_max);
     doc.on_tick(ctx);
     doc.tick(ctx, ImGui::GetIO().DeltaTime);
@@ -547,9 +567,18 @@ static void _draw_face_buttons(ToolStrip& r_strip, CharacterIdle& r_idle)
     if (r_strip.button("##face_talk", ICON_FA_COMMENT, talk_tooltip, r_idle.face.has_mouth && r_idle.talking, r_idle.face.has_mouth)) r_idle.talking = !r_idle.talking;
 }
 
-static void _draw_light_button(ToolStrip& r_strip, bool& r_portrait)
+void ResourceViewerPanel::_draw_light_button(ToolStrip& r_strip)
 {
-    if (r_strip.button("##portrait_light", ICON_FA_LIGHTBULB, "Portrait light: one big soft light from the side, dark surroundings", r_portrait)) r_portrait = !r_portrait;
+    if (r_strip.button("##studio_light", ICON_FA_LIGHTBULB, "Light. In Studio, hold L and move the mouse to turn the light, Shift+L to reset", false)) ImGui::OpenPopup("##light_menu");
+    ui_menu_push_style();
+    if (ImGui::BeginPopup("##light_menu")) {
+        if (ImGui::MenuItem("Studio", nullptr, !glasshouse)) glasshouse = false;
+        if (ImGui::MenuItem("Glasshouse", nullptr, glasshouse)) glasshouse = true;
+        ImGui::Separator();
+        if (ImGui::MenuItem("Reset Light", "Shift+L", false, !glasshouse && light_turn != glm::vec2(0.0f))) light_turn = glm::vec2(0.0f);
+        ImGui::EndPopup();
+    }
+    ui_menu_pop_style();
 }
 
 void ResourceViewerPanel::_draw_human_strip(ImVec2 p_origin)
@@ -560,7 +589,7 @@ void ResourceViewerPanel::_draw_human_strip(ImVec2 p_origin)
     ToolStrip strip;
     strip.begin(p_origin);
     _draw_face_buttons(strip, h->idle);
-    _draw_light_button(strip, portrait_light);
+    _draw_light_button(strip);
     strip.end();
     _keep_face(tabs[tab], h->idle);
 }
@@ -583,7 +612,7 @@ void ResourceViewerPanel::_draw_mesh_strip(ImVec2 p_origin)
     if (m->character) {
         strip.separator();
         _draw_face_buttons(strip, m->idle);
-        _draw_light_button(strip, portrait_light);
+        _draw_light_button(strip);
     }
     strip.end();
     tabs[tab].character = m->character;

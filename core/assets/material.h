@@ -69,6 +69,11 @@ struct MaterialParams
     Guid pore_texture;
     float pore_scale = 1.0f;
     float pore_tiles = 8.0f;
+    Guid skin_texture;
+    float skin_variation = 1.0f;
+    float oiliness = 1.0f;
+    float melanin = 0.0f;
+    float redness = 0.0f;
 
     glm::vec3 backlight_color = DEFAULT_BACKLIGHT_COLOR;
     float backlight = 1.0f;
@@ -113,7 +118,7 @@ struct Material : MaterialParams
     template <typename F>
     void for_each_texture(F&& p_fn) const
     {
-        for (const Guid g : { mask_texture, base_color_texture, flow_texture, anisotropy_texture, normal_texture, roughness_texture, metallic_texture, ao_texture, backlight_texture, face_mask_texture, wrinkle_texture, pore_texture }) {
+        for (const Guid g : { mask_texture, base_color_texture, flow_texture, anisotropy_texture, normal_texture, roughness_texture, metallic_texture, ao_texture, backlight_texture, face_mask_texture, wrinkle_texture, pore_texture, skin_texture }) {
             if (g.valid()) p_fn(g);
         }
     }

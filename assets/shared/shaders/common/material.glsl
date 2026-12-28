@@ -34,6 +34,8 @@ struct Material {
     uint ao_tex;
     uint surface;
     uint model_extra;
+    uint skin_tex;
+    uint skin_params;
 };
 
 layout(buffer_reference, scalar) readonly buffer MaterialBuffer { Material data[]; };

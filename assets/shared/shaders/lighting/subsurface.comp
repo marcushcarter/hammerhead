@@ -39,7 +39,7 @@ const float EYE_SCATTER = 0.35;
 const float DEPTH_FALLOFF = 0.00006;
 const float DEPTH_PRECISION = 0.002;
 const float MIN_RADIUS_PX = 0.5;
-const int TAPS = 6;
+const int TAPS = 8;
 
 float ign(vec2 p_pixel) {
     return fract(52.9829189 * fract(dot(p_pixel, vec2(0.06711056, 0.00583715))));
@@ -48,11 +48,6 @@ float ign(vec2 p_pixel) {
 bool is_sky(ivec2 p_pixel) { return texelFetch(u_textures[pc.depth_index], p_pixel, 0).r == 0.0; }
 
 uint surface_model(vec4 p_surface) { return gbuffer_model(gbuffer_unpack_bits(p_surface.a)); }
-
-vec3 profile(float p_x) {
-    const float x2 = -0.5 * p_x * p_x;
-    return exp(x2 / (SKIN_PROFILE_NARROW * SKIN_PROFILE_NARROW)) * SKIN_PROFILE_NARROW_SHARE + exp(x2 / (SKIN_PROFILE_WIDE * SKIN_PROFILE_WIDE)) * SKIN_PROFILE_WIDE_SHARE;
-}
 
 float scatter_radius(ivec2 p_pixel, vec4 p_surface, uint p_model) {
     if (p_model == GB_MODEL_SKIN) return p_surface.z * SKIN_SCATTER_RADIUS_MAX;
@@ -70,8 +65,10 @@ vec3 scatter(ivec2 p_pixel, vec4 p_center, float p_radius) {
     const float relative = p_radius / SCATTER_RADIUS_REFERENCE;
     const float precision_z = p_center.a * DEPTH_PRECISION;
     const float falloff = -1.0 / (DEPTH_FALLOFF * relative * relative + precision_z * precision_z);
-    vec3 sum = p_center.rgb;
-    vec3 weights = vec3(1.0);
+    const float cell = 0.5 / float(TAPS);
+    const vec3 middle = max(skin_profile_center(max(cell * cell, 0.5 / radius_px)), vec3(1e-4));
+    vec3 sum = p_center.rgb * middle;
+    vec3 weights = middle;
     for (int i = -TAPS; i <= TAPS; i++) {
         if (i == 0) continue;
         const float u = (float(i) + jitter * 0.8) / float(TAPS);
@@ -82,7 +79,7 @@ vec3 scatter(ivec2 p_pixel, vec4 p_center, float p_radius) {
         const vec4 tap = texelFetch(u_textures[pc.light_index], q, 0);
         if (tap.a <= 0.0) continue;
         const float dz = tap.a - p_center.a;
-        const vec3 w = profile(x) * ((abs(x) * 2.0 + 0.12) * 3.0 * exp(dz * dz * falloff));
+        const vec3 w = skin_profile(abs(x)) * (2.0 * abs(u) / float(TAPS) * exp(dz * dz * falloff));
         sum += tap.rgb * w;
         weights += w;
     }

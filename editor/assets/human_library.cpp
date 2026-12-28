@@ -112,7 +112,11 @@ std::vector<Material> HumanLibrary::materials(const HumanAsset& p_asset)
         m.translucency = s.translucency;
         m.base_color_texture = s.color_texture;
         m.normal_texture = s.normal_texture;
-        if (i == 0) m.face_mask_texture = BuiltinMeshes::HUMAN_FACE_MASK;
+        if (i == 0) {
+            m.face_mask_texture = BuiltinMeshes::HUMAN_FACE_MASK;
+            m.skin_texture = BuiltinMeshes::HUMAN_SKIN_MAP;
+            m.normal_texture = BuiltinMeshes::HUMAN_SKIN_NORMAL;
+        }
         if (s.pore_tiles > 0.0f) {
             m.pore_texture = BuiltinMeshes::HUMAN_PORES;
             m.pore_tiles = s.pore_tiles;

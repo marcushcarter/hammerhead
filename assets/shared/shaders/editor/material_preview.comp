@@ -348,6 +348,11 @@ Surface surface_shape(Hit p_hit, vec3 p_position, vec3 p_direction) {
     } else if (m.base_tex != TEXTURE_NONE) {
         s.albedo *= sample_uv(m.base_tex, uv).rgb;
     }
+    if (s.model == MODEL_SKIN) {
+        const vec4 skin = m.skin_tex != TEXTURE_NONE ? skin_map(sample_uv(m.skin_tex, uv), m.skin_params) : SKIN_PLAIN;
+        s.albedo = skin_pigment(s.albedo, skin, m.skin_params);
+        s.roughness = min(s.roughness * skin_shine(skin, m.skin_params), 1.0);
+    }
     if (m.roughness_tex != TEXTURE_NONE) s.roughness *= sample_uv(m.roughness_tex, uv)[material_roughness_channel(m)];
     if (m.metallic_tex != TEXTURE_NONE && s.model != MODEL_SKIN) s.metallic *= sample_uv(m.metallic_tex, uv)[material_metallic_channel(m)];
     if (m.ao_tex != TEXTURE_NONE) s.ao *= mix(1.0, sample_uv(m.ao_tex, uv)[material_ao_channel(m)], material_ao_scale(m));
