@@ -606,13 +606,14 @@ static const char* _document_kind_name(DocumentKind p_kind)
         case DocumentKind::GPU_PROFILER: return "gpu_profiler";
         case DocumentKind::MEMORY: return "memory";
         case DocumentKind::PARTICLE: return "particle";
+        case DocumentKind::HUMAN: return "human";
     }
     return "mesh";
 }
 
 static bool _document_kind_from_string(const std::string& p_name, DocumentKind& r_kind)
 {
-    static constexpr DocumentKind ALL[] = { DocumentKind::EDITOR_SETTINGS, DocumentKind::PROJECT_SETTINGS, DocumentKind::MATERIAL, DocumentKind::MESH, DocumentKind::ANIMATION, DocumentKind::VERSION_CONTROL, DocumentKind::GPU_PROFILER, DocumentKind::MEMORY, DocumentKind::PARTICLE };
+    static constexpr DocumentKind ALL[] = { DocumentKind::EDITOR_SETTINGS, DocumentKind::PROJECT_SETTINGS, DocumentKind::MATERIAL, DocumentKind::MESH, DocumentKind::ANIMATION, DocumentKind::VERSION_CONTROL, DocumentKind::GPU_PROFILER, DocumentKind::MEMORY, DocumentKind::PARTICLE, DocumentKind::HUMAN };
     for (DocumentKind k : ALL) {
         if (p_name != _document_kind_name(k)) continue;
         r_kind = k;

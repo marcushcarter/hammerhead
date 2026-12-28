@@ -27,6 +27,7 @@ struct ProjectManager
         { "Textures", ".texture" },
         { "Animations", ".anim" },
         { "Particles", ".particle" },
+        { "Humans", ".human" },
     };
     static constexpr uint32_t CONTENT_KIND_COUNT = (uint32_t)(sizeof(CONTENT_KINDS) / sizeof(CONTENT_KINDS[0]));
 

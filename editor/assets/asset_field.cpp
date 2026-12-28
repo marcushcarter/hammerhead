@@ -34,6 +34,7 @@ ImU32 asset_type_color(AssetType p_type)
         case AssetType::TEMPLATE: return ui.color.asset_template;
         case AssetType::LOCOMOTION: return ui.color.asset_animation;
         case AssetType::PARTICLE: return ui.color.asset_particle;
+        case AssetType::HUMAN: return ui.color.asset_human;
         default: return ImGui::GetColorU32(ImGuiCol_TextDisabled);
     }
 }
@@ -50,6 +51,7 @@ const char* asset_type_label(AssetType p_type)
         case AssetType::TEMPLATE: return "Template";
         case AssetType::LOCOMOTION: return "Locomotion Set";
         case AssetType::PARTICLE: return "Particle";
+        case AssetType::HUMAN: return "Human";
         default: return "Asset";
     }
 }

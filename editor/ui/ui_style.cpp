@@ -435,6 +435,7 @@ void UiStyle::_build_colors()
     color.asset_terrain = IM_COL32(150, 186, 104, 255);
     color.asset_template = IM_COL32(92, 196, 214, 255);
     color.asset_particle = IM_COL32(232, 124, 72, 255);
+    color.asset_human = IM_COL32(232, 168, 140, 255);
 
     color.code_keyword = IM_COL32(198, 134, 208, 255);
     color.code_type = IM_COL32(86, 164, 226, 255);

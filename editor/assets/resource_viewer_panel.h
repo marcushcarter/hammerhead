@@ -17,9 +17,10 @@ struct AssetDocument;
 struct AnimationDocument;
 struct MeshDocument;
 struct ParticleDocument;
+struct HumanDocument;
 struct RigPreview;
 
-enum class ViewerKind : uint8_t { NONE, ANIMATION, MESH, PARTICLE };
+enum class ViewerKind : uint8_t { NONE, ANIMATION, MESH, PARTICLE, HUMAN };
 
 struct ResourceViewerPanel : Panel
 {
@@ -79,6 +80,7 @@ struct ResourceViewerPanel : Panel
     AnimationDocument* animation() const;
     MeshDocument* mesh() const;
     ParticleDocument* particle() const;
+    HumanDocument* human() const;
     const RigPreview* rig() const;
     ViewportView* view();
     void prepare_view(EditorContext& ctx);

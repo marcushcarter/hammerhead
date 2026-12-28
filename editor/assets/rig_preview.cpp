@@ -25,7 +25,7 @@ void RigPreview::refresh(EditorContext& ctx, Guid p_mesh)
     const double now = ImGui::GetTime();
     if (new_mesh || now - _poll >= POLL_S) {
         _poll = now;
-        const std::filesystem::path bin = ctx.project->content_path(p_mesh);
+        const std::filesystem::path bin = source.empty() ? ctx.project->content_path(p_mesh) : source;
         std::error_code ec;
         const std::filesystem::file_time_type t = std::filesystem::last_write_time(bin, ec);
         if (new_mesh || (!ec && t != _mesh_time)) {
@@ -54,7 +54,7 @@ void RigPreview::_load_skeleton(EditorContext& ctx)
     version++;
     if (!skinned || !skeleton.valid()) return;
 
-    if (_skeleton.load_cooked(ctx.project->content_path(skeleton)) != Error::OK) {
+    if (_skeleton.load_cooked(source.empty() ? ctx.project->content_path(skeleton) : source) != Error::OK) {
         log_write("Rig Preview: failed to load skeleton %s.", skeleton.to_string().c_str());
         _skeleton = {};
         return;

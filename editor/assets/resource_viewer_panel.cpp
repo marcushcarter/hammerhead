@@ -7,6 +7,7 @@
 #include <core/rendering/features/editor/debug_view_list.h>
 #include <editor/assets/asset_field.h>
 #include <editor/documents/document_manager.h>
+#include <editor/documents/human/human_document.h>
 #include <editor/documents/mesh/mesh_document.h>
 #include <editor/documents/particle/particle_document.h>
 #include <editor/documents/scene/editor_selection.h>
@@ -154,6 +155,7 @@ bool ResourceViewerPanel::open_document(EditorContext& ctx, ViewerKind p_kind, G
         case ViewerKind::ANIMATION: doc = _make_document<AnimationDocument>(); break;
         case ViewerKind::MESH: doc = _make_document<MeshDocument>(); break;
         case ViewerKind::PARTICLE: doc = _make_document<ParticleDocument>(); break;
+        case ViewerKind::HUMAN: doc = _make_document<HumanDocument>(); break;
         default: return false;
     }
     doc->guid = p_guid;
@@ -165,8 +167,8 @@ bool ResourceViewerPanel::open_document(EditorContext& ctx, ViewerKind p_kind, G
     doc->viewport.camera = &doc->orbit.camera;
     doc->viewport.drag.left_rotate = false;
     doc->viewport.drag.keys = false;
-    doc->viewport.drag.can_pan = p_kind == ViewerKind::MESH;
-    doc->viewport.drag.can_zoom = p_kind == ViewerKind::MESH || p_kind == ViewerKind::PARTICLE;
+    doc->viewport.drag.can_pan = p_kind == ViewerKind::MESH || p_kind == ViewerKind::HUMAN;
+    doc->viewport.drag.can_zoom = p_kind == ViewerKind::MESH || p_kind == ViewerKind::PARTICLE || p_kind == ViewerKind::HUMAN;
     document = std::move(doc);
     const bool first_open = tab < 0 || tabs[tab].restored;
     if (tab < 0) tabs.push_back({ p_kind, p_guid, p_path, nullptr });
@@ -226,6 +228,11 @@ ParticleDocument* ResourceViewerPanel::particle() const
     return kind == ViewerKind::PARTICLE ? static_cast<ParticleDocument*>(document.get()) : nullptr;
 }
 
+HumanDocument* ResourceViewerPanel::human() const
+{
+    return kind == ViewerKind::HUMAN ? static_cast<HumanDocument*>(document.get()) : nullptr;
+}
+
 MeshDocument* ResourceViewerPanel::mesh() const
 {
     return kind == ViewerKind::MESH ? static_cast<MeshDocument*>(document.get()) : nullptr;
@@ -235,6 +242,7 @@ const RigPreview* ResourceViewerPanel::rig() const
 {
     if (const MeshDocument* m = mesh()) return &m->rig_preview;
     if (const AnimationDocument* a = animation()) return &a->rig_preview;
+    if (const HumanDocument* h = human()) return &h->rig_preview;
     return nullptr;
 }
 
@@ -252,7 +260,7 @@ void ResourceViewerPanel::prepare_view(EditorContext& ctx)
     const ViewportView* settings = view();
     const uint32_t debug_view = settings ? (uint32_t)std::clamp(settings->debug_view, 0, DEBUG_VIEW_COUNT - 1) : 0u;
 
-    const bool studio = kind == ViewerKind::MESH && mesh()->_character_shown;
+    const bool studio = (mesh() && mesh()->_character_shown) || (human() && human()->_framed);
     if (target.studio != studio) target.camera_cut_pending = true;
     target.studio = studio;
     target.motion_blur = 0.0f;
@@ -399,6 +407,7 @@ void ResourceViewerPanel::_draw_document_canvas(EditorContext& ctx, ImVec2 p_min
         _draw_particle_strip(ImVec2(p_min.x, p_min.y + header_h));
         return;
     }
+    if (const HumanDocument* h = human(); h && h->status()) _draw_caption(h->status(), p_min, p_max);
     if (stats || _title.empty()) return;
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->PushClipRect(p_min, p_max, true);

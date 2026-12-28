@@ -66,7 +66,7 @@ app_generate_asset_rc(
 app_generate_asset_rc(
     ${APP_GENERATED_DIR}/embedded_assets_editor.rc
     ${CMAKE_SOURCE_DIR}/assets/editor/fonts
-    FILES ${APP_ICON_PNG} ${CMAKE_SOURCE_DIR}/assets/editor/studio/glasshouse.bin ${CMAKE_SOURCE_DIR}/assets/editor/studio/shader_ball.glb
+    FILES ${APP_ICON_PNG} ${CMAKE_SOURCE_DIR}/assets/editor/studio/glasshouse.bin ${CMAKE_SOURCE_DIR}/assets/editor/studio/shader_ball.glb ${CMAKE_SOURCE_DIR}/assets/editor/humans/default_human.glb
 )
 
 set(APP_SHADERS_RC ${APP_GENERATED_DIR}/embedded_shaders.rc)

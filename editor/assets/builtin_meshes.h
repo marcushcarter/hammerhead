@@ -1,5 +1,6 @@
 #pragma once
 #include <core/assets/guid.h>
+#include <cstdint>
 #include <filesystem>
 
 namespace hh {
@@ -14,6 +15,15 @@ struct BuiltinMeshes
 
     static std::filesystem::path sphere_bin();
     static bool ensure_sphere();
+
+    enum class State : uint8_t { IDLE, COOKING, READY, FAILED };
+
+    static constexpr Guid HUMAN = { 0x48554D414E000000ull };
+    static constexpr uint32_t HUMAN_REVISION = 1;
+
+    static std::filesystem::path human_bin();
+    static bool cook_human();
+    static State request_human();
 };
 
 }

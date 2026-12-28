@@ -44,6 +44,7 @@ static ViewerKind _viewer_kind(AssetType p_type)
         case AssetType::ANIMATION: return ViewerKind::ANIMATION;
         case AssetType::MESH: return ViewerKind::MESH;
         case AssetType::PARTICLE: return ViewerKind::PARTICLE;
+        case AssetType::HUMAN: return ViewerKind::HUMAN;
         default: return ViewerKind::NONE;
     }
 }

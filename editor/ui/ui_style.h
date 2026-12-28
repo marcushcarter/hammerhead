@@ -224,6 +224,7 @@ struct UiStyle
         ImU32 asset_terrain;
         ImU32 asset_template;
         ImU32 asset_particle;
+        ImU32 asset_human;
 
         ImU32 code_keyword;
         ImU32 code_type;
