@@ -76,6 +76,7 @@ struct ResourceViewerPanel : Panel
     bool confirm_discard_all(EditorContext& ctx);
     bool open_document(EditorContext& ctx, ViewerKind p_kind, Guid p_guid, const std::filesystem::path& p_path);
     void release(EditorContext& ctx);
+    void sync_files(EditorContext& ctx);
     void reload(EditorContext& ctx);
     AnimationDocument* animation() const;
     MeshDocument* mesh() const;
@@ -93,6 +94,7 @@ struct ResourceViewerPanel : Panel
 
     void _draw_document_canvas(EditorContext& ctx, ImVec2 p_min, ImVec2 p_max);
     void _draw_mesh_strip(ImVec2 p_origin);
+    void _draw_human_strip(ImVec2 p_origin);
     void _draw_particle_strip(ImVec2 p_origin);
     void _draw_caption(const char* p_text, ImVec2 p_min, ImVec2 p_max);
     void _draw_animation_controls(ToolbarRow& r_bar, float p_reserve);

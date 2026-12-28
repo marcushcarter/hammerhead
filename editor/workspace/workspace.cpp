@@ -154,6 +154,7 @@ void Workspace::tick(EditorContext& ctx)
 {
     _sync_documents(ctx);
     _restore_tabs(ctx);
+    resource_viewer.sync_files(ctx);
     if (resource_viewer.scene_picked(ctx)) viewing_asset = false;
     editor_tab.tick(ctx);
     ctx.mode = &active_mode();

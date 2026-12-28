@@ -3,6 +3,7 @@
 #include <editor/assets/builtin_meshes.h>
 #include <editor/assets/preview_light.h>
 #include <editor/assets/asset_registry.h>
+#include <editor/assets/human_library.h>
 #include <core/animation/clip_player.h>
 #include <toml++/toml.hpp>
 #include <editor/application/editor_context.h>
@@ -97,6 +98,7 @@ Error ThumbnailCache::initialize(drivers::DeviceDriverVulkan& r_dd)
     dd = &r_dd;
     preview_sphere = Guid::generate();
     preview_mesh = Guid::generate();
+    preview_human = Guid::generate();
     return Error::OK;
 }
 
@@ -131,6 +133,7 @@ void ThumbnailCache::close(EditorContext& ctx)
     if (ctx.renderer) {
         ctx.renderer->resources.mesh_slots.unload(preview_sphere);
         ctx.renderer->resources.mesh_slots.unload(preview_mesh);
+        for (const Guid m : HumanLibrary::slots(preview_human)) ctx.renderer->resources.materials.unload(m);
     }
     if (path) {
         path->destroy_resources();
@@ -389,6 +392,33 @@ void ThumbnailCache::_pose_animation(Guid p_guid)
     rig.pose(local.data());
 }
 
+bool ThumbnailCache::_pose_human(Camera& r_camera)
+{
+    const Skeleton& skeleton = rig.skeleton_data();
+    const int32_t eyes[] = { skeleton.find("eye.L"), skeleton.find("eye.R") };
+    if (eyes[0] == SKELETON_NO_JOINT || eyes[1] == SKELETON_NO_JOINT) return false;
+
+    const vec3 target = vec3(rig._global[eyes[0]][3] + rig._global[eyes[1]][3]) * 0.5f + HUMAN_OFFSET;
+    const vec3 offset(0.0f, 0.0f, 1.0f);
+    r_camera.fov_y = glm::radians(HUMAN_FOV_DEG);
+    r_camera.position = target + offset * HUMAN_DISTANCE;
+    r_camera.rotation = glm::quatLookAt(-offset, vec3(0.0f, 1.0f, 0.0f));
+    r_camera.near_z = HUMAN_DISTANCE * 0.5f;
+    r_camera.far_z = HUMAN_DISTANCE + HUMAN_DEPTH;
+
+    std::vector<JointTransform> local = skeleton.rest;
+    for (const int32_t eye : eyes) {
+        const vec3 look = normalize(r_camera.position - vec3(rig._global[eye][3]));
+        const glm::quat turn(vec3(0.0f, 0.0f, 1.0f), look);
+        const int32_t parent = skeleton.parents[eye];
+        const glm::mat3 m = parent == SKELETON_NO_JOINT ? glm::mat3(1.0f) : glm::mat3(rig._global[parent]);
+        const glm::quat basis = glm::normalize(glm::quat_cast(glm::mat3(normalize(m[0]), normalize(m[1]), normalize(m[2]))));
+        local[eye].rotation = glm::normalize(glm::conjugate(basis) * turn * basis * skeleton.rest[eye].rotation);
+    }
+    rig.pose(local.data());
+    return true;
+}
+
 Guid ThumbnailCache::_clip_preview_mesh(EditorContext& ctx, Guid p_clip)
 {
     const std::filesystem::path file = _asset_file(ctx, p_clip);
@@ -501,6 +531,19 @@ bool ThumbnailCache::_resolve(EditorContext& ctx, Guid p_guid, AssetType p_type,
             r_job.radius = ParticleDocument::radius(asset);
             r_job.particles.push_back(ParticleDocument::single(asset, 0, vec3(0.0f)));
         } break;
+        case AssetType::HUMAN: {
+            if (!ctx.humans || ctx.humans->state(p_guid) != HumanLibrary::State::READY) return false;
+            const std::filesystem::path file = _asset_file(ctx, p_guid);
+            const uint64_t stamp = _stamp(file);
+            const uint64_t mesh_stamp = _stamp(_content_file(ctx, p_guid));
+            if (stamp == STAMP_MISSING || mesh_stamp == STAMP_MISSING || r_job.human.load(file) != Error::OK) return false;
+            key = _mix(_mix(_mix(_mix(key, HUMAN_VERSION), stamp), mesh_stamp), _stamp(_content_file(ctx, BuiltinMeshes::HUMAN_IRIS)));
+            r_job.human.guid = preview_human;
+            r_job.model = preview_mesh;
+            r_job.mesh = p_guid;
+            r_job.materials = HumanLibrary::slots(preview_human);
+            r_job.textures = { BuiltinMeshes::HUMAN_IRIS };
+        } break;
         case AssetType::ANIMATION: {
             uint64_t stamp = STAMP_MISSING;
             const ParsedAnimation* a = _parsed_animation(ctx, p_guid, stamp);
@@ -602,6 +645,7 @@ bool ThumbnailCache::supports(AssetType p_type)
         case AssetType::ANIMATION:
         case AssetType::TEMPLATE:
         case AssetType::PARTICLE:
+        case AssetType::HUMAN:
             return true;
         default:
             return false;
@@ -692,6 +736,11 @@ void ThumbnailCache::_start_next(EditorContext& ctx)
         rig.invalidate();
         rig.refresh(ctx, tmpl || particle ? Guid{} : next.mesh);
         if (next.type == AssetType::ANIMATION) _pose_animation(next.guid);
+        const bool human = next.type == AssetType::HUMAN;
+        if (human && !_pose_human(next.camera)) {
+            e.failed_key = next.key;
+            continue;
+        }
         rig.apply(world, entity);
         vec3 center(0.0f);
         float bounds_radius = next.radius;
@@ -704,11 +753,15 @@ void ThumbnailCache::_start_next(EditorContext& ctx)
         const float yaw = glm::radians(CAMERA_YAW_DEG);
         const float pitch = glm::radians(CAMERA_PITCH_DEG);
         const glm::vec3 offset(std::cos(pitch) * std::sin(yaw), std::sin(pitch), std::cos(pitch) * std::cos(yaw));
-        next.camera.fov_y = fov;
-        next.camera.position = center + offset * distance;
-        next.camera.rotation = glm::quatLookAt(-offset, glm::vec3(0.0f, 1.0f, 0.0f));
-        next.camera.near_z = std::max(distance - radius * 1.5f, distance * 0.01f);
-        next.camera.far_z = distance + radius * 2.0f;
+        if (human) {
+            HumanLibrary::set_materials(r.resources, next.human);
+        } else {
+            next.camera.fov_y = fov;
+            next.camera.position = center + offset * distance;
+            next.camera.rotation = glm::quatLookAt(-offset, glm::vec3(0.0f, 1.0f, 0.0f));
+            next.camera.near_z = std::max(distance - radius * 1.5f, distance * 0.01f);
+            next.camera.far_z = distance + radius * 2.0f;
+        }
 
         if (next.type != AssetType::MESH && !tmpl && !particle) r.resources.mesh_slots.set(next.model, next.mesh, next.materials);
         if (MeshInstanceComponent* mc = world.try_get<MeshInstanceComponent>(entity); mc && mc->mesh != next.model) {
@@ -766,6 +819,7 @@ void ThumbnailCache::_render(EditorContext& ctx)
 {
     Renderer& r = *ctx.renderer;
     render_view.camera = job.camera;
+    render_view.studio = job.type == AssetType::HUMAN;
     render_view.particles = job.particles;
     if (job.warm == 0) {
         render_view.camera_cut_pending = true;

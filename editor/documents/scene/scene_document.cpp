@@ -297,9 +297,13 @@ void SceneDocument::tick(EditorContext& ctx)
     }
     for (int32_t i = 0; i < (int32_t)templates.size();) {
         TemplateDocument& doc = *templates[i];
-        if (!ctx.assets->dirty && !ctx.assets->find(doc.guid)) {
-            close_template(ctx, i, true);
-            continue;
+        if (!ctx.assets->dirty) {
+            const AssetRegistry::Entry* e = ctx.assets->find(doc.guid);
+            if (!e) {
+                close_template(ctx, i, true);
+                continue;
+            }
+            doc.path = e->path;
         }
         doc.tick();
         ++i;

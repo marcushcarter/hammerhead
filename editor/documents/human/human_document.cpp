@@ -2,6 +2,7 @@
 #include <core/project/project.h>
 #include <core/rendering/renderer.h>
 #include <core/scene/components.h>
+#include <editor/assets/asset_registry.h>
 #include <editor/documents/human/panels/human_details_panel.h>
 #include <editor/documents/mesh/mesh_document.h>
 #include <imgui.h>
@@ -30,7 +31,7 @@ Error HumanDocument::create(EditorContext& ctx)
 
 void HumanDocument::destroy(EditorContext& ctx)
 {
-    if (ctx.renderer && _shown && dirty()) HumanLibrary::set_materials(ctx.renderer->resources, saved);
+    if (ctx.renderer && _shown && dirty() && ctx.assets && ctx.assets->find(guid)) HumanLibrary::set_materials(ctx.renderer->resources, saved);
     AssetDocument::destroy(ctx);
 }
 

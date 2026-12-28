@@ -6,6 +6,7 @@
 #include <editor/documents/animation/animation_document.h>
 #include <core/rendering/features/editor/debug_view_list.h>
 #include <editor/assets/asset_field.h>
+#include <editor/assets/asset_registry.h>
 #include <editor/documents/document_manager.h>
 #include <editor/documents/human/human_document.h>
 #include <editor/documents/mesh/mesh_document.h>
@@ -128,6 +129,22 @@ bool ResourceViewerPanel::confirm_discard_all(EditorContext& ctx)
     return true;
 }
 
+static void _keep_face(ResourceViewerPanel::Tab& r_tab, const CharacterIdle& p_idle)
+{
+    r_tab.cycle_expressions = p_idle.cycle_expressions;
+    r_tab.chosen_expression = p_idle.chosen_expression;
+    r_tab.talking = p_idle.talking;
+    r_tab.chosen_breathing = p_idle.face.chosen_breathing;
+}
+
+static void _restore_face(const ResourceViewerPanel::Tab& p_tab, CharacterIdle& r_idle)
+{
+    r_idle.cycle_expressions = p_tab.cycle_expressions;
+    r_idle.chosen_expression = (FaceAnimator::Expression)p_tab.chosen_expression;
+    r_idle.talking = p_tab.talking;
+    r_idle.face.chosen_breathing = p_tab.chosen_breathing;
+}
+
 template <class T>
 static std::unique_ptr<AssetDocument> _make_document()
 {
@@ -178,10 +195,9 @@ bool ResourceViewerPanel::open_document(EditorContext& ctx, ViewerKind p_kind, G
     } else if (p_kind == ViewerKind::MESH) {
         MeshDocument& m = static_cast<MeshDocument&>(*document);
         m.character = tabs[tab].character;
-        m.idle.cycle_expressions = tabs[tab].cycle_expressions;
-        m.idle.chosen_expression = (FaceAnimator::Expression)tabs[tab].chosen_expression;
-        m.idle.talking = tabs[tab].talking;
-        m.idle.face.chosen_breathing = tabs[tab].chosen_breathing;
+        _restore_face(tabs[tab], m.idle);
+    } else if (p_kind == ViewerKind::HUMAN) {
+        _restore_face(tabs[tab], static_cast<HumanDocument&>(*document).idle);
     } else if (p_kind == ViewerKind::PARTICLE) {
         static_cast<ParticleDocument&>(*document).test = tabs[tab].particle;
     }
@@ -205,6 +221,36 @@ void ResourceViewerPanel::release(EditorContext& ctx)
     guid = {};
     path.clear();
     _title.clear();
+}
+
+void ResourceViewerPanel::sync_files(EditorContext& ctx)
+{
+    if (!ctx.assets || ctx.assets->dirty) return;
+    for (size_t i = 0; i < tabs.size();) {
+        Tab& t = tabs[i];
+        const bool current = kind != ViewerKind::NONE && t.guid == guid;
+        std::unique_ptr<AssetDocument>& doc = current ? document : t.document;
+        const AssetRegistry::Entry* e = ctx.assets->find(t.guid);
+        if (!e) {
+            if (doc) doc->destroy(ctx);
+            doc.reset();
+            if (current) _close_current(ctx);
+            tabs.erase(tabs.begin() + (std::ptrdiff_t)i);
+            continue;
+        }
+        if (t.path != e->path) {
+            t.path = e->path;
+            if (doc) {
+                doc->path = e->path;
+                doc->_refresh_title();
+            }
+            if (current) {
+                path = e->path;
+                _title = path.filename().string();
+            }
+        }
+        i++;
+    }
 }
 
 void ResourceViewerPanel::reload(EditorContext& ctx)
@@ -410,7 +456,11 @@ void ResourceViewerPanel::_draw_document_canvas(EditorContext& ctx, ImVec2 p_min
         _draw_particle_strip(ImVec2(p_min.x, p_min.y + header_h));
         return;
     }
-    if (const HumanDocument* h = human(); h && h->status()) _draw_caption(h->status(), p_min, p_max);
+    if (const HumanDocument* h = human()) {
+        if (h->_framed) _draw_human_strip(ImVec2(p_min.x, p_min.y + header_h));
+        if (const char* text = h->status() ? h->status() : h->idle.caption) _draw_caption(text, p_min, p_max);
+        if (h->_framed) return;
+    }
     if (stats || _title.empty()) return;
     ImDrawList* dl = ImGui::GetWindowDrawList();
     dl->PushClipRect(p_min, p_max, true);
@@ -459,6 +509,55 @@ void ResourceViewerPanel::_draw_caption(const char* p_text, ImVec2 p_min, ImVec2
     dl->PopClipRect();
 }
 
+static void _draw_face_buttons(ToolStrip& r_strip, CharacterIdle& r_idle)
+{
+    const char* tooltip = r_idle.face.has_expressions ? "Auto expressions: blend from one face to the next. Right-click to pick a face" : "Auto expressions: this mesh has no matching face shapes";
+    const bool active = r_idle.face.has_expressions && (r_idle.cycle_expressions || r_idle.chosen_expression != FaceAnimator::NEUTRAL);
+    if (r_strip.button("##face_expressions", ICON_FA_FACE_SMILE, tooltip, active, r_idle.face.has_expressions)) {
+        r_idle.cycle_expressions = !r_idle.cycle_expressions;
+        r_idle.chosen_expression = FaceAnimator::NEUTRAL;
+    }
+    ui_menu_push_style();
+    if (r_idle.face.has_expressions && ImGui::BeginPopupContextItem("##expression_menu")) {
+        if (ImGui::MenuItem("Auto", nullptr, r_idle.cycle_expressions)) {
+            r_idle.cycle_expressions = true;
+            r_idle.chosen_expression = FaceAnimator::NEUTRAL;
+        }
+        ImGui::Separator();
+        for (uint32_t e = 0; e < FaceAnimator::EXPRESSION_COUNT; ++e) {
+            if (!ImGui::MenuItem(FaceAnimator::EXPRESSION_NAMES[e], nullptr, !r_idle.cycle_expressions && r_idle.chosen_expression == e)) continue;
+            r_idle.cycle_expressions = false;
+            r_idle.chosen_expression = (FaceAnimator::Expression)e;
+        }
+        ImGui::Separator();
+        if (ImGui::BeginMenu("Breathing")) {
+            int32_t& chosen = r_idle.face.chosen_breathing;
+            if (ImGui::MenuItem("From Face", nullptr, chosen == FaceAnimator::BREATHING_AUTO)) chosen = FaceAnimator::BREATHING_AUTO;
+            ImGui::Separator();
+            for (int32_t l = 0; l < (int32_t)Breathing::LEVEL_COUNT; ++l) {
+                if (ImGui::MenuItem(Breathing::LEVEL_NAMES[l], nullptr, chosen == l)) chosen = l;
+            }
+            ImGui::EndMenu();
+        }
+        ImGui::EndPopup();
+    }
+    ui_menu_pop_style();
+    const char* talk_tooltip = r_idle.face.has_mouth ? "Talk: says a line that fits the current face" : "Talk: this mesh has no mouth shapes";
+    if (r_strip.button("##face_talk", ICON_FA_COMMENT, talk_tooltip, r_idle.face.has_mouth && r_idle.talking, r_idle.face.has_mouth)) r_idle.talking = !r_idle.talking;
+}
+
+void ResourceViewerPanel::_draw_human_strip(ImVec2 p_origin)
+{
+    HumanDocument* h = human();
+    const int tab = _find_tab(guid);
+    if (!h || tab < 0) return;
+    ToolStrip strip;
+    strip.begin(p_origin);
+    _draw_face_buttons(strip, h->idle);
+    strip.end();
+    _keep_face(tabs[tab], h->idle);
+}
+
 void ResourceViewerPanel::_draw_mesh_strip(ImVec2 p_origin)
 {
     MeshDocument* m = mesh();
@@ -475,48 +574,12 @@ void ResourceViewerPanel::_draw_mesh_strip(ImVec2 p_origin)
         m->character = true;
     }
     if (m->character) {
-        CharacterIdle& idle = m->idle;
-        const char* tooltip = idle.face.has_expressions ? "Auto expressions: blend from one face to the next. Right-click to pick a face" : "Auto expressions: this mesh has no matching face shapes";
         strip.separator();
-        const bool active = idle.face.has_expressions && (idle.cycle_expressions || idle.chosen_expression != FaceAnimator::NEUTRAL);
-        if (strip.button("##mesh_expressions", ICON_FA_FACE_SMILE, tooltip, active, idle.face.has_expressions)) {
-            idle.cycle_expressions = !idle.cycle_expressions;
-            idle.chosen_expression = FaceAnimator::NEUTRAL;
-        }
-        ui_menu_push_style();
-        if (idle.face.has_expressions && ImGui::BeginPopupContextItem("##expression_menu")) {
-            if (ImGui::MenuItem("Auto", nullptr, idle.cycle_expressions)) {
-                idle.cycle_expressions = true;
-                idle.chosen_expression = FaceAnimator::NEUTRAL;
-            }
-            ImGui::Separator();
-            for (uint32_t e = 0; e < FaceAnimator::EXPRESSION_COUNT; ++e) {
-                if (!ImGui::MenuItem(FaceAnimator::EXPRESSION_NAMES[e], nullptr, !idle.cycle_expressions && idle.chosen_expression == e)) continue;
-                idle.cycle_expressions = false;
-                idle.chosen_expression = (FaceAnimator::Expression)e;
-            }
-            ImGui::Separator();
-            if (ImGui::BeginMenu("Breathing")) {
-                int32_t& chosen = idle.face.chosen_breathing;
-                if (ImGui::MenuItem("From Face", nullptr, chosen == FaceAnimator::BREATHING_AUTO)) chosen = FaceAnimator::BREATHING_AUTO;
-                ImGui::Separator();
-                for (int32_t l = 0; l < (int32_t)Breathing::LEVEL_COUNT; ++l) {
-                    if (ImGui::MenuItem(Breathing::LEVEL_NAMES[l], nullptr, chosen == l)) chosen = l;
-                }
-                ImGui::EndMenu();
-            }
-            ImGui::EndPopup();
-        }
-        ui_menu_pop_style();
-        const char* talk_tooltip = idle.face.has_mouth ? "Talk: says a line that fits the current face" : "Talk: this mesh has no mouth shapes";
-        if (strip.button("##mesh_talk", ICON_FA_COMMENT, talk_tooltip, idle.face.has_mouth && idle.talking, idle.face.has_mouth)) idle.talking = !idle.talking;
+        _draw_face_buttons(strip, m->idle);
     }
     strip.end();
     tabs[tab].character = m->character;
-    tabs[tab].cycle_expressions = m->idle.cycle_expressions;
-    tabs[tab].chosen_expression = m->idle.chosen_expression;
-    tabs[tab].talking = m->idle.talking;
-    tabs[tab].chosen_breathing = m->idle.face.chosen_breathing;
+    _keep_face(tabs[tab], m->idle);
 }
 
 void ResourceViewerPanel::_draw_animation_controls(ToolbarRow& r_bar, float p_reserve)

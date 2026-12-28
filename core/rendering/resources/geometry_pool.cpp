@@ -1336,7 +1336,7 @@ void GeometryPool::require(uint32_t p_id, uint32_t p_frames)
 {
     if (p_id >= streams.size() || !streams[p_id].streamed) return;
     StreamMesh& s = streams[p_id];
-    if (s.required_until < frame_number) _required.push_back(p_id);
+    if (s.required_until == 0) _required.push_back(p_id);
     s.required_until = std::max<uint64_t>(s.required_until, frame_number + p_frames);
 }
 

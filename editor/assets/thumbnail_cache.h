@@ -3,6 +3,7 @@
 #include <core/rendering/render_path/thumbnail_render_path.h>
 #include <core/assets/asset_common.h>
 #include <core/assets/anim.h>
+#include <core/assets/human.h>
 #include <core/assets/material.h>
 #include <core/assets/guid.h>
 #include <core/scene/scene.h>
@@ -36,6 +37,11 @@ struct ThumbnailCache
     static constexpr float CAMERA_PITCH_DEG = 20.0f;
     static constexpr float FRAME_MARGIN = 1.05f;
     static constexpr float ANIMATION_POSE_FRACTION = 0.3f;
+    static constexpr uint32_t HUMAN_VERSION = 2;
+    static constexpr float HUMAN_FOV_DEG = 25.0f;
+    static constexpr float HUMAN_DISTANCE = 0.85f;
+    static constexpr float HUMAN_DEPTH = 1.0f;
+    static constexpr vec3 HUMAN_OFFSET = vec3(0.0f, -0.05f, -0.072f);
 
     enum class JobState : uint8_t { NONE, PREPARED, RENDERING };
     enum class Readiness : uint8_t { READY, WAIT, FAIL };
@@ -69,6 +75,7 @@ struct ThumbnailCache
         std::vector<Guid> textures;
         std::vector<Piece> pieces;
         std::vector<ParticleBatch> particles;
+        HumanAsset human;
         float radius = 0.0f;
         JobState state = JobState::NONE;
         uint64_t frame = 0;
@@ -107,6 +114,7 @@ struct ThumbnailCache
     std::vector<Entity> extras;
     Guid preview_sphere;
     Guid preview_mesh;
+    Guid preview_human;
     RigPreview rig;
 
     std::vector<Retired> retired;
@@ -144,6 +152,7 @@ struct ThumbnailCache
     const ParsedMesh* _parsed_mesh(EditorContext& ctx, Guid p_guid, uint64_t& r_stamp);
     const ParsedAnimation* _parsed_animation(EditorContext& ctx, Guid p_guid, uint64_t& r_stamp);
     void _pose_animation(Guid p_guid);
+    bool _pose_human(Camera& r_camera);
     Guid _clip_preview_mesh(EditorContext& ctx, Guid p_clip);
     std::filesystem::path _asset_file(EditorContext& ctx, Guid p_guid) const;
     std::filesystem::path _content_file(EditorContext& ctx, Guid p_guid) const;
