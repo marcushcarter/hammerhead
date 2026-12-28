@@ -34,8 +34,8 @@ bool gbuffer_has_payload(uint p_model) { return p_model >= GB_MODEL_EYE && p_mod
 bool gbuffer_scatters(uint p_model) { return p_model == GB_MODEL_EYE || p_model == GB_MODEL_SKIN; }
 
 const float GB_EYE_RADIUS_MAX = 2.0;
-const float GB_EYE_LIMBUS_IN = 0.92;
-const float GB_EYE_LIMBUS_OUT = 1.04;
+const float GB_EYE_LIMBUS_IN = 0.90;
+const float GB_EYE_LIMBUS_OUT = 1.08;
 
 float gbuffer_eye_iris(float p_radius) { return 1.0 - smoothstep(GB_EYE_LIMBUS_IN, GB_EYE_LIMBUS_OUT, p_radius); }
 

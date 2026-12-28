@@ -47,6 +47,8 @@ struct MaterialParams
     float lid_shadow = 1.0f;
     float vein_softness = 0.45f;
     float corner_redness = 1.0f;
+    float wetness = 0.4f;
+    float cornea_bulge = 0.0f;
 
     Guid flow_texture;
     Guid anisotropy_texture;

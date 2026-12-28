@@ -40,7 +40,7 @@ struct BuiltinMeshes
     static constexpr Guid HUMAN_PORES = { 0x48554D414E000107ull };
 
     static constexpr HumanTexture HUMAN_TEXTURES[] = {
-        { HUMAN_IRIS, L"IRIS_PNG", "iris", TextureUsage::COLOR, 2 },
+        { HUMAN_IRIS, L"IRIS_PNG", "iris", TextureUsage::COLOR, 3 },
         { HUMAN_FACE_MASK, L"FACE_MASK_PNG", "face_mask", TextureUsage::LINEAR, 1 },
         { HUMAN_TEETH_COLOR, L"TEETH_COLOR_PNG", "teeth_color", TextureUsage::COLOR, 1 },
         { HUMAN_TEETH_NORMAL, L"TEETH_NORMAL_PNG", "teeth_normal", TextureUsage::NORMAL, 1 },

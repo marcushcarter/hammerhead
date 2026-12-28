@@ -117,7 +117,14 @@ std::vector<Material> HumanLibrary::materials(const HumanAsset& p_asset)
             m.pore_texture = BuiltinMeshes::HUMAN_PORES;
             m.pore_tiles = s.pore_tiles;
         }
-        if (s.model == ShadingModel::EYE) m.iris_color = p_asset.eye_color;
+        if (s.model != ShadingModel::EYE) continue;
+        m.cast_shadows = false;
+        m.iris_color = p_asset.eye_color;
+        m.iris_depth = 0.56f;
+        m.cornea_bulge = 1.0f;
+        m.cornea_roughness = 0.02f;
+        m.sclera_roughness = 0.05f;
+        m.vein_softness = 0.15f;
     }
     return out;
 }

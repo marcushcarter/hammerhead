@@ -52,6 +52,7 @@ struct ResourceViewerPanel : Panel
     std::vector<Tab> tabs;
     const EditorSelection* _seen_from = nullptr;
     uint64_t _seen_selection = 0;
+    bool portrait_light = false;
     bool scrubbing = false;
     bool was_playing = false;
 

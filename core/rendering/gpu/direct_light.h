@@ -39,7 +39,7 @@ struct DirectLight
     uint32_t studio_specular = UINT32_MAX;
     uint32_t studio_sampler = UINT32_MAX;
     vec3 rim_direction = vec3(0.0f, -1.0f, 0.0f);
-    float _pad_rim = 0.0f;
+    float studio_fill = 1.0f;
     vec3 rim_illuminance = vec3(0.0f);
     float sky_hidden = 0.0f;
     vec4 studio_harmonics[STUDIO_HARMONICS] = {};

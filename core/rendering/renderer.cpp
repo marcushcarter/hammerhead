@@ -1131,7 +1131,7 @@ void Renderer::_frame_build(RenderView& r_view, const Scene& p_world)
         light.sky_hidden = r_view.hide_sky ? 1.0f : 0.0f;
         frame.studio = r_view.studio && !r_view.dev && resources.studio.ready(*dd);
         if (frame.studio) {
-            resources.studio.apply(light);
+            resources.studio.apply(light, r_view.portrait);
             frame.camera.pre_exposure = 1.0f;
         }
         r_view.prev_pre_exposure = frame.camera.pre_exposure > 0.0f ? frame.camera.pre_exposure : 1.0f;

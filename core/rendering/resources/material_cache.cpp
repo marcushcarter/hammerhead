@@ -114,7 +114,7 @@ GPUMaterial MaterialCache::_build(const Material& p_material, const TextureCache
     g.mask_tex = tex(m.mask_texture);
     g.base_tex = tex(m.base_color_texture);
     if (eye) {
-        g.model_color = instance_tint(vec4(m.iris_color, 1.0f));
+        g.model_color = instance_tint(vec4(m.iris_color, m.wetness));
         g.model_data = packUnorm2x16(vec2(m.iris_center_u, m.iris_center_v));
         g.model_params = packUnorm4x8(vec4(m.iris_radius, m.iris_depth, m.pupil_size, m.cornea_roughness));
         g.model_extra = packUnorm4x8(vec4(m.iris_caustic, m.lid_shadow, m.vein_softness, m.corner_redness));
@@ -145,7 +145,7 @@ GPUMaterial MaterialCache::_build(const Material& p_material, const TextureCache
         g.roughness_tex = m.has_roughness() ? tex(m.roughness_texture) : TEXTURE_NONE;
         g.metallic_tex = metallic && m.metallic > 0.0f ? tex(m.metallic_texture) : skin && m.pore_scale > 0.0f ? tex(m.pore_texture) : TEXTURE_NONE;
         g.ao_tex = m.ao_scale > 0.0f ? tex(m.ao_texture) : TEXTURE_NONE;
-        g.surface = material_surface(eye ? m.sclera_roughness : m.roughness, metallic ? m.metallic : hair ? m.anisotropy : skin ? m.pore_scale : 0.0f, m.ao_scale, m.normal_scale);
+        g.surface = material_surface(eye ? m.sclera_roughness : m.roughness, metallic ? m.metallic : hair ? m.anisotropy : skin ? m.pore_scale : eye ? m.cornea_bulge : 0.0f, m.ao_scale, m.normal_scale);
     }
     const bool surface_maps = (foliage && g.model_data != TEXTURE_NONE) || g.normal_tex != TEXTURE_NONE || g.roughness_tex != TEXTURE_NONE || g.metallic_tex != TEXTURE_NONE || g.ao_tex != TEXTURE_NONE;
     g.alpha_cutoff = m.alpha_cutoff;

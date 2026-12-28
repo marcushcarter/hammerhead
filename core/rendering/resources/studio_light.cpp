@@ -13,6 +13,13 @@ static constexpr float RIM_YAW = 148.0f;
 static constexpr float RIM_PITCH = 24.0f;
 static constexpr vec3 RIM_COLOR = vec3(0.86f, 0.95f, 1.0f) * 4.0f;
 
+static constexpr float PORTRAIT_YAW = -52.0f;
+static constexpr float PORTRAIT_PITCH = 30.0f;
+static constexpr float PORTRAIT_ANGULAR_RADIUS = 0.2f;
+static constexpr vec3 PORTRAIT_COLOR = vec3(1.0f, 0.945f, 0.885f) * 7.0f;
+static constexpr float PORTRAIT_RIM = 0.3f;
+static constexpr float PORTRAIT_FILL = 0.16f;
+
 struct StudioHeader
 {
     uint32_t background_size;
@@ -79,19 +86,20 @@ void StudioLight::shutdown(drivers::DeviceDriverVulkan& r_dd)
     _failed = false;
 }
 
-void StudioLight::apply(DirectLight& r_light) const
+void StudioLight::apply(DirectLight& r_light, bool p_portrait) const
 {
-    r_light.direction = -_to_light(KEY_YAW, KEY_PITCH);
-    r_light.angular_radius = KEY_ANGULAR_RADIUS;
-    r_light.illuminance = KEY_COLOR;
+    r_light.direction = p_portrait ? -_to_light(PORTRAIT_YAW, PORTRAIT_PITCH) : -_to_light(KEY_YAW, KEY_PITCH);
+    r_light.angular_radius = p_portrait ? PORTRAIT_ANGULAR_RADIUS : KEY_ANGULAR_RADIUS;
+    r_light.illuminance = p_portrait ? PORTRAIT_COLOR : KEY_COLOR;
+    r_light.studio_fill = p_portrait ? PORTRAIT_FILL : 1.0f;
     r_light.light_scale = 1.0f;
     r_light.studio = 1;
     r_light.studio_background = background.bindless_sampled;
     r_light.studio_specular = specular.bindless_sampled;
     r_light.studio_sampler = sampler.bindless_sampler;
     r_light.rim_direction = -_to_light(RIM_YAW, RIM_PITCH);
-    r_light.rim_illuminance = RIM_COLOR;
-    std::memcpy(r_light.studio_harmonics, harmonics, sizeof(harmonics));
+    r_light.rim_illuminance = p_portrait ? RIM_COLOR * PORTRAIT_RIM : RIM_COLOR;
+    for (uint32_t i = 0; i < STUDIO_HARMONICS; i++) r_light.studio_harmonics[i] = harmonics[i] * r_light.studio_fill;
 }
 
 }

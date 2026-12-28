@@ -34,7 +34,7 @@ vec2 studio_oct_encode(vec3 p_dir) {
 }
 
 vec3 studio_sample(DirectLightBuffer p_light, uint p_texture, vec3 p_dir, float p_lod) {
-    return textureLod(sampler2D(u_sky_textures[nonuniformEXT(p_texture)], u_sky_samplers[nonuniformEXT(p_light.studio_sampler)]), studio_oct_encode(p_dir), p_lod).rgb;
+    return textureLod(sampler2D(u_sky_textures[nonuniformEXT(p_texture)], u_sky_samplers[nonuniformEXT(p_light.studio_sampler)]), studio_oct_encode(p_dir), p_lod).rgb * p_light.studio_fill;
 }
 
 vec3 studio_ambient(DirectLightBuffer p_light, vec3 p_n) {

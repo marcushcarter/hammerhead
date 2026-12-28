@@ -307,8 +307,9 @@ void ResourceViewerPanel::prepare_view(EditorContext& ctx)
     const uint32_t debug_view = settings ? (uint32_t)std::clamp(settings->debug_view, 0, DEBUG_VIEW_COUNT - 1) : 0u;
 
     const bool studio = (mesh() && mesh()->_character_shown) || (human() && human()->_framed);
-    if (target.studio != studio) target.camera_cut_pending = true;
+    if (target.studio != studio || target.portrait != portrait_light) target.camera_cut_pending = true;
     target.studio = studio;
+    target.portrait = portrait_light;
     target.motion_blur = 0.0f;
     settings_apply_dev(DEBUG_VIEWS[debug_view].dev, target);
     if (ParticleDocument* p = particle()) p->show_state = settings && settings->overlay(ViewOverlay::PARTICLES);
@@ -546,6 +547,11 @@ static void _draw_face_buttons(ToolStrip& r_strip, CharacterIdle& r_idle)
     if (r_strip.button("##face_talk", ICON_FA_COMMENT, talk_tooltip, r_idle.face.has_mouth && r_idle.talking, r_idle.face.has_mouth)) r_idle.talking = !r_idle.talking;
 }
 
+static void _draw_light_button(ToolStrip& r_strip, bool& r_portrait)
+{
+    if (r_strip.button("##portrait_light", ICON_FA_LIGHTBULB, "Portrait light: one big soft light from the side, dark surroundings", r_portrait)) r_portrait = !r_portrait;
+}
+
 void ResourceViewerPanel::_draw_human_strip(ImVec2 p_origin)
 {
     HumanDocument* h = human();
@@ -554,6 +560,7 @@ void ResourceViewerPanel::_draw_human_strip(ImVec2 p_origin)
     ToolStrip strip;
     strip.begin(p_origin);
     _draw_face_buttons(strip, h->idle);
+    _draw_light_button(strip, portrait_light);
     strip.end();
     _keep_face(tabs[tab], h->idle);
 }
@@ -576,6 +583,7 @@ void ResourceViewerPanel::_draw_mesh_strip(ImVec2 p_origin)
     if (m->character) {
         strip.separator();
         _draw_face_buttons(strip, m->idle);
+        _draw_light_button(strip, portrait_light);
     }
     strip.end();
     tabs[tab].character = m->character;

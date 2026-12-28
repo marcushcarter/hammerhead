@@ -49,6 +49,13 @@ float brdf_specular_occlusion(float p_n_dot_v, float p_visibility, float p_rough
     return clamp(pow(p_n_dot_v + p_visibility, exp2(-16.0 * p_roughness - 1.0)) - 1.0 + p_visibility, 0.0, 1.0);
 }
 
+vec3 brdf_color_ao(float p_open, vec3 p_albedo) {
+    const vec3 a = 2.0404 * p_albedo - 0.3324;
+    const vec3 b = -4.7951 * p_albedo + 0.6417;
+    const vec3 c = 2.7552 * p_albedo + 0.6903;
+    return max(vec3(p_open), ((p_open * a + b) * p_open + c) * p_open);
+}
+
 vec3 brdf_sample_half(vec3 p_n, float p_alpha, float p_u, float p_v) {
     const float a2 = p_alpha * p_alpha;
     const float phi = 2.0 * BRDF_PI * p_u;

@@ -37,7 +37,7 @@ struct ThumbnailCache
     static constexpr float CAMERA_PITCH_DEG = 20.0f;
     static constexpr float FRAME_MARGIN = 1.05f;
     static constexpr float ANIMATION_POSE_FRACTION = 0.3f;
-    static constexpr uint32_t HUMAN_VERSION = 2;
+    static constexpr uint32_t HUMAN_VERSION = 4;
     static constexpr float HUMAN_FOV_DEG = 25.0f;
     static constexpr float HUMAN_DISTANCE = 0.85f;
     static constexpr float HUMAN_DEPTH = 1.0f;

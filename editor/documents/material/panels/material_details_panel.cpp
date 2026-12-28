@@ -59,6 +59,8 @@ static bool _eye(Material& r_m)
     changed |= ImGui::SliderFloat("Iris Caustic", &r_m.iris_caustic, 0.0f, 1.0f);
     changed |= ImGui::SliderFloat("Cornea Roughness", &r_m.cornea_roughness, 0.0f, 1.0f);
     changed |= ImGui::SliderFloat("Sclera Roughness", &r_m.sclera_roughness, 0.0f, 1.0f);
+    changed |= ImGui::SliderFloat("Cornea Bulge", &r_m.cornea_bulge, 0.0f, 1.0f);
+    changed |= ImGui::SliderFloat("Wetness", &r_m.wetness, 0.0f, 1.0f);
     changed |= ImGui::SliderFloat("Vein Softness", &r_m.vein_softness, 0.0f, 1.0f);
     changed |= ImGui::SliderFloat("Corner Redness", &r_m.corner_redness, 0.0f, 1.0f);
     changed |= ImGui::SliderFloat("Lid Shadow", &r_m.lid_shadow, 0.0f, 1.0f);

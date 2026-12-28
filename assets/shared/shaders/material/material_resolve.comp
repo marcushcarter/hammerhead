@@ -350,10 +350,11 @@ bool resolve_surface(uint p_vis, vec2 p_ndc, vec3 p_dir, vec3 p_ddx, vec3 p_ddy,
             const vec2 uv_dy = d1 * bary_dy.x + d2 * bary_dy.y;
             request_texture(m.mask_tex, uv_dx, uv_dy);
             if (model == MODEL_EYE) {
-                const float side = d1.x * d2.y - d2.x * d1.y < 0.0 ? -1.0 : 1.0;
-                const EyeSurface eye = eye_surface(m, uv, uv_dx, uv_dy, normalize(p_dir), side_n, (e1 * d2.y - e2 * d1.y) * side, (e2 * d1.x - e1 * d2.x) * side);
+                const EyeSurface eye = eye_surface(m, EyeTriangle(uv0, uv1, uv2, e1, e2), uv, uv_dx, uv_dy, normalize(p_dir), side_n);
                 r_s.albedo *= eye.albedo;
+                r_s.normal = eye.normal;
                 r_s.roughness = eye.roughness;
+                r_s.metallic = eye.fiber * 0.5 + 0.5;
                 r_s.model_value = unpackUnorm4x8(m.model_extra).x;
                 r_s.custom = eye.custom;
                 eye_ao = eye.ao;

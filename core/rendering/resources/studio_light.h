@@ -19,7 +19,7 @@ struct StudioLight
     Error _load(drivers::DeviceDriverVulkan& r_dd);
     bool ready(drivers::DeviceDriverVulkan& r_dd);
     void shutdown(drivers::DeviceDriverVulkan& r_dd);
-    void apply(DirectLight& r_light) const;
+    void apply(DirectLight& r_light, bool p_portrait) const;
 };
 
 }
