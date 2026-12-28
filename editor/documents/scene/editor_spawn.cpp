@@ -16,6 +16,7 @@ namespace hh {
 static bool _mesh_skinned(EditorContext& ctx, Guid p_mesh)
 {
     if (!ctx.project || !p_mesh.valid()) return false;
+    if (const AssetRegistry::Entry* asset = ctx.assets ? ctx.assets->find(p_mesh) : nullptr; asset && asset->type == AssetType::HUMAN) return true;
     MeshRig rig;
     return mesh_read_rig(ctx.project->content_path(p_mesh), rig);
 }

@@ -8,8 +8,9 @@ namespace hh {
 
 void HumanDetailsPanel::draw_contents(EditorContext& ctx)
 {
-    (void)ctx;
-    if (!tab || !ui_category("Info")) return;
+    if (!tab) return;
+    if (ui_category("Eyes") && ImGui::ColorEdit3("Color", &tab->asset.eye_color.x, ImGuiColorEditFlags_NoInputs)) tab->apply(ctx);
+    if (!ui_category("Info")) return;
     const MeshStats& s = tab->mesh_stats;
     tab->draw_info();
     ImGui::Text("Base Human: %u", tab->asset.base);

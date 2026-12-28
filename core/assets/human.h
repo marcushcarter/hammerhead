@@ -3,6 +3,7 @@
 #include <core/base/error.h>
 #include <cstdint>
 #include <filesystem>
+#include <glm/vec3.hpp>
 
 namespace hh {
 
@@ -13,6 +14,9 @@ struct HumanAsset
 
     Guid guid;
     uint32_t base = BASE;
+    glm::vec3 eye_color = glm::vec3(0.45f, 0.32f, 0.20f);
+
+    bool operator==(const HumanAsset&) const = default;
 
     Error load(const std::filesystem::path& p_path);
     Error save(const std::filesystem::path& p_path) const;

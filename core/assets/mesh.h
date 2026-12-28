@@ -133,7 +133,8 @@ struct MeshPayloadHeader
     uint32_t section_count;
     uint32_t morph_count;
     uint32_t hair_tri_count;
-    uint32_t _pad[3];
+    uint32_t source_revision;
+    uint32_t _pad[2];
     vec3 pos_min, pos_extent;
     vec2 uv_min, uv_extent;
     vec4 bounds_sphere;

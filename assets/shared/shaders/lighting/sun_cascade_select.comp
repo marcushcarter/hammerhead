@@ -89,6 +89,10 @@ void main() {
         const uint skinned_lod = skin_view_split(skin) ? SKIN_SLOT_NONE : skin_cached_lod(skin_cache, skin);
         if (skinned_lod != SKIN_SLOT_NONE) {
             lod_index = skinned_lod;
+            body_want = skinned_lod;
+            body_index = skinned_lod;
+        }
+        if (skinned_lod != SKIN_SLOT_NONE && pc.light.studio == 0u) {
             const uint shadow_lod = skin_shadow_lod(skin_cache, skin);
             body_want = min(shadow_lod != SKIN_SLOT_NONE ? skinned_lod + 1u : max(skinned_lod + 1u, want), mesh.lod_count - 1u);
             if (want < body_want && (pc.geometry.lods.data[mesh.lod_base + body_want].flags & LOD_FLAG_PROXY) != 0u) body_want = skinned_lod;

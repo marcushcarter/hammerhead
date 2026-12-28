@@ -20,6 +20,7 @@ struct ContentCooker
     static void _cook_file(const Project& p_project, const std::filesystem::path& p_source, AssetType p_type, Result& r_result);
     static void _cook_copy(const Project& p_project, const std::filesystem::path& p_source, const char* p_extension, Result& r_result);
 
+    static void _cook_human(const Project& p_project, const std::filesystem::path& p_source, Result& r_result);
     static void _cook_particle(const Project& p_project, const std::filesystem::path& p_source, Result& r_result);
 
     static Result cook(const Project& p_project);

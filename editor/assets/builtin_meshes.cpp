@@ -1,8 +1,10 @@
 #include <editor/assets/builtin_meshes.h>
 #include <editor/assets/import/mesh_cooker.h>
+#include <editor/assets/import/texture_cooker.h>
 #include <core/assets/asset_common.h>
 #include <core/assets/mesh.h>
 #include <core/io/embedded_resource.h>
+#include <core/io/file_io.h>
 #include <core/io/path.h>
 #include <core/base/jobs.h>
 #include <core/base/error.h>
@@ -93,11 +95,6 @@ bool BuiltinMeshes::ensure_sphere()
 
 static std::atomic<BuiltinMeshes::State> _human_state{ BuiltinMeshes::State::IDLE };
 
-static bool _current(const std::filesystem::path& p_bin, Guid p_guid)
-{
-    AssetHeader ah{};
-    return read_asset_header(p_bin, ah) && ah.type == AssetType::MESH && ah.version == MESH_VERSION && ah.guid == p_guid;
-}
 
 std::filesystem::path BuiltinMeshes::human_bin()
 {
@@ -106,7 +103,45 @@ std::filesystem::path BuiltinMeshes::human_bin()
     return Paths::local_data(L"builtin") / name;
 }
 
-bool BuiltinMeshes::cook_human()
+std::filesystem::path BuiltinMeshes::human_iris_bin()
+{
+    char name[40];
+    std::snprintf(name, sizeof(name), "human_iris_r%u.bin", HUMAN_IRIS_REVISION);
+    return Paths::local_data(L"builtin") / name;
+}
+
+static bool _mesh_ready()
+{
+    AssetHeader ah{};
+    return read_asset_header(BuiltinMeshes::human_bin(), ah) && ah.type == AssetType::MESH && ah.version == MESH_VERSION && ah.guid == BuiltinMeshes::HUMAN;
+}
+
+static bool _iris_ready()
+{
+    AssetHeader ah{};
+    return read_asset_header(BuiltinMeshes::human_iris_bin(), ah) && ah.type == AssetType::TEXTURE && ah.version == ASSET_VERSION && ah.guid == BuiltinMeshes::HUMAN_IRIS;
+}
+
+static bool _cook_iris()
+{
+    const EmbeddedResource::Blob blob = EmbeddedResource::load(L"IRIS_PNG");
+    if (!blob) {
+        log_write("BuiltinMeshes: the iris texture is missing from this build");
+        return false;
+    }
+    TextureCooker::Job job;
+    job.content_bin = BuiltinMeshes::human_iris_bin();
+    job.source = std::filesystem::path(job.content_bin).replace_extension(".png");
+    job.dst_texture_asset = std::filesystem::path(job.content_bin).replace_extension(".texture");
+    job.guid = BuiltinMeshes::HUMAN_IRIS;
+    std::error_code ec;
+    std::filesystem::create_directories(job.content_bin.parent_path(), ec);
+    if (write_file_atomic(job.source, blob.data, blob.size) && TextureCooker::_cook(job) == Error::OK) return true;
+    log_write("BuiltinMeshes: iris texture cook failed");
+    return false;
+}
+
+static bool _cook_human_mesh()
 {
     const EmbeddedResource::Blob blob = EmbeddedResource::load(L"DEFAULT_HUMAN_GLB");
     if (!blob) {
@@ -127,9 +162,9 @@ bool BuiltinMeshes::cook_human()
         return false;
     }
     job.source = "builtin://human";
-    job.content_bin = human_bin();
+    job.content_bin = BuiltinMeshes::human_bin();
     job.dst_mesh_asset = std::filesystem::path(job.content_bin).replace_extension(".mesh");
-    job.guid = HUMAN;
+    job.guid = BuiltinMeshes::HUMAN;
     job.skeleton_data = &skeleton;
     if (MeshCooker::cook_scene(job, scene) != Error::OK) {
         log_write("BuiltinMeshes: human cook failed");
@@ -138,10 +173,20 @@ bool BuiltinMeshes::cook_human()
     return true;
 }
 
+bool BuiltinMeshes::human_ready()
+{
+    return _mesh_ready() && _iris_ready();
+}
+
+bool BuiltinMeshes::cook_human()
+{
+    return (_iris_ready() || _cook_iris()) && (_mesh_ready() || _cook_human_mesh());
+}
+
 BuiltinMeshes::State BuiltinMeshes::request_human()
 {
     if (_human_state != State::IDLE) return _human_state;
-    if (_current(human_bin(), HUMAN)) {
+    if (human_ready()) {
         _human_state = State::READY;
         return State::READY;
     }

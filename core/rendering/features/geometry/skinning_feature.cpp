@@ -1,3 +1,4 @@
+#include <cfloat>
 #include <core/rendering/features/geometry/skinning_feature.h>
 #include <core/rendering/view/render_view.h>
 #include <core/rendering/gpu/skin.h>
@@ -62,6 +63,7 @@ void SkinningFeature::_create_skin_select_pass()
             const vec4& sphere = frame.sun_cascade_sphere[c];
             if (frame.sun_cascade_render[c]) pc.shadow_range = std::max(pc.shadow_range, length(vec3(sphere) - vec3(frame.camera.position)) + sphere.w);
         }
+        if (frame.studio) pc.shadow_range = -FLT_MAX;
 
         cl.dd->command_bind_pipeline(cl.cmd, skin_select_pipe);
         cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);

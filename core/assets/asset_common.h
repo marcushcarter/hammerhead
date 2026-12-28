@@ -78,6 +78,11 @@ inline std::string_view asset_type_section(AssetType p_type)
     }
 }
 
+inline bool asset_type_accepts(AssetType p_field, AssetType p_asset)
+{
+    return p_field == p_asset || (p_field == AssetType::MESH && p_asset == AssetType::HUMAN);
+}
+
 struct AssetInfo
 {
     uint32_t version = 0;

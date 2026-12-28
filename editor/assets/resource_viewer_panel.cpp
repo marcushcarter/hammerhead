@@ -380,7 +380,10 @@ void ResourceViewerPanel::_draw_document_canvas(EditorContext& ctx, ImVec2 p_min
     ctx.renderer->request_size((uint32_t)ImClamp(size.x, 1.0f, 8192.0f), (uint32_t)ImClamp(size.y, 1.0f, 8192.0f));
 
     debug_draw().clear();
-    if (const RigPreview* r = rig(); r && settings && settings->overlay(ViewOverlay::BONES)) r->draw_bones(debug_draw());
+    if (settings && settings->overlay(ViewOverlay::BONES)) {
+        if (const HumanDocument* h = human()) h->draw_bones(debug_draw());
+        else if (const RigPreview* r = rig()) r->draw_bones(debug_draw());
+    }
     if (doc.viewport.debug_lines) doc.viewport.debug_lines(debug_draw());
 
     RenderView& main_view = ctx.renderer->main_view;

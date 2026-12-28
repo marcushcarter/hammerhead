@@ -688,7 +688,7 @@ void ScenePanel::_asset_drop(EditorContext& ctx, Entity p_target)
     if (!peek) return;
     const AssetDragPayload& asset = *(const AssetDragPayload*)peek->Data;
     const bool tmpl = asset.type == AssetType::TEMPLATE && !ctx.template_doc;
-    if (!asset.guid.valid() || (!tmpl && asset.type != AssetType::MESH)) return;
+    if (!asset.guid.valid() || (!tmpl && !asset_type_accepts(AssetType::MESH, asset.type))) return;
     if (!ImGui::AcceptDragDropPayload(AssetDragPayload::TYPE)) return;
     Entity parent = p_target;
     if (parent == ENTITY_NULL && ctx.template_doc) parent = ctx.scene->find(ctx.template_doc->root);

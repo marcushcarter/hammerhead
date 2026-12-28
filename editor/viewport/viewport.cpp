@@ -563,7 +563,7 @@ void Viewport::_asset_drop(EditorContext& ctx, ImVec2 p_pos, ImVec2 p_size)
     if (const ImGuiPayload* peek = ImGui::AcceptDragDropPayload(AssetDragPayload::TYPE, ImGuiDragDropFlags_AcceptPeekOnly)) {
         const AssetDragPayload& asset = *(const AssetDragPayload*)peek->Data;
         const bool template_ok = asset.type == AssetType::TEMPLATE && !ctx.template_doc;
-        const bool mesh = asset.type == AssetType::MESH;
+        const bool mesh = asset_type_accepts(AssetType::MESH, asset.type);
         if ((mesh || template_ok) && asset.guid.valid()) {
             const ImVec2 mouse = ImGui::GetMousePos();
             const float u = std::clamp((mouse.x - p_pos.x) / p_size.x, 0.0f, 1.0f);

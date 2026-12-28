@@ -17,7 +17,6 @@ struct RigPreview
 {
     static constexpr double POLL_S = 1.0;
 
-    std::filesystem::path source;
     MeshRig rig;
     std::vector<std::string> morph_names;
     std::vector<float> morph_weights;

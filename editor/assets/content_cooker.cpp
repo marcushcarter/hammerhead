@@ -1,4 +1,7 @@
 #include <editor/assets/content_cooker.h>
+#include <core/assets/human.h>
+#include <editor/assets/builtin_meshes.h>
+#include <editor/assets/human_library.h>
 #include <core/assets/particle.h>
 #include <core/assets/particle_program.h>
 #include <core/assets/material.h>
@@ -130,6 +133,26 @@ void ContentCooker::_cook_particle(const Project& p_project, const std::filesyst
     else r_result.cooked++;
 }
 
+void ContentCooker::_cook_human(const Project& p_project, const std::filesystem::path& p_source, Result& r_result)
+{
+    HumanAsset human;
+    if (human.load(p_source) != Error::OK || !human.guid.valid() || human.base != HumanAsset::BASE) {
+        log_write("Cook: couldn't read '%s'.", p_source.string().c_str());
+        r_result.failed++;
+        return;
+    }
+    const bool ready = HumanLibrary::cooked(p_project, human.guid) || BuiltinMeshes::human_ready() || BuiltinMeshes::cook_human();
+    const HumanLibrary::Cook cooked = ready ? HumanLibrary::cook(p_project, human) : HumanLibrary::Cook::FAILED;
+    if (cooked == HumanLibrary::Cook::FAILED) {
+        log_write("Cook: couldn't build '%s'.", p_source.string().c_str());
+        r_result.failed++;
+    } else if (cooked == HumanLibrary::Cook::CURRENT) {
+        r_result.current++;
+    } else {
+        r_result.cooked++;
+    }
+}
+
 ContentCooker::Result ContentCooker::cook(const Project& p_project)
 {
     Result result;
@@ -145,6 +168,7 @@ ContentCooker::Result ContentCooker::cook(const Project& p_project)
         else if (ext == TemplateLibrary::EXTENSION) _cook_copy(p_project, it->path(), TemplateLibrary::EXTENSION, result);
         else if (ext == LocomotionSet::EXTENSION) _cook_copy(p_project, it->path(), LocomotionSet::EXTENSION, result);
         else if (ext == ParticleAsset::EXTENSION) _cook_particle(p_project, it->path(), result);
+        else if (ext == HumanAsset::EXTENSION) _cook_human(p_project, it->path(), result);
     }
     if (ec) {
         log_write("Cook: couldn't scan '%s' (%s).", p_project.assets_dir.string().c_str(), ec.message().c_str());

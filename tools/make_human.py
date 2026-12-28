@@ -74,7 +74,7 @@ def load_ict(folder, cache):
                         faces.append([int(x[0]) - 1 for x in t])
                         face_uv.append([int(x[1]) - 1 for x in t])
                         slot.append(len(slots) - 1)
-        with open(os.path.join(folder, "vertex_indices.json")) as file:
+        with open(os.path.join(ict_folder, "vertex_indices.json")) as file:
             names = json.load(file)["expressions"]
         v = read_vertices(neutral)
         with ProcessPoolExecutor(min(6, os.cpu_count() or 1)) as pool:
@@ -271,7 +271,7 @@ def shape_name(name):
     return name.replace("_L", "Left").replace("_R", "Right")
 
 
-def build(ict_folder, cache, out_path):
+def build(ict_folder, cache, out_path, points_path=None):
     body = load_anny(cache)
     head = load_ict(ict_folder, cache)
 
@@ -457,6 +457,15 @@ def build(ict_folder, cache, out_path):
     eye_f = np.concatenate(eye_f)
     add_mesh("Eyes", [primitive(glb, "Eyes", np.concatenate(eye_v), np.concatenate(eye_n), eye_f, eye_f, np.concatenate(eye_uv),
                                 np.concatenate(eye_j), np.tile([1.0, 0, 0, 0], (at, 1)), None)])
+    if points_path:
+        with open(os.path.join(ict_folder, "vertex_indices.json")) as file:
+            marks = np.array(json.load(file)["idx_to_landmark_verts"])
+        with open(points_path, "w", newline="\n") as file:
+            file.write("#pragma once\n#include <glm/vec3.hpp>\n\nnamespace hh {\n\nstruct HumanFacePoint\n{\n    glm::vec3 position;\n    glm::vec3 normal;\n};\n\n")
+            file.write("static constexpr HumanFacePoint HUMAN_FACE_POINTS[] = {\n")
+            for p, n in zip(v[marks], normals[marks]):
+                file.write("    { { %.5ff, %.5ff, %.5ff }, { %.3ff, %.3ff, %.3ff } },\n" % (*p, *n))
+            file.write("};\n\n}\n")
     glb.write(out_path)
 
     edge = v[strip]
@@ -472,6 +481,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("ict", help="ICT-FaceKit/FaceXModel folder")
     parser.add_argument("out", help="output .glb")
+    parser.add_argument("--points", help="output header with the 68 face landmarks")
     parser.add_argument("--cache", default=".", help="folder for converted source data")
     args = parser.parse_args()
-    build(args.ict, args.cache, args.out)
+    build(args.ict, args.cache, args.out, args.points)

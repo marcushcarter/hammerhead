@@ -1,6 +1,7 @@
 #include <editor/assets/asset_references.h>
 #include <editor/application/editor_context.h>
 #include <editor/assets/asset_registry.h>
+#include <editor/assets/human_library.h>
 #include <editor/assets/import/icon_cooker.h>
 #include <editor/documents/document_manager.h>
 #include <editor/documents/scene/scene_document.h>
@@ -286,6 +287,7 @@ bool delete_replaced_asset(EditorContext& ctx, Guid p_guid)
     if (ctx.renderer) {
         switch (type) {
             case AssetType::TEXTURE: ctx.renderer->resources.textures.unload(p_guid); break;
+            case AssetType::HUMAN: HumanLibrary::unload(ctx.renderer->resources, p_guid); break;
             case AssetType::MESH: ctx.renderer->resources.geometry.unload(p_guid); ctx.renderer->resources.skeletons.unload(p_guid); ctx.renderer->resources.mesh_slots.unload(p_guid); break;
             case AssetType::MATERIAL: ctx.renderer->resources.materials.unload(p_guid); break;
             default: break;

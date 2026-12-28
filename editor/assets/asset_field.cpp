@@ -115,7 +115,7 @@ bool asset_picker(EditorContext& ctx, const char* p_popup_id, Guid& r_guid, Asse
     std::vector<Row> rows;
     if (ctx.assets) {
         for (const auto& [guid, entry] : ctx.assets->entries) {
-            if (entry.type != p_type) continue;
+            if (!asset_type_accepts(p_type, entry.type)) continue;
             if (!needle.empty() && str_lowered(entry.name).find(needle) == std::string::npos) continue;
             rows.push_back({ guid, &entry });
         }
@@ -137,14 +137,15 @@ bool asset_picker(EditorContext& ctx, const char* p_popup_id, Guid& r_guid, Asse
                 r_guid = row.guid;
                 picked = true;
             }
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) asset_tooltip(ctx, row.guid, p_type);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) asset_tooltip(ctx, row.guid, row.entry->type);
 
             ImDrawList* dl = ImGui::GetWindowDrawList();
             const ImVec2 t1(p0.x + thumb, p0.y + thumb);
             dl->AddRectFilled(p0, t1, ImGui::GetColorU32(ImGuiCol_FrameBg), ui.radius.sm);
-            const VkImageView view = ctx.thumbnails ? ctx.thumbnails->get(ctx, row.guid, p_type) : VK_NULL_HANDLE;
+            const VkImageView view = ctx.thumbnails ? ctx.thumbnails->get(ctx, row.guid, row.entry->type) : VK_NULL_HANDLE;
             const VkDescriptorSet set = view && ctx.imgui ? ctx.imgui->texture_cache.get(view) : VK_NULL_HANDLE;
             if (set) dl->AddImageRounded((ImTextureID)set, p0, t1, ImVec2(0.0f, 0.0f), ImVec2(1.0f, 1.0f), IM_COL32_WHITE, ui.radius.sm);
+            else if (row.entry->type == AssetType::HUMAN) ui_text_centered(dl, p0, t1, asset_type_color(row.entry->type), ICON_FA_USER, nullptr);
             const float text_y = p0.y + (thumb - ImGui::GetTextLineHeight()) * 0.5f;
             dl->AddText(ImVec2(t1.x + ui.space.lg, text_y), ImGui::GetColorU32(ImGuiCol_Text), row.entry->name.c_str());
             ImGui::PopID();
@@ -190,7 +191,7 @@ bool asset_field(EditorContext& ctx, const char* p_label, const char* p_id, Guid
     const ImVec2 field_max = ImGui::GetItemRectMax();
     if (ImGui::IsItemHovered(asset ? ImGuiHoveredFlags_DelayNormal : ImGuiHoveredFlags_None) && !ImGui::GetDragDropPayload() && !ImGui::IsPopupOpen("##asset_menu")) {
         if (asset) {
-            asset_tooltip(ctx, r_guid, p_type);
+            asset_tooltip(ctx, r_guid, asset->type);
         } else {
             ImGui::SetTooltip("Click to pick a %.*s, or drag one here from the Content Browser. Right-click to clear.", (int)type.size(), type.data());
         }
@@ -208,7 +209,7 @@ bool asset_field(EditorContext& ctx, const char* p_label, const char* p_id, Guid
     if (open_picker) ImGui::OpenPopup("##asset_picker");
     if (ImGui::BeginDragDropTarget()) {
         if (const ImGuiPayload* peek = ImGui::AcceptDragDropPayload(AssetDragPayload::TYPE, ImGuiDragDropFlags_AcceptPeekOnly)) {
-            if (((const AssetDragPayload*)peek->Data)->type == p_type) {
+            if (asset_type_accepts(p_type, ((const AssetDragPayload*)peek->Data)->type)) {
                 if (const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(AssetDragPayload::TYPE)) {
                     r_guid = ((const AssetDragPayload*)payload->Data)->guid;
                     changed = true;

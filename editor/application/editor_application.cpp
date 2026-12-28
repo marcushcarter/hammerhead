@@ -129,6 +129,7 @@ Error EditorApplication::on_init()
     _ctx.resources = &resources;
     _ctx.imports = &imports;
     _ctx.assets = &assets;
+    _ctx.humans = &humans;
     _ctx.texture_viewer = &texture_viewer;
     _ctx.import_dialog = &import_dialog;
     _ctx.references_dialog = &references_dialog;
@@ -337,6 +338,7 @@ void EditorApplication::on_update(float p_dt)
         cpu.zone_begin("Assets");
         _tick_imports();
         assets.tick();
+        humans.tick(ctx);
         cpu.zone_end();
         selection.prune(scene);
 
@@ -504,6 +506,7 @@ Error EditorApplication::open_project(const std::filesystem::path& p_root)
 
     AssetImportTracker::clear_staging(project);
     assets.open(project.assets_dir);
+    humans.reset();
     selection.clear();
     project_manager.add_recent(project.root, project.name);
     if (!run.is_running_for(p_root)) {
@@ -563,6 +566,7 @@ bool EditorApplication::close_project()
         workspace.reset(ctx);
         thumbnails.close(ctx);
         assets.close();
+        humans.reset();
         selection.clear();
         template_library().clear();
         project_unload();

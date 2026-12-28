@@ -7,6 +7,7 @@
 #include <editor/application/editor_resources.h>
 #include <editor/application/editor_settings.h>
 #include <editor/assets/asset_registry.h>
+#include <editor/assets/human_library.h>
 #include <editor/assets/import/asset_import_tracker.h>
 #include <editor/assets/texture_viewer.h>
 #include <editor/assets/import/import_dialog.h>
@@ -41,6 +42,7 @@ struct EditorApplication : Application
     static constexpr float EDITOR_RENDER_SCALE = 1.0f;
 
     AssetRegistry assets;
+    HumanLibrary humans;
     EditorSelection selection;
     TextureViewer texture_viewer;
     ImportDialog import_dialog;

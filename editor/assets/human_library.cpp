@@ -1,0 +1,232 @@
+#include <editor/assets/human_library.h>
+#include <core/assets/asset_common.h>
+#include <core/assets/mesh.h>
+#include <core/io/file_io.h>
+#include <core/project/project.h>
+#include <core/rendering/renderer.h>
+#include <editor/application/editor_context.h>
+#include <editor/assets/asset_registry.h>
+#include <editor/assets/builtin_meshes.h>
+#include <algorithm>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+
+namespace hh {
+
+struct HumanSlot
+{
+    ShadingModel model;
+    vec3 color;
+    float roughness;
+    float scatter_radius;
+    float translucency;
+};
+
+static constexpr vec3 SKIN_COLOR = vec3(0.80f, 0.62f, 0.53f);
+
+static constexpr HumanSlot SLOTS[] = {
+    { ShadingModel::SKIN, SKIN_COLOR, 0.48f, 8.5f, 1.0f },
+    { ShadingModel::SKIN, SKIN_COLOR, 0.48f, 8.5f, 1.0f },
+    { ShadingModel::SKIN, vec3(0.70f, 0.36f, 0.35f), 0.30f, 5.0f, 0.0f },
+    { ShadingModel::SKIN, vec3(0.88f, 0.84f, 0.76f), 0.25f, 5.0f, 0.0f },
+    { ShadingModel::SKIN, SKIN_COLOR, 0.48f, 8.5f, 1.0f },
+    { ShadingModel::EYE, vec3(1.0f), 0.5f, 8.5f, 1.0f },
+};
+
+static Guid _material_guid(Guid p_human, size_t p_slot)
+{
+    uint64_t z = p_human.value + (p_slot + 1) * 0x9E3779B97F4A7C15ull;
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ull;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBull;
+    z ^= z >> 31;
+    return Guid{ z ? z : p_slot + 1 };
+}
+
+static std::vector<uint8_t> _read_file(const std::filesystem::path& p_path)
+{
+    std::ifstream f(p_path, std::ios::binary);
+    std::vector<uint8_t> bytes;
+    if (f) bytes.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+    return bytes;
+}
+
+static bool _mesh_current(const std::filesystem::path& p_bin, Guid p_human)
+{
+    AssetHeader ah{};
+    MeshPayloadHeader header{};
+    std::ifstream f(p_bin, std::ios::binary);
+    if (!f.read(reinterpret_cast<char*>(&ah), sizeof(ah)) || !f.read(reinterpret_cast<char*>(&header), sizeof(header))) return false;
+    if (ah.magic != BCON_MAGIC || ah.type != AssetType::MESH || ah.version != MESH_VERSION || ah.guid != p_human || header.source_revision != BuiltinMeshes::HUMAN_REVISION) return false;
+    f.close();
+    std::vector<Guid> materials;
+    return mesh_read_materials(p_bin, materials) && materials == HumanLibrary::slots(p_human);
+}
+
+static bool _stamp_mesh(const std::filesystem::path& p_bin, Guid p_human)
+{
+    std::vector<uint8_t> bytes = _read_file(BuiltinMeshes::human_bin());
+    const size_t rig_at = sizeof(AssetHeader) + sizeof(MeshPayloadHeader);
+    if (bytes.size() < rig_at + sizeof(MeshRigHeader)) return false;
+    AssetHeader ah;
+    MeshPayloadHeader header;
+    MeshRigHeader rig;
+    std::memcpy(&ah, bytes.data(), sizeof(ah));
+    std::memcpy(&header, bytes.data() + sizeof(ah), sizeof(header));
+    std::memcpy(&rig, bytes.data() + rig_at, sizeof(rig));
+    if (ah.type != AssetType::MESH || ah.version != MESH_VERSION || !(header.flags & (uint32_t)MeshFlags::SKINNED)) return false;
+    ah.guid = p_human;
+    header.source_revision = BuiltinMeshes::HUMAN_REVISION;
+    rig.skeleton = p_human;
+    std::memcpy(bytes.data(), &ah, sizeof(ah));
+    std::memcpy(bytes.data() + sizeof(ah), &header, sizeof(header));
+    std::memcpy(bytes.data() + rig_at, &rig, sizeof(rig));
+    std::error_code ec;
+    std::filesystem::create_directories(p_bin.parent_path(), ec);
+    return write_file_atomic(p_bin, bytes.data(), bytes.size()) && mesh_write_materials(p_bin, HumanLibrary::slots(p_human));
+}
+
+std::vector<Guid> HumanLibrary::slots(Guid p_human)
+{
+    std::vector<Guid> guids;
+    for (size_t i = 0; i < std::size(SLOTS); i++) guids.push_back(_material_guid(p_human, i));
+    return guids;
+}
+
+std::vector<Material> HumanLibrary::materials(const HumanAsset& p_asset)
+{
+    std::vector<Material> out;
+    for (size_t i = 0; i < std::size(SLOTS); i++) {
+        const HumanSlot& s = SLOTS[i];
+        Material& m = out.emplace_back();
+        m.guid = _material_guid(p_asset.guid, i);
+        m.shading_model = s.model;
+        m.color = s.color;
+        m.roughness = s.roughness;
+        m.scatter_radius = s.scatter_radius;
+        m.translucency = s.translucency;
+        if (s.model != ShadingModel::EYE) continue;
+        m.base_color_texture = BuiltinMeshes::HUMAN_IRIS;
+        m.iris_color = p_asset.eye_color;
+    }
+    return out;
+}
+
+void HumanLibrary::set_materials(RenderResources& r_resources, const HumanAsset& p_asset)
+{
+    for (const Material& m : materials(p_asset)) r_resources.materials.set(m);
+}
+
+bool HumanLibrary::cooked(const Project& p_project, Guid p_human)
+{
+    AssetHeader ah{};
+    if (!read_asset_header(p_project.content_path(BuiltinMeshes::HUMAN_IRIS), ah) || ah.type != AssetType::TEXTURE) return false;
+    return _mesh_current(p_project.content_path(p_human), p_human);
+}
+
+HumanLibrary::Cook HumanLibrary::cook(const Project& p_project, const HumanAsset& p_asset)
+{
+    Cook result = Cook::CURRENT;
+    const std::filesystem::path iris = p_project.content_path(BuiltinMeshes::HUMAN_IRIS);
+    const std::vector<uint8_t> source = _read_file(BuiltinMeshes::human_iris_bin());
+    if (!source.empty() && source != _read_file(iris)) {
+        std::error_code ec;
+        std::filesystem::create_directories(iris.parent_path(), ec);
+        if (!write_file_atomic(iris, source.data(), source.size())) return Cook::FAILED;
+        result = Cook::COOKED;
+    }
+
+    const std::filesystem::path bin = p_project.content_path(p_asset.guid);
+    if (!_mesh_current(bin, p_asset.guid)) {
+        if (!_stamp_mesh(bin, p_asset.guid)) return Cook::FAILED;
+        result = Cook::COOKED;
+    }
+
+    for (const Material& m : materials(p_asset)) {
+        const std::filesystem::path path = p_project.content_path(m.guid);
+        Material current;
+        if (current.load_cooked(path) == Error::OK && current == m) continue;
+        if (m.save_cooked(path) != Error::OK) return Cook::FAILED;
+        result = Cook::COOKED;
+    }
+    return result;
+}
+
+void HumanLibrary::unload(RenderResources& r_resources, Guid p_human)
+{
+    r_resources.geometry.unload(p_human);
+    r_resources.skeletons.unload(p_human);
+    r_resources.mesh_slots.unload(p_human);
+    for (const Guid m : slots(p_human)) r_resources.materials.unload(m);
+}
+
+HumanLibrary::State HumanLibrary::state(Guid p_human) const
+{
+    const auto it = states.find(p_human);
+    return it == states.end() ? State::PENDING : it->second;
+}
+
+HumanLibrary::State HumanLibrary::_load(EditorContext& ctx, const HumanAsset& p_asset)
+{
+    const std::filesystem::path bin = ctx.project->content_path(p_asset.guid);
+    const bool stale = !_mesh_current(bin, p_asset.guid);
+    if (cook(*ctx.project, p_asset) == Cook::FAILED) return State::FAILED;
+
+    RenderResources& resources = ctx.renderer->resources;
+    if (stale) resources.geometry.unload(p_asset.guid);
+    if (resources.geometry.find(p_asset.guid) == GeometryPool::INVALID_MESH) resources.geometry.load(p_asset.guid, bin);
+    if (!resources.geometry.get(resources.geometry.find(p_asset.guid))) return State::FAILED;
+    if (stale || !resources.skeletons.get(p_asset.guid)) resources.skeletons.load_mesh(p_asset.guid, bin);
+    if (!resources.textures.get(BuiltinMeshes::HUMAN_IRIS)) resources.textures.load(BuiltinMeshes::HUMAN_IRIS, ctx.project->content_path(BuiltinMeshes::HUMAN_IRIS));
+    set_materials(resources, p_asset);
+    resources.mesh_slots.set(p_asset.guid, p_asset.guid, slots(p_asset.guid));
+    return State::READY;
+}
+
+void HumanLibrary::tick(EditorContext& ctx)
+{
+    if (!ctx.renderer || !ctx.project || !ctx.assets || ctx.assets->dirty) return;
+
+    for (auto it = states.begin(); it != states.end();) {
+        if (ctx.assets->find(it->first)) {
+            ++it;
+            continue;
+        }
+        unload(ctx.renderer->resources, it->first);
+        std::error_code ec;
+        for (const Guid m : slots(it->first)) std::filesystem::remove(ctx.project->content_path(m), ec);
+        it = states.erase(it);
+    }
+
+    const auto humans = ctx.assets->by_name.find(AssetType::HUMAN);
+    if (humans == ctx.assets->by_name.end()) return;
+    for (const Guid guid : humans->second) {
+        if (states.contains(guid)) continue;
+        const AssetRegistry::Entry* entry = ctx.assets->find(guid);
+        HumanAsset asset;
+        if (asset.load(entry->path) != Error::OK || asset.guid != guid) {
+            log_write("Human: failed to load '%s'.", entry->path.string().c_str());
+            states[guid] = State::FAILED;
+            continue;
+        }
+        if (asset.base != HumanAsset::BASE) {
+            log_write("Human: '%s' needs base human %u, this editor has %u.", entry->path.string().c_str(), asset.base, HumanAsset::BASE);
+            states[guid] = State::FAILED;
+            continue;
+        }
+        if (!cooked(*ctx.project, guid)) {
+            const BuiltinMeshes::State base = BuiltinMeshes::request_human();
+            if (base == BuiltinMeshes::State::FAILED) {
+                states[guid] = State::FAILED;
+                continue;
+            }
+            if (base != BuiltinMeshes::State::READY) return;
+        }
+        const State loaded = _load(ctx, asset);
+        if (loaded == State::FAILED) log_write("Human: couldn't build '%s'.", entry->path.string().c_str());
+        states[guid] = loaded;
+        return;
+    }
+}
+
+}

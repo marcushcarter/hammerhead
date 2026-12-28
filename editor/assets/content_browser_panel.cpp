@@ -1,4 +1,5 @@
 #include <editor/assets/content_browser_panel.h>
+#include <editor/assets/human_library.h>
 #include <editor/ui/toolbar_row.h>
 #include <core/assets/particle_program.h>
 #include <core/assets/material.h>
@@ -934,6 +935,7 @@ void ContentBrowserPanel::_delete_content(EditorContext& ctx, const std::filesys
     if (ctx.renderer) {
         switch (info.type) {
             case AssetType::TEXTURE: ctx.renderer->resources.textures.unload(info.guid); break;
+            case AssetType::HUMAN: HumanLibrary::unload(ctx.renderer->resources, info.guid); break;
             case AssetType::MESH: ctx.renderer->resources.geometry.unload(info.guid); ctx.renderer->resources.skeletons.unload(info.guid); ctx.renderer->resources.mesh_slots.unload(info.guid); break;
             case AssetType::MATERIAL: ctx.renderer->resources.materials.unload(info.guid); break;
             case AssetType::PARTICLE: ctx.renderer->resources.particle_programs.unload(info.guid); break;
@@ -979,7 +981,7 @@ void ContentBrowserPanel::_delete_folder(EditorContext& ctx, const std::filesyst
         if (ec) break;
         if (it->is_directory(ec)) continue;
         const std::filesystem::path ext = it->path().extension();
-        if (ext == ".texture" || ext == ".mesh" || ext == ".material" || ext == ".anim" || ext == ".particle" || ext == SceneFile::EXTENSION) _delete_content(ctx, it->path(), files);
+        if (ext == ".texture" || ext == ".mesh" || ext == ".material" || ext == ".anim" || ext == ".particle" || ext == HumanAsset::EXTENSION || ext == SceneFile::EXTENSION) _delete_content(ctx, it->path(), files);
     }
     files.push_back(p_folder);
     _delete_files(std::move(files));

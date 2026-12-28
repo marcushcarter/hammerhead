@@ -2,6 +2,7 @@
 #include <core/assets/asset_common.h>
 #include <core/io/file_io.h>
 #include <toml++/toml.hpp>
+#include <algorithm>
 #include <sstream>
 #include <string>
 
@@ -19,7 +20,11 @@ Error HumanAsset::load(const std::filesystem::path& p_path)
 
     *this = HumanAsset{};
     guid = Guid::from_string(asset["guid"].value_or(std::string{}));
-    base = (uint32_t)tbl[asset_type_section(AssetType::HUMAN)]["base"].value_or((int64_t)BASE);
+    const auto human = tbl[asset_type_section(AssetType::HUMAN)];
+    base = (uint32_t)human["base"].value_or((int64_t)BASE);
+    if (const toml::array* c = human["eye_color"].as_array(); c && c->size() == 3) {
+        for (int i = 0; i < 3; i++) eye_color[i] = std::clamp((float)(*c)[i].value_or((double)eye_color[i]), 0.0f, 1.0f);
+    }
     return OK;
 }
 
@@ -32,7 +37,8 @@ Error HumanAsset::save(const std::filesystem::path& p_path) const
             { "guid", guid.to_string() },
             { "type", (int64_t)AssetType::HUMAN } }},
         { std::string(asset_type_section(AssetType::HUMAN)), toml::table{
-            { "base", (int64_t)base } }},
+            { "base", (int64_t)base },
+            { "eye_color", toml::array{ (double)eye_color.x, (double)eye_color.y, (double)eye_color.z } } }},
     };
     std::ostringstream ss;
     ss << tbl;
