@@ -64,6 +64,7 @@ static_assert(sizeof(GPUMaterial) == 56, "GPUMaterial layout changed");
 
 static constexpr float HAIR_SPECULAR_MAX = 2.0f;
 static constexpr float SCATTER_RADIUS_MAX_MM = 20.0f;
+static constexpr float PORE_TILES_MAX = 255.0f;
 
 inline uint32_t material_unorm8(float p_v)
 {

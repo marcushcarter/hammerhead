@@ -127,7 +127,7 @@ GPUMaterial MaterialCache::_build(const Material& p_material, const TextureCache
     const bool skin = m.active_model() == ShadingModel::SKIN;
     const bool face = skin && m.face_mask_texture.valid();
     if (skin) {
-        g.model_params = packUnorm4x8(vec4(m.scatter_radius / SCATTER_RADIUS_MAX_MM, m.translucency, m.wrinkle_scale, 0.0f));
+        g.model_params = packUnorm4x8(vec4(m.scatter_radius / SCATTER_RADIUS_MAX_MM, m.translucency, m.wrinkle_scale, m.pore_tiles / PORE_TILES_MAX));
         g.model_color = instance_tint(vec4(m.blush_color, m.blush));
         g.model_data = face ? tex(m.face_mask_texture) : TEXTURE_NONE;
         g.model_extra = face && m.wrinkle_scale > 0.0f ? tex(m.wrinkle_texture) : TEXTURE_NONE;
@@ -143,9 +143,9 @@ GPUMaterial MaterialCache::_build(const Material& p_material, const TextureCache
         g.normal_tex = m.normal_scale > 0.0f ? tex(m.normal_texture) : TEXTURE_NONE;
         if (!eye && !skin && g.normal_tex != TEXTURE_NONE) g.model_extra = floatBitsToUint(p_textures.normal_detail_of(m.normal_texture));
         g.roughness_tex = m.has_roughness() ? tex(m.roughness_texture) : TEXTURE_NONE;
-        g.metallic_tex = metallic && m.metallic > 0.0f ? tex(m.metallic_texture) : TEXTURE_NONE;
+        g.metallic_tex = metallic && m.metallic > 0.0f ? tex(m.metallic_texture) : skin && m.pore_scale > 0.0f ? tex(m.pore_texture) : TEXTURE_NONE;
         g.ao_tex = m.ao_scale > 0.0f ? tex(m.ao_texture) : TEXTURE_NONE;
-        g.surface = material_surface(eye ? m.sclera_roughness : m.roughness, metallic ? m.metallic : hair ? m.anisotropy : 0.0f, m.ao_scale, m.normal_scale);
+        g.surface = material_surface(eye ? m.sclera_roughness : m.roughness, metallic ? m.metallic : hair ? m.anisotropy : skin ? m.pore_scale : 0.0f, m.ao_scale, m.normal_scale);
     }
     const bool surface_maps = (foliage && g.model_data != TEXTURE_NONE) || g.normal_tex != TEXTURE_NONE || g.roughness_tex != TEXTURE_NONE || g.metallic_tex != TEXTURE_NONE || g.ao_tex != TEXTURE_NONE;
     g.alpha_cutoff = m.alpha_cutoff;

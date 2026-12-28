@@ -347,7 +347,7 @@ Surface surface_shape(Hit p_hit, vec3 p_position, vec3 p_direction) {
         s.albedo *= sample_uv(m.base_tex, uv).rgb;
     }
     if (m.roughness_tex != TEXTURE_NONE) s.roughness *= sample_uv(m.roughness_tex, uv)[material_roughness_channel(m)];
-    if (m.metallic_tex != TEXTURE_NONE) s.metallic *= sample_uv(m.metallic_tex, uv)[material_metallic_channel(m)];
+    if (m.metallic_tex != TEXTURE_NONE && s.model != MODEL_SKIN) s.metallic *= sample_uv(m.metallic_tex, uv)[material_metallic_channel(m)];
     if (m.ao_tex != TEXTURE_NONE) s.ao *= mix(1.0, sample_uv(m.ao_tex, uv)[material_ao_channel(m)], material_ao_scale(m));
     if (s.model == MODEL_FOLIAGE) {
         const vec4 tint = unpackUnorm4x8(m.model_color);

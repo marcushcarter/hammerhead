@@ -197,5 +197,6 @@ def build(folder):
     print(folder, "corner", corner.round(2), "brow", brow.round(2), "nose", nose.round(2), "steepest", np.abs(normal).max().round(2))
 
 
-for path in sys.argv[1:]:
-    build(path)
+if __name__ == "__main__":
+    for path in sys.argv[1:]:
+        build(path)

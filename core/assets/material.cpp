@@ -61,7 +61,7 @@ struct LegacyParams
     glm::vec3 color;
     float opacity;
 };
-static constexpr uint8_t COOKED_REVISION = 5;
+static constexpr uint8_t COOKED_REVISION = 6;
 static constexpr size_t COOKED_SIZE = sizeof(MaterialParams) + 1;
 static_assert(sizeof(LegacyParams) == 40 && sizeof(LegacyParams) != COOKED_SIZE);
 
@@ -141,6 +141,9 @@ void _fields(P& m, V&& v)
     v("face_mask_texture", m.face_mask_texture);
     v("wrinkle_texture", m.wrinkle_texture);
     v("wrinkle_scale", m.wrinkle_scale);
+    v("pore_texture", m.pore_texture);
+    v("pore_scale", m.pore_scale);
+    v("pore_tiles", m.pore_tiles);
     v("backlight_color", m.backlight_color);
     v("backlight", m.backlight);
     v("backlight_texture", m.backlight_texture);

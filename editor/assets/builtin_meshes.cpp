@@ -11,9 +11,11 @@
 #include <core/base/error.h>
 #include <assimp/Importer.hpp>
 #include <assimp/scene.h>
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <iterator>
 #include <string>
 
 namespace hh {
@@ -104,10 +106,10 @@ std::filesystem::path BuiltinMeshes::human_bin()
     return Paths::local_data(L"builtin") / name;
 }
 
-std::filesystem::path BuiltinMeshes::human_iris_bin()
+std::filesystem::path BuiltinMeshes::human_texture_bin(const HumanTexture& p_texture)
 {
-    char name[40];
-    std::snprintf(name, sizeof(name), "human_iris_r%u.bin", HUMAN_IRIS_REVISION);
+    char name[64];
+    std::snprintf(name, sizeof(name), "human_%s_r%u.bin", p_texture.name, p_texture.revision);
     return Paths::local_data(L"builtin") / name;
 }
 
@@ -130,28 +132,30 @@ static bool _mesh_ready()
     return read_asset_header(BuiltinMeshes::human_bin(), ah) && ah.type == AssetType::MESH && ah.version == MESH_VERSION && ah.guid == BuiltinMeshes::HUMAN;
 }
 
-static bool _iris_ready()
+static bool _texture_ready(const HumanTexture& p_texture)
 {
     AssetHeader ah{};
-    return read_asset_header(BuiltinMeshes::human_iris_bin(), ah) && ah.type == AssetType::TEXTURE && ah.version == ASSET_VERSION && ah.guid == BuiltinMeshes::HUMAN_IRIS;
+    return read_asset_header(BuiltinMeshes::human_texture_bin(p_texture), ah) && ah.type == AssetType::TEXTURE && ah.version == ASSET_VERSION && ah.guid == p_texture.guid;
 }
 
-static bool _cook_iris()
+static bool _cook_texture(const HumanTexture& p_texture)
 {
-    const EmbeddedResource::Blob blob = EmbeddedResource::load(L"IRIS_PNG");
+    const EmbeddedResource::Blob blob = EmbeddedResource::load(p_texture.resource);
     if (!blob) {
-        log_write("BuiltinMeshes: the iris texture is missing from this build");
+        log_write("BuiltinMeshes: the human texture '%s' is missing from this build", p_texture.name);
         return false;
     }
     TextureCooker::Job job;
-    job.content_bin = BuiltinMeshes::human_iris_bin();
+    job.content_bin = BuiltinMeshes::human_texture_bin(p_texture);
     job.source = std::filesystem::path(job.content_bin).replace_extension(".png");
     job.dst_texture_asset = std::filesystem::path(job.content_bin).replace_extension(".texture");
-    job.guid = BuiltinMeshes::HUMAN_IRIS;
+    job.guid = p_texture.guid;
+    job.settings.usage = p_texture.usage;
+    job.settings.quality = TextureQuality::NORMAL;
     std::error_code ec;
     std::filesystem::create_directories(job.content_bin.parent_path(), ec);
     if (write_file_atomic(job.source, blob.data, blob.size) && TextureCooker::_cook(job) == Error::OK) return true;
-    log_write("BuiltinMeshes: iris texture cook failed");
+    log_write("BuiltinMeshes: human texture '%s' cook failed", p_texture.name);
     return false;
 }
 
@@ -189,12 +193,13 @@ static bool _cook_human_mesh()
 
 bool BuiltinMeshes::human_ready()
 {
-    return _mesh_ready() && _iris_ready() && _preview_ready();
+    return _mesh_ready() && _preview_ready() && std::all_of(std::begin(HUMAN_TEXTURES), std::end(HUMAN_TEXTURES), _texture_ready);
 }
 
 bool BuiltinMeshes::cook_human()
 {
-    return (_iris_ready() || _cook_iris()) && (_mesh_ready() || _cook_human_mesh()) && (_preview_ready() || HumanShapes::get().build_preview());
+    for (const HumanTexture& t : HUMAN_TEXTURES) if (!_texture_ready(t) && !_cook_texture(t)) return false;
+    return (_mesh_ready() || _cook_human_mesh()) && (_preview_ready() || HumanShapes::get().build_preview());
 }
 
 BuiltinMeshes::State BuiltinMeshes::request_human()

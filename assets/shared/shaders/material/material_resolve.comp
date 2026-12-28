@@ -203,6 +203,7 @@ bool resolve_terrain(uint p_vis, ivec2 p_coord, vec2 p_ndc, bool p_motion, out S
     return true;
 }
 
+const float PORE_TILES_MAX = 255.0;
 const float SKIN_PORE_NEAR = 0.00012;
 const float SKIN_PORE_FAR = 0.0007;
 const float SKIN_PORE_FADE = 0.8;
@@ -380,12 +381,13 @@ bool resolve_surface(uint p_vis, vec2 p_ndc, vec3 p_dir, vec3 p_ddx, vec3 p_ddy,
             uint cached_tex = TEXTURE_NONE;
             vec4 cached = vec4(1.0);
             if (m.roughness_tex != TEXTURE_NONE) r_s.roughness *= sample_channel(m.roughness_tex, material_roughness_channel(m), uv, uv_dx, uv_dy, cached_tex, cached);
-            if (m.metallic_tex != TEXTURE_NONE) r_s.metallic *= sample_channel(m.metallic_tex, material_metallic_channel(m), uv, uv_dx, uv_dy, cached_tex, cached);
+            if (m.metallic_tex != TEXTURE_NONE && model != MODEL_SKIN) r_s.metallic *= sample_channel(m.metallic_tex, material_metallic_channel(m), uv, uv_dx, uv_dy, cached_tex, cached);
             if (m.ao_tex != TEXTURE_NONE) r_s.ao = mix(1.0, sample_channel(m.ao_tex, material_ao_channel(m), uv, uv_dx, uv_dy, cached_tex, cached), material_ao_scale(m));
             r_s.ao *= model == MODEL_HAIR ? hair_open : eye_ao;
             if (model == MODEL_FOLIAGE && m.model_data != TEXTURE_NONE) backlight *= sample_channel(m.model_data, m.model_params, uv, uv_dx, uv_dy, cached_tex, cached);
             vec3 t, bt;
-            const bool tangents = (m.normal_tex != TEXTURE_NONE || model == MODEL_HAIR || wrinkle > 0.0) && material_tangents(e1, e2, d1, d2, n, t, bt);
+            const bool pored = model == MODEL_SKIN && m.metallic_tex != TEXTURE_NONE;
+            const bool tangents = (m.normal_tex != TEXTURE_NONE || pored || model == MODEL_HAIR || wrinkle > 0.0) && material_tangents(e1, e2, d1, d2, n, t, bt);
             if (model == MODEL_HAIR) {
                 const vec4 params = unpackUnorm4x8(m.model_params);
                 vec2 direction = hair_flow_direction(hair_flow);
@@ -415,9 +417,19 @@ bool resolve_surface(uint p_vis, vec2 p_ndc, vec3 p_dir, vec3 p_ddx, vec3 p_ddy,
                 r_s.normal = flip ? -base_n : base_n;
                 r_s.custom = gbuffer_pack_custom(r_s.normal, 1.0);
             }
-            if (tangents && m.normal_tex != TEXTURE_NONE && normal_fade < 1.0) {
-                const vec4 bump = sample_grad(m.normal_tex, uv, uv_dx, uv_dy);
-                float scale = material_normal_scale(m) * (1.0 - normal_fade);
+            if (tangents && (m.normal_tex != TEXTURE_NONE || pored) && normal_fade < 1.0) {
+                vec4 bump = vec4(0.5, 0.5, 1.0, 1.0);
+                float scale = 1.0;
+                if (m.normal_tex != TEXTURE_NONE) {
+                    bump = sample_grad(m.normal_tex, uv, uv_dx, uv_dy);
+                    scale = material_normal_scale(m) * (1.0 - normal_fade);
+                }
+                if (pored) {
+                    const float tiles = floor(unpackUnorm4x8(m.model_params).w * PORE_TILES_MAX + 0.5);
+                    const vec4 pores = sample_grad(m.metallic_tex, uv * tiles, uv_dx * tiles, uv_dy * tiles);
+                    bump.rg += (pores.rg - 0.5) * material_metallic(m) / max(scale, 1.0 / 255.0);
+                    bump.a *= mix(1.0, pores.a, material_metallic(m));
+                }
                 if (model == MODEL_SKIN) {
                     const float pixel = length(p0 * b.x + p1 * b.y + p2 * b.z) * length(p_ddx) / length(p_dir);
                     const float fade = smoothstep(SKIN_PORE_NEAR, SKIN_PORE_FAR, pixel);

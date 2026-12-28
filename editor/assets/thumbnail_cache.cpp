@@ -537,12 +537,15 @@ bool ThumbnailCache::_resolve(EditorContext& ctx, Guid p_guid, AssetType p_type,
             const uint64_t stamp = _stamp(file);
             const uint64_t mesh_stamp = _stamp(_content_file(ctx, p_guid));
             if (stamp == STAMP_MISSING || mesh_stamp == STAMP_MISSING || r_job.human.load(file) != Error::OK) return false;
-            key = _mix(_mix(_mix(_mix(key, HUMAN_VERSION), stamp), mesh_stamp), _stamp(_content_file(ctx, BuiltinMeshes::HUMAN_IRIS)));
+            key = _mix(_mix(_mix(key, HUMAN_VERSION), stamp), mesh_stamp);
+            for (const HumanTexture& t : BuiltinMeshes::HUMAN_TEXTURES) {
+                key = _mix(key, _stamp(_content_file(ctx, t.guid)));
+                r_job.textures.push_back(t.guid);
+            }
             r_job.human.guid = preview_human;
             r_job.model = preview_mesh;
             r_job.mesh = p_guid;
             r_job.materials = HumanLibrary::slots(preview_human);
-            r_job.textures = { BuiltinMeshes::HUMAN_IRIS };
         } break;
         case AssetType::ANIMATION: {
             uint64_t stamp = STAMP_MISSING;

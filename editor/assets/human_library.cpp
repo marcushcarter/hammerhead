@@ -23,17 +23,20 @@ struct HumanSlot
     float roughness;
     float scatter_radius;
     float translucency;
+    Guid color_texture;
+    Guid normal_texture;
+    float pore_tiles;
 };
 
 static constexpr vec3 SKIN_COLOR = vec3(0.80f, 0.62f, 0.53f);
 
 static constexpr HumanSlot SLOTS[] = {
-    { ShadingModel::SKIN, SKIN_COLOR, 0.48f, 8.5f, 1.0f },
-    { ShadingModel::SKIN, SKIN_COLOR, 0.48f, 8.5f, 1.0f },
-    { ShadingModel::SKIN, vec3(0.70f, 0.36f, 0.35f), 0.30f, 5.0f, 0.0f },
-    { ShadingModel::SKIN, vec3(0.88f, 0.84f, 0.76f), 0.25f, 5.0f, 0.0f },
-    { ShadingModel::SKIN, SKIN_COLOR, 0.48f, 8.5f, 1.0f },
-    { ShadingModel::EYE, vec3(1.0f), 0.5f, 8.5f, 1.0f },
+    { ShadingModel::SKIN, SKIN_COLOR, 0.48f, 8.5f, 1.0f, {}, {}, 9.0f },
+    { ShadingModel::SKIN, SKIN_COLOR, 0.48f, 8.5f, 1.0f, BuiltinMeshes::HUMAN_MOUTH_LINING, {}, 14.0f },
+    { ShadingModel::SKIN, vec3(1.0f), 0.30f, 5.0f, 0.0f, BuiltinMeshes::HUMAN_MOUTH_COLOR, BuiltinMeshes::HUMAN_MOUTH_NORMAL, 0.0f },
+    { ShadingModel::SKIN, vec3(1.0f), 0.25f, 5.0f, 0.0f, BuiltinMeshes::HUMAN_TEETH_COLOR, BuiltinMeshes::HUMAN_TEETH_NORMAL, 0.0f },
+    { ShadingModel::SKIN, SKIN_COLOR, 0.48f, 8.5f, 1.0f, {}, {}, 65.0f },
+    { ShadingModel::EYE, vec3(1.0f), 0.5f, 8.5f, 1.0f, BuiltinMeshes::HUMAN_IRIS, {}, 0.0f },
 };
 
 static Guid _material_guid(Guid p_human, size_t p_slot)
@@ -107,9 +110,14 @@ std::vector<Material> HumanLibrary::materials(const HumanAsset& p_asset)
         m.roughness = s.roughness;
         m.scatter_radius = s.scatter_radius;
         m.translucency = s.translucency;
-        if (s.model != ShadingModel::EYE) continue;
-        m.base_color_texture = BuiltinMeshes::HUMAN_IRIS;
-        m.iris_color = p_asset.eye_color;
+        m.base_color_texture = s.color_texture;
+        m.normal_texture = s.normal_texture;
+        if (i == 0) m.face_mask_texture = BuiltinMeshes::HUMAN_FACE_MASK;
+        if (s.pore_tiles > 0.0f) {
+            m.pore_texture = BuiltinMeshes::HUMAN_PORES;
+            m.pore_tiles = s.pore_tiles;
+        }
+        if (s.model == ShadingModel::EYE) m.iris_color = p_asset.eye_color;
     }
     return out;
 }
@@ -122,7 +130,7 @@ void HumanLibrary::set_materials(RenderResources& r_resources, const HumanAsset&
 bool HumanLibrary::cooked(const Project& p_project, const HumanAsset& p_asset)
 {
     AssetHeader ah{};
-    if (!read_asset_header(p_project.content_path(BuiltinMeshes::HUMAN_IRIS), ah) || ah.type != AssetType::TEXTURE) return false;
+    for (const HumanTexture& t : BuiltinMeshes::HUMAN_TEXTURES) if (!read_asset_header(p_project.content_path(t.guid), ah) || ah.type != AssetType::TEXTURE) return false;
     return _mesh_current(p_project.content_path(p_asset.guid), p_asset);
 }
 
@@ -146,12 +154,13 @@ HumanLibrary::Cook HumanLibrary::cook(const Project& p_project, const HumanAsset
 
 bool HumanLibrary::_cook_shared(const Project& p_project, const HumanAsset& p_asset, bool& r_changed)
 {
-    const std::filesystem::path iris = p_project.content_path(BuiltinMeshes::HUMAN_IRIS);
-    const std::vector<uint8_t> source = _read_file(BuiltinMeshes::human_iris_bin());
-    if (!source.empty() && source != _read_file(iris)) {
+    for (const HumanTexture& t : BuiltinMeshes::HUMAN_TEXTURES) {
+        const std::filesystem::path bin = p_project.content_path(t.guid);
+        const std::vector<uint8_t> source = _read_file(BuiltinMeshes::human_texture_bin(t));
+        if (source.empty() || source == _read_file(bin)) continue;
         std::error_code ec;
-        std::filesystem::create_directories(iris.parent_path(), ec);
-        if (!write_file_atomic(iris, source.data(), source.size())) return false;
+        std::filesystem::create_directories(bin.parent_path(), ec);
+        if (!write_file_atomic(bin, source.data(), source.size())) return false;
         r_changed = true;
     }
 
@@ -208,7 +217,7 @@ HumanLibrary::State HumanLibrary::_load(EditorContext& ctx, const HumanAsset& p_
     if (resources.geometry.find(p_asset.guid) == GeometryPool::INVALID_MESH) resources.geometry.load(p_asset.guid, bin);
     if (!resources.geometry.get(resources.geometry.find(p_asset.guid))) return State::FAILED;
     if (stale || !resources.skeletons.get(p_asset.guid)) resources.skeletons.load_mesh(p_asset.guid, bin);
-    if (!resources.textures.get(BuiltinMeshes::HUMAN_IRIS)) resources.textures.load(BuiltinMeshes::HUMAN_IRIS, ctx.project->content_path(BuiltinMeshes::HUMAN_IRIS));
+    for (const HumanTexture& t : BuiltinMeshes::HUMAN_TEXTURES) if (!resources.textures.get(t.guid)) resources.textures.load(t.guid, ctx.project->content_path(t.guid));
     set_materials(resources, p_asset);
     resources.mesh_slots.set(p_asset.guid, p_asset.guid, slots(p_asset.guid));
     return State::READY;
