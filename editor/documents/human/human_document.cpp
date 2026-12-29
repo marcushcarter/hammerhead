@@ -91,11 +91,18 @@ const char* HumanDocument::status() const
     return _shown ? nullptr : "Preparing the human...";
 }
 
+bool HumanDocument::load_base(EditorContext& ctx)
+{
+    if (BuiltinMeshes::request_human() != BuiltinMeshes::State::READY) return false;
+    GeometryPool& geometry = ctx.renderer->resources.geometry;
+    geometry.load(BuiltinMeshes::HUMAN_PREVIEW, BuiltinMeshes::human_preview_bin());
+    return HumanBase::get().ready && HumanShapes::get().valid() && geometry.get(geometry.find(BuiltinMeshes::HUMAN_PREVIEW));
+}
+
 void HumanDocument::_show(EditorContext& ctx)
 {
     RenderResources& resources = ctx.renderer->resources;
-    resources.geometry.load(BuiltinMeshes::HUMAN_PREVIEW, BuiltinMeshes::human_preview_bin());
-    if (!HumanBase::get().ready || !HumanShapes::get().valid() || !resources.geometry.get(resources.geometry.find(BuiltinMeshes::HUMAN_PREVIEW))) {
+    if (!load_base(ctx)) {
         state = HumanLibrary::State::FAILED;
         return;
     }

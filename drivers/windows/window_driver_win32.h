@@ -30,6 +30,11 @@ struct WindowDriverWin32
     static constexpr UINT MSG_FREE = WM_APP + 1;
     static constexpr long CAPTION_BUTTON_WIDTH = 46;
     static constexpr long CAPTION_BUTTON_HEIGHT = 34;
+    static constexpr long LOADING_BUTTON_WIDTH = 46;
+    static constexpr long LOADING_BUTTON_HEIGHT = 28;
+    static constexpr int LOADING_BUTTON_GLYPH = 5;
+
+    enum class LoadingButton : uint32_t { NONE, MINIMIZE, CLOSE };
 
     enum class Frame : uint8_t { SYSTEM, CUSTOM, BORDERLESS };
     enum class Fullscreen : uint8_t { OFF, BORDERLESS, EXCLUSIVE };
@@ -72,6 +77,10 @@ struct WindowDriverWin32
         bool notify_icon_added = false;
         bool grab_cursor = false;
 
+        bool loading = false;
+        bool loading_paint = false;
+        LoadingButton loading_hover = LoadingButton::NONE;
+
         HICON owned_icon_big = nullptr;
         HICON owned_icon_small = nullptr;
 
@@ -91,7 +100,11 @@ struct WindowDriverWin32
     Error window_create(Window& r_window, const WindowCreateInfo& p_ci);
     void window_free(Window& r_window);
     void window_show(Window& r_window);
-    void window_show_black(Window& r_window);
+    static LoadingButton _loading_button_at(const Window& p_window, POINT p_client);
+    static void _loading_paint(Window& r_window, HDC p_dc);
+    void window_loading_begin(Window& r_window);
+    void window_loading_update(Window& r_window, bool p_paint);
+    void window_loading_end(Window& r_window);
     void window_hide(Window& r_window);
     void window_set_cloaked(Window& r_window, bool p_cloaked);
     void window_focus(Window& r_window);

@@ -71,6 +71,16 @@ CpuProfiler::Lane* CpuProfiler::_lane()
     return l;
 }
 
+void CpuProfiler::main_lane_adopt()
+{
+    if (main_lane < lane_count.load(std::memory_order_acquire)) t_lane = lanes[main_lane];
+}
+
+void CpuProfiler::main_lane_release()
+{
+    t_lane = nullptr;
+}
+
 void CpuProfiler::set_thread_name(const char* p_name)
 {
     Lane* l = _lane();

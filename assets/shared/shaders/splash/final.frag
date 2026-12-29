@@ -15,6 +15,25 @@ float hash(vec2 p) {
     q += dot(q, q.yzx + 33.33);
     return fract((q.x + q.y) * q.z);
 }
+vec3 draw_buttons(vec3 c) {
+    const vec2 p = gl_FragCoord.xy;
+    const float left = pc.width - pc.button.x * 2.0;
+    if (pc.button.x <= 0.0 || p.y >= pc.button.y || p.x < left) return c;
+    const uint index = p.x >= pc.width - pc.button.x ? 2u : 1u;
+    const bool hovered = pc.hover == index;
+    if (hovered) c = index == 2u ? vec3(196.0, 43.0, 28.0) / 255.0 : vec3(32.0, 33.0, 35.0) / 255.0;
+    const vec2 center = floor(vec2(left + pc.button.x * (float(index) - 0.5), pc.button.y * 0.5));
+    const vec2 d = p - center;
+    float ink;
+    if (index == 1u) {
+        ink = step(abs(d.x), pc.glyph) * step(abs(d.y - 0.5), 0.25);
+    } else {
+        const float line = min(abs(d.x - d.y), abs(d.x + d.y)) * 0.7071;
+        ink = clamp(1.1 - line, 0.0, 1.0) * step(max(abs(d.x), abs(d.y)), pc.glyph);
+    }
+    return mix(c, vec3(hovered ? 1.0 : 0.45), ink);
+}
+
 void main() {
     const vec2 uv = vec2(v_uv.x, 1.0 - v_uv.y);
     vec2 k = (uv - 0.5) * pc.fringe;
@@ -29,6 +48,7 @@ void main() {
 
     float n = hash(gl_FragCoord.xy) + hash(gl_FragCoord.xy + 57.0) - 1.0;
     c = clamp(c + n / 255.0 * step(1e-5, pc.fade), 0.0, 1.0);
+    c = draw_buttons(c);
     if (pc.encode != 1) c = srgb_to_linear(c);
     if (pc.encode == 2) c = hdr10_encode(c);
     o_color = vec4(c, 1.0);

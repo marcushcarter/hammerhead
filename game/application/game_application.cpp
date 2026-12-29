@@ -137,7 +137,7 @@ void GameApplication::on_simulate(float p_dt)
         else dev_menu.close();
     }
 #endif
-    const bool want_capture = focused && !dev_menu.open;
+    const bool want_capture = focused && !dev_menu.open && !splash.active;
     if (mouse_captured && !want_capture) {
         cursor_lock.end();
         mouse_captured = false;

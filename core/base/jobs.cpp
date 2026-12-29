@@ -63,15 +63,7 @@ Error JobSystem::initialize(const JobSystemCreateInfo& p_info)
         workers.back()->index = i;
     }
 
-    Worker& main = *workers[MAIN_THREAD];
-    main_fiber.handle = ConvertThreadToFiberEx(nullptr, FIBER_FLAG_FLOAT_SWITCH);
-    _main_converted = main_fiber.handle != nullptr;
-    if (!main_fiber.handle) main_fiber.handle = GetCurrentFiber();
-    ERR_FAIL_COND_V_MSG(!main_fiber.handle || main_fiber.handle == (void*)(uintptr_t)0x1E00, FAILED, "JobSystem: could not convert the main thread to a fiber.");
-    main_fiber.pinned_thread = MAIN_THREAD;
-    main.current = &main_fiber;
-    t_worker = &main;
-    if (info.pin_threads) _pin_current_thread(MAIN_THREAD);
+    ERR_FAIL_COND_V_MSG(!main_adopt(), FAILED, "JobSystem: could not convert the main thread to a fiber.");
     _thread_name("Main");
 
     running.store(true);
@@ -85,6 +77,31 @@ Error JobSystem::initialize(const JobSystemCreateInfo& p_info)
 
     log_write("JobSystem: %u fiber workers (%s), %u background threads.", worker_count, info.pin_threads ? "pinned" : "unpinned", background_count);
     return OK;
+}
+
+bool JobSystem::main_adopt()
+{
+    main_fiber.handle = ConvertThreadToFiberEx(nullptr, FIBER_FLAG_FLOAT_SWITCH);
+    _main_converted = main_fiber.handle != nullptr;
+    if (!main_fiber.handle) main_fiber.handle = GetCurrentFiber();
+    if (!main_fiber.handle || main_fiber.handle == (void*)(uintptr_t)0x1E00) return false;
+    main_fiber.pinned_thread = MAIN_THREAD;
+    workers[MAIN_THREAD]->current = &main_fiber;
+    t_worker = workers[MAIN_THREAD].get();
+    if (info.pin_threads) _pin_current_thread(MAIN_THREAD);
+    cpu_profiler().main_lane_adopt();
+    return true;
+}
+
+void JobSystem::main_release()
+{
+    cpu_profiler().main_lane_release();
+    if (_main_converted) ConvertFiberToThread();
+    _main_converted = false;
+    t_worker = nullptr;
+    DWORD_PTR process = 0;
+    DWORD_PTR system = 0;
+    if (info.pin_threads && GetProcessAffinityMask(GetCurrentProcess(), &process, &system) && process) SetThreadAffinityMask(GetCurrentThread(), process);
 }
 
 void JobSystem::shutdown()

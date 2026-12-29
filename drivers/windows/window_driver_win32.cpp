@@ -196,22 +196,99 @@ void WindowDriverWin32::window_show(Window& r_window)
     if (r_window.hwnd) ShowWindow(r_window.hwnd, SW_SHOW);
 }
 
-void WindowDriverWin32::window_show_black(Window& r_window)
+WindowDriverWin32::LoadingButton WindowDriverWin32::_loading_button_at(const Window& p_window, POINT p_client)
 {
-    if (!r_window.hwnd) return;
-    DisableProcessWindowsGhosting();
-    window_set_cloaked(r_window, true);
-    ShowWindow(r_window.hwnd, SW_SHOW);
+    RECT client{};
+    GetClientRect(p_window.hwnd, &client);
+    if (p_window.frame != Frame::CUSTOM || p_client.y < 0 || p_client.y >= LOADING_BUTTON_HEIGHT || p_client.x >= client.right) return LoadingButton::NONE;
+    if (p_client.x >= client.right - LOADING_BUTTON_WIDTH) return LoadingButton::CLOSE;
+    if (p_client.x >= client.right - LOADING_BUTTON_WIDTH * 2) return LoadingButton::MINIMIZE;
+    return LoadingButton::NONE;
+}
+
+void WindowDriverWin32::_loading_paint(Window& r_window, HDC p_dc)
+{
     RECT client{};
     GetClientRect(r_window.hwnd, &client);
+    FillRect(p_dc, &client, (HBRUSH)GetStockObject(BLACK_BRUSH));
+    if (r_window.frame != Frame::CUSTOM) return;
+
+    const HGDIOBJ old_pen = SelectObject(p_dc, GetStockObject(DC_PEN));
+    for (const LoadingButton button : { LoadingButton::MINIMIZE, LoadingButton::CLOSE }) {
+        const bool close = button == LoadingButton::CLOSE;
+        const bool hovered = r_window.loading_hover == button;
+        const long left = client.right - LOADING_BUTTON_WIDTH * (close ? 1 : 2);
+        const RECT rect{ left, 0, left + LOADING_BUTTON_WIDTH, LOADING_BUTTON_HEIGHT };
+        if (hovered) {
+            SetDCBrushColor(p_dc, close ? RGB(196, 43, 28) : RGB(32, 33, 35));
+            FillRect(p_dc, &rect, (HBRUSH)GetStockObject(DC_BRUSH));
+        }
+        SetDCPenColor(p_dc, hovered ? RGB(255, 255, 255) : RGB(115, 115, 115));
+        const int x = (int)(rect.left + rect.right) / 2;
+        const int y = (int)rect.bottom / 2;
+        const int s = LOADING_BUTTON_GLYPH;
+        if (close) {
+            MoveToEx(p_dc, x - s, y - s, nullptr);
+            LineTo(p_dc, x + s, y + s);
+            MoveToEx(p_dc, x - s, y + s - 1, nullptr);
+            LineTo(p_dc, x + s, y - s - 1);
+        } else {
+            MoveToEx(p_dc, x - s, y, nullptr);
+            LineTo(p_dc, x + s, y);
+        }
+    }
+    SelectObject(p_dc, old_pen);
+}
+
+void WindowDriverWin32::window_loading_begin(Window& r_window)
+{
+    if (!r_window.hwnd) return;
+    window_set_cloaked(r_window, true);
+    if (r_window.fullscreen == Fullscreen::OFF) {
+        SetWindowLongPtrW(r_window.hwnd, GWL_STYLE, GetWindowLongPtrW(r_window.hwnd, GWL_STYLE) & ~(LONG_PTR)WS_MAXIMIZEBOX);
+        SetWindowPos(r_window.hwnd, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    ShowWindow(r_window.hwnd, SW_SHOW);
+    r_window.loading = true;
+    r_window.loading_paint = true;
     if (HDC dc = GetDC(r_window.hwnd)) {
-        FillRect(dc, &client, (HBRUSH)GetStockObject(BLACK_BRUSH));
+        _loading_paint(r_window, dc);
         ReleaseDC(r_window.hwnd, dc);
         GdiFlush();
     }
     ValidateRect(r_window.hwnd, nullptr);
     window_set_cloaked(r_window, false);
     SetForegroundWindow(r_window.hwnd);
+}
+
+void WindowDriverWin32::window_loading_update(Window& r_window, bool p_paint)
+{
+    if (!r_window.hwnd) return;
+    r_window.loading_paint = p_paint;
+    POINT cursor{};
+    LoadingButton hover = LoadingButton::NONE;
+    if (GetCursorPos(&cursor) && WindowFromPoint(cursor) == r_window.hwnd && ScreenToClient(r_window.hwnd, &cursor)) hover = _loading_button_at(r_window, cursor);
+    if (hover == r_window.loading_hover) return;
+    r_window.loading_hover = hover;
+    if (p_paint) InvalidateRect(r_window.hwnd, nullptr, FALSE);
+}
+
+void WindowDriverWin32::window_loading_end(Window& r_window)
+{
+    if (!r_window.hwnd || !r_window.loading) return;
+    r_window.loading = false;
+    r_window.loading_paint = false;
+    r_window.loading_hover = LoadingButton::NONE;
+    if (r_window.fullscreen == Fullscreen::OFF) {
+        SetWindowLongPtrW(r_window.hwnd, GWL_STYLE, GetWindowLongPtrW(r_window.hwnd, GWL_STYLE) | WS_MAXIMIZEBOX);
+        SetWindowPos(r_window.hwnd, nullptr, 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    if (IsIconic(r_window.hwnd)) return;
+    RECT client{};
+    GetClientRect(r_window.hwnd, &client);
+    r_window.width = (uint32_t)(client.right - client.left);
+    r_window.height = (uint32_t)(client.bottom - client.top);
+    r_window.resized = true;
 }
 
 void WindowDriverWin32::window_hide(Window& r_window)
@@ -601,11 +678,15 @@ LRESULT CALLBACK WindowDriverWin32::_wnd_proc(HWND p_hwnd, UINT p_msg, WPARAM p_
     if (!window) return DefWindowProcW(p_hwnd, p_msg, p_wparam, p_lparam);
 
     if (p_msg == WM_INPUT) CursorLockWin32::on_raw_input((int64_t)p_lparam);
-    if (p_msg == WM_SETCURSOR && window->grab_cursor && LOWORD(p_lparam) == HTCLIENT) {
+    if (p_msg == WM_SETCURSOR && window->loading && LOWORD(p_lparam) == HTCLIENT) {
+        SetCursor(LoadCursorW(nullptr, IDC_ARROW));
+        return TRUE;
+    }
+    if (p_msg == WM_SETCURSOR && !window->loading && window->grab_cursor && LOWORD(p_lparam) == HTCLIENT) {
         SetCursor(_grab_cursor(p_hwnd));
         return TRUE;
     }
-    if (window->imgui && ImGui_ImplWin32_WndProcHandler(p_hwnd, p_msg, p_wparam, p_lparam))
+    if (window->imgui && !window->loading && ImGui_ImplWin32_WndProcHandler(p_hwnd, p_msg, p_wparam, p_lparam))
         return true;
 
     if (window->on_message) {
@@ -615,6 +696,41 @@ LRESULT CALLBACK WindowDriverWin32::_wnd_proc(HWND p_hwnd, UINT p_msg, WPARAM p_
 
     const bool custom = window->frame == Frame::CUSTOM;
     const bool framed = window->frame != Frame::SYSTEM;
+
+    if (window->loading) {
+        switch (p_msg) {
+            case WM_PAINT: {
+                if (!window->loading_paint) break;
+                PAINTSTRUCT paint;
+                if (HDC dc = BeginPaint(p_hwnd, &paint)) _loading_paint(*window, dc);
+                EndPaint(p_hwnd, &paint);
+                return 0;
+            }
+            case WM_NCHITTEST: {
+                if (!custom) {
+                    const LRESULT hit = DefWindowProcW(p_hwnd, p_msg, p_wparam, p_lparam);
+                    return hit >= HTSIZEFIRST && hit <= HTSIZELAST ? HTBORDER : hit;
+                }
+                POINT cursor = { GET_X_LPARAM(p_lparam), GET_Y_LPARAM(p_lparam) };
+                ScreenToClient(p_hwnd, &cursor);
+                const LoadingButton button = _loading_button_at(*window, cursor);
+                if (button == LoadingButton::CLOSE) return HTCLOSE;
+                if (button == LoadingButton::MINIMIZE) return HTMINBUTTON;
+                return cursor.y < LOADING_BUTTON_HEIGHT ? HTCAPTION : HTCLIENT;
+            }
+            case WM_GETTITLEBARINFOEX: return DefWindowProcW(p_hwnd, p_msg, p_wparam, p_lparam);
+            case WM_SIZE: return 0;
+            case WM_NCLBUTTONDBLCLK: {
+                if (p_wparam == HTCAPTION) return 0;
+                break;
+            }
+            case WM_SYSCOMMAND: {
+                const WPARAM command = p_wparam & 0xFFF0;
+                if (command == SC_SIZE || command == SC_MAXIMIZE) return 0;
+                break;
+            }
+        }
+    }
 
     switch (p_msg) {
         case WM_NCCALCSIZE: {

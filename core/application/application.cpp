@@ -9,6 +9,7 @@
 #include <cfloat>
 #include <chrono>
 #include <fstream>
+#include <thread>
 
 namespace hh {
 
@@ -16,6 +17,7 @@ Error Application::_initialize(const ApplicationCreateInfo& p_create_info)
 {
     using enum Error;
 
+    load_times.step("Window");
     profiling.enabled = wants_profiling();
     cpu_profiler().enabled = profiling.enabled;
 
@@ -34,23 +36,31 @@ Error Application::_initialize(const ApplicationCreateInfo& p_create_info)
 
     err = on_window_created();
     ERR_FAIL_COND_V(err != OK, err);
-    splash.open(splash_mode());
-    if (splash.active) win32.window_show_black(main_window);
-
+    if (wants_splash()) splash.open();
     debug = p_create_info.debug;
+    return splash.active ? _load_behind_splash() : _load();
+}
+
+Error Application::_load()
+{
+    using enum Error;
+
+    load_times.step("Vulkan");
     cd.validation = debug;
-    err = cd.full_initialize_windows(main_window.hwnd);
+    Error err = cd.full_initialize_windows(main_window.hwnd);
     ERR_FAIL_COND_V(err != OK, err);
 
     err = dd.initialize(cd, cd.optimal_device_index, 3);
     ERR_FAIL_COND_V(err != OK, err);
 
+    load_times.step("Splash");
     if (splash.active) {
         _surface_update();
         dd.swapchain_update();
         splash.attach(dd);
     }
 
+    load_times.step("Renderer");
     err = renderer.initialize(dd, profiling);
     ERR_FAIL_COND_V(err != OK, err);
     renderer.main_view.graph.breadcrumbs = debug;
@@ -58,6 +68,7 @@ Error Application::_initialize(const ApplicationCreateInfo& p_create_info)
     err = scene.initialize();
     ERR_FAIL_COND_V(err != OK, err);
 
+    load_times.step("ImGui");
     drivers::ImGuiDriverCreateInfo imgui_ci{};
     imgui_ci.hwnd = main_window.hwnd;
     imgui_ci.instance = cd.instance;
@@ -73,6 +84,7 @@ Error Application::_initialize(const ApplicationCreateInfo& p_create_info)
     err = imgui.initialize(imgui_ci);
     ERR_FAIL_COND_V(err != OK, err);
 
+    load_times.step("Render path");
     render_path = create_render_path();
     render_path->ctx = renderer.make_context();
     render_path->ctx.imgui = &imgui;
@@ -80,6 +92,7 @@ Error Application::_initialize(const ApplicationCreateInfo& p_create_info)
     err = render_path->create_resources();
     ERR_FAIL_COND_V(err != OK, err);
 
+    load_times.step("Setup");
     err = on_init();
     ERR_FAIL_COND_V(err != OK, err);
 
@@ -95,38 +108,64 @@ Error Application::_initialize(const ApplicationCreateInfo& p_create_info)
         win32.window_show(main_window);
     }
     last_time = std::chrono::steady_clock::now();
-    for (uint32_t i = 0; i < REDRAW_FRAMES; i++) {
+    load_times.step("First frames");
+    for (uint32_t i = 0; i < REDRAW_FRAMES && !load_cancelled; i++) {
         if (!splash.active) win32.poll_events();
         err = _frame();
         ERR_FAIL_COND_V(err != OK, err);
     }
-    if (splash.active) _splash_finish();
-    else win32.window_set_cloaked(main_window, false);
+    if (!splash.active) win32.window_set_cloaked(main_window, false);
+    load_times.finish();
     return OK;
 }
 
-void Application::_splash_finish()
+Error Application::_load_behind_splash()
 {
+    using Win32 = drivers::WindowDriverWin32;
+
+    if (main_window.frame == Win32::Frame::CUSTOM) {
+        splash.button_w = (float)Win32::LOADING_BUTTON_WIDTH;
+        splash.button_h = (float)Win32::LOADING_BUTTON_HEIGHT;
+        splash.button_glyph = (float)Win32::LOADING_BUTTON_GLYPH;
+    }
+    win32.window_loading_begin(main_window);
+
+    Error err = Error::OK;
+    bool adopted = false;
+    job_system().main_release();
+    std::thread loader([&] {
+        adopted = job_system().main_adopt();
+        err = adopted ? _load() : Error::FAILED;
+        if (adopted) job_system().main_release();
+        splash.loaded = true;
+    });
+
+    for (;;) {
+        win32.poll_events();
+        win32.window_loading_update(main_window, !splash.attached);
+        splash.hover = (uint32_t)main_window.loading_hover;
+        if (!load_cancelled && win32.window_should_close(main_window)) {
+            load_cancelled = true;
+            win32.window_hide(main_window);
+            on_load_cancelled();
+        }
+        if (splash.loaded && (load_cancelled || err != Error::OK || !splash.playing())) break;
+        win32.wait_events(16);
+    }
+    loader.join();
+    adopted = job_system().main_adopt();
+
     splash.stop_thread();
     renderer.offscreen_end();
-
-    main_window.on_message = [this](HWND, UINT p_msg, WPARAM, LPARAM p_lparam, LRESULT&) {
-        if (p_msg == WM_LBUTTONDOWN || (p_msg == WM_KEYDOWN && !(p_lparam & (1 << 30)))) splash.skipped = true;
-        return false;
-    };
-    win32.poll_events();
-    while (splash.playing() && !win32.window_should_close(main_window)) {
-        _surface_update();
-        if (win32.window_is_visible(main_window) && dd.swapchain_update() == Error::OK) splash.frame();
-        else win32.wait_events(16);
-        win32.poll_events();
+    win32.window_loading_end(main_window);
+    if (ImGui::GetCurrentContext()) {
+        ImGui::GetIO().ClearEventsQueue();
+        ImGui::GetIO().ClearInputKeys();
     }
-    main_window.on_message = nullptr;
-    ImGui::GetIO().ClearEventsQueue();
-    ImGui::GetIO().ClearInputKeys();
-
     splash.close();
     last_time = std::chrono::steady_clock::now();
+    ERR_FAIL_COND_V_MSG(!adopted, Error::FAILED, "Couldn't hand the job system back to the main thread.");
+    return err;
 }
 
 void Application::_surface_update()
@@ -331,7 +370,7 @@ Error Application::run()
     window_visible = win32.window_is_visible(main_window);
 
     Error err = OK;
-    for (;;) {
+    while (!load_cancelled) {
         const BackgroundPolicy policy = background_policy();
 
         if (_should_render(policy)) {
@@ -401,14 +440,17 @@ Error Application::project_load(const std::filesystem::path &p_root)
 {
     using enum Error;
 
+    load_times.step("Project");
     const bool authoring = loads_authoring_assets();
     Error err = project.load(p_root, authoring);
     ERR_FAIL_COND_V(err != OK, err);
+    load_times.step("Content");
     err = renderer.load(project.content_dir, authoring ? project.assets_dir : std::filesystem::path{});
     ERR_FAIL_COND_V(err != OK, err);
     poses.clear();
     err = scene.load();
     ERR_FAIL_COND_V(err != OK, err);
+    load_times.step("Setup");
 
     log_write("Project loaded: %s (%s)", project.name.c_str(), p_root.string().c_str());
 

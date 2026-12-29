@@ -55,23 +55,28 @@ void SplashScreen::_advance()
     const Clock::time_point now = Clock::now();
     const float step = std::min(std::chrono::duration<float>(now - last).count(), MAX_STEP_SECONDS);
     last = now;
-    if (std::chrono::duration<float>(now - opened).count() < BLACK_SECONDS) return;
     time += step;
+    if (ending) {
+        ending_time += step;
+        return;
+    }
+    ending = loaded && time >= LOGO_SECONDS;
 }
 
-void SplashScreen::frame()
+void SplashScreen::_frame()
 {
     _sleep(std::chrono::duration<float>(next_frame - Clock::now()).count());
     next_frame = std::max(next_frame + std::chrono::duration_cast<Clock::duration>(std::chrono::duration<float>(FRAME_SECONDS)), Clock::now());
     _advance();
-    if (time > 0.0f && !failed && !_draw()) failed = true;
+    if (!failed && !_draw()) failed = true;
+    if (failed || (ending && ending_time >= FADE_SECONDS + PAUSE_SECONDS)) finished = true;
 }
 
 void SplashScreen::_run()
 {
     SetThreadDescription(GetCurrentThread(), L"Splash");
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
-    while (!quit) frame();
+    while (!quit) _frame();
 }
 
 /*******************/
@@ -153,8 +158,6 @@ Error SplashScreen::_create_pipelines()
 Error SplashScreen::_create_output()
 {
     using enum Error;
-    dd->pipeline_free(final_pipe);
-    final_pipe = {};
     format = dd->swapchain.format;
 
     final_pipe = _create_pipeline(L"SHADERS_SPLASH_FULLSCREEN_VERT", L"SHADERS_SPLASH_FINAL_FRAG", "splash/final", dd->swapchain.render_pass, false, nullptr);
@@ -196,23 +199,6 @@ void SplashScreen::_free_targets()
     _free_target(scene);
     for (Target& m : mips) _free_target(m);
     for (Target& g : glow) _free_target(g);
-}
-
-Error SplashScreen::_match_swapchain()
-{
-    using enum Error;
-    const VkExtent2D size = dd->swapchain.images[0].extent;
-    const bool resized = size.width != extent.width || size.height != extent.height;
-    if (!resized && format == dd->swapchain.format) return OK;
-
-    dd->device_wait_idle();
-    if (format != dd->swapchain.format) {
-        const Error err = _create_output();
-        ERR_FAIL_COND_V(err != OK, err);
-    }
-    if (!resized) return OK;
-    _free_targets();
-    return _create_targets();
 }
 
 Error SplashScreen::_create_resources()
@@ -378,7 +364,7 @@ void SplashScreen::_record_image(VkCommandBuffer p_cmd, Frame& r_frame, Push& r_
     push.fill = _smooth(1.65f, 2.30f, t);
     push.letter = _smooth(1.60f, 2.40f, t);
     push.zoom = 0.965f + 0.045f * _smooth(0.0f, ZOOM_SECONDS, t);
-    push.fade = _smooth(0.0f, 0.55f, t);
+    push.fade = _smooth(0.0f, 0.55f, t) * (ending ? 1.0f - _smooth(0.0f, FADE_SECONDS, ending_time) : 1.0f);
     push.blur = 1.0f - _smooth(0.25f, 0.95f, t);
     push.bloom = 0.10f + 0.45f * push.liquid;
     push.fringe = 0.0035f * push.liquid;
@@ -431,6 +417,11 @@ void SplashScreen::_record_output(VkCommandBuffer p_cmd, Push& r_push)
     const VkExtent2D size = sc.images[sc.image_index].extent;
     const bool srgb = format == VK_FORMAT_B8G8R8A8_SRGB || format == VK_FORMAT_R8G8B8A8_SRGB || format == VK_FORMAT_A8B8G8R8_SRGB_PACK32;
     r_push.encode = sc.color_space == VK_COLOR_SPACE_HDR10_ST2084_EXT ? 2u : (srgb ? 0u : 1u);
+    r_push.button[0] = button_w;
+    r_push.button[1] = button_h;
+    r_push.glyph = button_glyph;
+    r_push.hover = hover;
+    r_push.width = (float)size.width;
     dd->command_begin_render_pass(p_cmd, sc.render_pass, sc.framebuffers[sc.image_index], size, { VkClearValue{} });
     dd->command_render_set_viewport(p_cmd, {{ {0, 0}, size }});
     dd->command_render_set_scissor(p_cmd, {{ {0, 0}, size }});
@@ -440,8 +431,7 @@ void SplashScreen::_record_output(VkCommandBuffer p_cmd, Push& r_push)
 
 bool SplashScreen::_draw()
 {
-    using enum Error;
-    if (dd->submission.failed() || _match_swapchain() != OK) return false;
+    if (dd->submission.failed()) return false;
 
     drivers::DeviceDriverVulkan::Swapchain& sc = dd->swapchain;
     Frame& f = frames[frame_index];
@@ -488,12 +478,11 @@ bool SplashScreen::_draw()
 /**** CONTROL ****/
 /*****************/
 
-void SplashScreen::open(SplashMode p_mode)
+void SplashScreen::open()
 {
-    if (p_mode == SplashMode::NONE || active) return;
-    mode = p_mode;
+    if (active) return;
     active = true;
-    opened = last = next_frame = Clock::now();
+    last = next_frame = Clock::now();
     timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
 }
 

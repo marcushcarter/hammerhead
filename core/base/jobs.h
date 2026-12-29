@@ -158,6 +158,8 @@ struct JobSystem
     void _pin_current_thread(uint32_t p_index);
     Error initialize(const JobSystemCreateInfo& p_info = {});
     void shutdown();
+    bool main_adopt();
+    void main_release();
     uint32_t thread_count() const { return (uint32_t)workers.size(); }
     uint32_t thread_index() const;
     bool on_main_thread() const { return thread_index() == MAIN_THREAD; }

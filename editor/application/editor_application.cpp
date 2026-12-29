@@ -11,6 +11,7 @@
 #include <core/version.h>
 #include <editor/assets/content_cooker.h>
 #include <editor/assets/import/icon_cooker.h>
+#include <editor/documents/human/human_document.h>
 #include <editor/documents/material/material_document.h>
 #include <editor/tools/settings/editor_settings_tool.h>
 #include <editor/tools/settings/project_settings_tool.h>
@@ -197,7 +198,7 @@ Error EditorApplication::on_init()
     _load_state();
     _apply_theme();
 
-    if (!reopen_root.empty()) {
+    if (!reopen_root.empty() && !load_cancelled) {
         const std::filesystem::path root = std::move(reopen_root);
         reopen_root.clear();
         open_project(root);
@@ -216,7 +217,8 @@ void EditorApplication::_apply_theme()
 void EditorApplication::on_shutdown()
 {
     EditorContext& ctx = _context();
-    _save_project_state();
+    if (load_cancelled) _clear_loading_marker();
+    else _save_project_state();
     documents.clear(ctx);
     workspace.shutdown(ctx);
     texture_viewer.shutdown();
@@ -227,8 +229,10 @@ void EditorApplication::on_shutdown()
     git.shutdown();
     resources.shutdown();
 
-    _save_state();
-    project_manager.save_recents();
+    if (!load_cancelled) {
+        _save_state();
+        project_manager.save_recents();
+    }
     project_manager.shutdown();
 }
 
@@ -339,7 +343,10 @@ void EditorApplication::on_update(float p_dt)
         cpu.zone_begin("Assets");
         _tick_imports();
         assets.tick();
+        load_times.step("Humans");
         humans.tick(ctx);
+        if (splash.active && !load_cancelled && !humans.states.empty()) HumanDocument::load_base(ctx);
+        load_times.step("First frames");
         cpu.zone_end();
         selection.prune(scene);
 
@@ -544,6 +551,11 @@ bool EditorApplication::_confirm_cancel_imports(const wchar_t* p_action)
     imports.completed.clear();
     imports_notified = 0;
     return true;
+}
+
+void EditorApplication::on_load_cancelled()
+{
+    humans.stop = true;
 }
 
 bool EditorApplication::on_close_requested()

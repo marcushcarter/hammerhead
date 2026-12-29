@@ -9,8 +9,6 @@
 
 namespace hh {
 
-enum class SplashMode : uint8_t { NONE, WHILE_LOADING, FULL };
-
 struct SplashBubble
 {
     float x = 0.0f;
@@ -22,8 +20,9 @@ struct SplashBubble
 
 struct SplashScreen
 {
-    static constexpr float BLACK_SECONDS = 1.0f;
     static constexpr float LOGO_SECONDS = 3.15f;
+    static constexpr float FADE_SECONDS = 0.35f;
+    static constexpr float PAUSE_SECONDS = 0.5f;
     static constexpr float ZOOM_SECONDS = 3.6f;
     static constexpr float MAX_STEP_SECONDS = 0.05f;
     static constexpr float FRAME_SECONDS = 1.0f / 60.0f;
@@ -52,6 +51,10 @@ struct SplashScreen
         uint32_t images[3]{};
         uint32_t sampler_index = 0;
         uint32_t encode = 0;
+        float button[2]{};
+        float glyph = 0.0f;
+        uint32_t hover = 0;
+        float width = 0.0f;
     };
 
     struct Target {
@@ -67,15 +70,20 @@ struct SplashScreen
         drivers::DeviceDriverVulkan::Buffer bubbles;
     };
 
-    SplashMode mode = SplashMode::NONE;
     bool active = false;
     std::thread thread;
     std::atomic<bool> quit = false;
-    bool attached = false;
-    bool skipped = false;
+    std::atomic<bool> attached = false;
+    std::atomic<bool> loaded = false;
+    std::atomic<bool> finished = false;
+    std::atomic<uint32_t> hover = 0;
+    float button_w = 0.0f;
+    float button_h = 0.0f;
+    float button_glyph = 0.0f;
     bool failed = false;
+    bool ending = false;
+    float ending_time = 0.0f;
     HANDLE timer = nullptr;
-    Clock::time_point opened;
     Clock::time_point last;
     Clock::time_point next_frame;
     float time = 0.0f;
@@ -114,7 +122,6 @@ struct SplashScreen
     Error _create_targets();
     void _free_target(Target& r_target);
     void _free_targets();
-    Error _match_swapchain();
     Error _create_resources();
     void _free_resources();
 
@@ -127,12 +134,12 @@ struct SplashScreen
     void _record_output(VkCommandBuffer p_cmd, Push& r_push);
     bool _draw();
 
-    bool playing() const { return active && mode == SplashMode::FULL && attached && !failed && !skipped && time < LOGO_SECONDS; }
+    bool playing() const { return active && attached && !finished; }
 
-    void open(SplashMode p_mode);
+    void open();
     Error attach(drivers::DeviceDriverVulkan& r_dd);
     void stop_thread();
-    void frame();
+    void _frame();
     void close();
 
     ~SplashScreen();

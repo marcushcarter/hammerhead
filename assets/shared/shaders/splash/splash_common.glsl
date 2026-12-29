@@ -29,6 +29,10 @@ layout(push_constant, scalar) uniform Push {
     uint images[3];
     uint sampler_index;
     uint encode;
+    vec2 button;
+    float glyph;
+    uint hover;
+    float width;
 } pc;
 
 layout(set = 0, binding = 0) uniform texture2D u_textures[];

@@ -75,6 +75,8 @@ struct CpuProfiler
     void shutdown();
 
     Lane* _lane();
+    void main_lane_adopt();
+    void main_lane_release();
     void begin_frame(uint64_t p_number);
     const char* intern(const std::string& p_name);
     void zone_begin(const char* p_name, uint8_t p_flags = 0, const char* p_category = nullptr, const CommandArgs& p_args = {});

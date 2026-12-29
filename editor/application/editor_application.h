@@ -93,6 +93,7 @@ struct EditorApplication : Application
     bool close_project();
     bool _confirm_cancel_imports(const wchar_t* p_action);
     bool on_close_requested() override;
+    void on_load_cancelled() override;
     void save_all();
     void reload_project(std::function<void()> p_while_closed);
     void _save_focused();

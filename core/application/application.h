@@ -12,7 +12,9 @@
 #include <core/base/profiling.h>
 #include <core/application/frame_stats.h>
 #include <core/application/frame_limiter.h>
+#include <core/application/load_times.h>
 #include <core/application/splash_screen.h>
+#include <atomic>
 #include <string>
 #include <filesystem>
 #include <functional>
@@ -47,6 +49,9 @@ struct Application
     drivers::ImGuiDriver imgui;
     SplashScreen splash;
 
+    LoadTimes load_times;
+    std::atomic<bool> load_cancelled = false;
+
     bool window_focused = true;
     bool window_visible = true;
     uint32_t redraw_frames = 0;
@@ -74,7 +79,8 @@ struct Application
     void shutdown();
     void report_fatal_error(Error p_error);
 
-    void _splash_finish();
+    Error _load();
+    Error _load_behind_splash();
     void _surface_update();
     Error _frame();
     void _update_window_state();
@@ -94,9 +100,10 @@ struct Application
     virtual void on_update(float p_dt) = 0;
     virtual void on_shutdown() = 0;
     virtual bool on_close_requested() { return true; }
+    virtual void on_load_cancelled() {}
     virtual RenderPath* create_render_path() = 0;
 
-    virtual SplashMode splash_mode() const { return SplashMode::WHILE_LOADING; }
+    virtual bool wants_splash() const { return true; }
     virtual bool wants_docking() const { return false; }
     virtual bool wants_profiling() const { return false; }
     virtual bool wants_custom_titlebar() const { return false; }

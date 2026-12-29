@@ -32,13 +32,17 @@ struct HumanLibrary
     std::unordered_map<Guid, State> states;
     std::unordered_map<Guid, HumanAsset> _queue;
     std::shared_ptr<Build> _build;
+    bool _textures_current = false;
 
     static std::vector<Guid> slots(Guid p_human);
     static std::vector<Material> materials(const HumanAsset& p_asset);
     static void set_materials(RenderResources& r_resources, const HumanAsset& p_asset);
     static bool cooked(const Project& p_project, const HumanAsset& p_asset);
-    static Cook cook(const Project& p_project, const HumanAsset& p_asset);
-    static bool _cook_shared(const Project& p_project, const HumanAsset& p_asset, bool& r_changed);
+    static Cook cook(const Project& p_project, const HumanAsset& p_asset, bool p_textures = true);
+    inline static std::atomic<bool> stop = false;
+
+    static bool _cook_textures(const Project& p_project, bool& r_changed);
+    static bool _cook_materials(const Project& p_project, const HumanAsset& p_asset, bool& r_changed);
     static bool _cook_mesh(const std::filesystem::path& p_bin, const HumanAsset& p_asset);
     static void unload(RenderResources& r_resources, Guid p_human);
 

@@ -36,6 +36,7 @@ struct HumanDocument : AssetDocument
     const char* status() const;
     void apply(EditorContext& ctx);
     void draw_bones(DebugDraw& r_draw) const;
+    static bool load_base(EditorContext& ctx);
     void _show(EditorContext& ctx);
     void _frame_head();
     void _fit_body();

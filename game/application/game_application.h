@@ -46,7 +46,7 @@ struct GameApplication : Application
     void on_update(float p_dt) override;
     void on_shutdown() override;
 
-    SplashMode splash_mode() const override { return started_by_editor ? SplashMode::NONE : SplashMode::FULL; }
+    bool wants_splash() const override { return !started_by_editor; }
     bool wants_docking() const override { return false; }
     VsyncMode vsync_mode() const override { return dev_menu.applied.vsync ? VsyncMode::ON : VsyncMode::OFF; }
     bool hdr_output() const override { return settings_get(dev_menu.applied, &UserSettings::hdr) != 0; }

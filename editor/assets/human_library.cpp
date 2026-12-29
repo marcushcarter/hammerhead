@@ -50,14 +50,6 @@ static Guid _material_guid(Guid p_human, size_t p_slot)
     return Guid{ z ? z : p_slot + 1 };
 }
 
-static std::vector<uint8_t> _read_file(const std::filesystem::path& p_path)
-{
-    std::ifstream f(p_path, std::ios::binary);
-    std::vector<uint8_t> bytes;
-    if (f) bytes.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
-    return bytes;
-}
-
 static bool _mesh_current(const std::filesystem::path& p_bin, const HumanAsset& p_asset)
 {
     AssetHeader ah{};
@@ -72,7 +64,7 @@ static bool _mesh_current(const std::filesystem::path& p_bin, const HumanAsset& 
 
 static bool _stamp_mesh(const std::filesystem::path& p_bin, Guid p_human)
 {
-    std::vector<uint8_t> bytes = _read_file(BuiltinMeshes::human_bin());
+    std::vector<uint8_t> bytes = read_file(BuiltinMeshes::human_bin());
     const size_t rig_at = sizeof(AssetHeader) + sizeof(MeshPayloadHeader);
     if (bytes.size() < rig_at + sizeof(MeshRigHeader)) return false;
     AssetHeader ah;
@@ -162,7 +154,7 @@ bool HumanLibrary::_cook_mesh(const std::filesystem::path& p_bin, const HumanAss
     return HumanShapes::get().build(p_asset, p_bin) && mesh_write_materials(p_bin, slots(p_asset.guid));
 }
 
-HumanLibrary::Cook HumanLibrary::cook(const Project& p_project, const HumanAsset& p_asset)
+HumanLibrary::Cook HumanLibrary::cook(const Project& p_project, const HumanAsset& p_asset, bool p_textures)
 {
     bool changed = false;
     const std::filesystem::path bin = p_project.content_path(p_asset.guid);
@@ -170,22 +162,27 @@ HumanLibrary::Cook HumanLibrary::cook(const Project& p_project, const HumanAsset
         if (!_cook_mesh(bin, p_asset)) return Cook::FAILED;
         changed = true;
     }
-    if (!_cook_shared(p_project, p_asset, changed)) return Cook::FAILED;
+    if ((p_textures && !_cook_textures(p_project, changed)) || !_cook_materials(p_project, p_asset, changed)) return Cook::FAILED;
     return changed ? Cook::COOKED : Cook::CURRENT;
 }
 
-bool HumanLibrary::_cook_shared(const Project& p_project, const HumanAsset& p_asset, bool& r_changed)
+bool HumanLibrary::_cook_textures(const Project& p_project, bool& r_changed)
 {
     for (const HumanTexture& t : BuiltinMeshes::HUMAN_TEXTURES) {
+        if (stop) return false;
         const std::filesystem::path bin = p_project.content_path(t.guid);
-        const std::vector<uint8_t> source = _read_file(BuiltinMeshes::human_texture_bin(t));
-        if (source.empty() || source == _read_file(bin)) continue;
+        const std::vector<uint8_t> source = read_file(BuiltinMeshes::human_texture_bin(t));
+        if (source.empty() || source == read_file(bin)) continue;
         std::error_code ec;
         std::filesystem::create_directories(bin.parent_path(), ec);
         if (!write_file_atomic(bin, source.data(), source.size())) return false;
         r_changed = true;
     }
+    return true;
+}
 
+bool HumanLibrary::_cook_materials(const Project& p_project, const HumanAsset& p_asset, bool& r_changed)
+{
     for (const Material& m : materials(p_asset)) {
         const std::filesystem::path path = p_project.content_path(m.guid);
         Material current;
@@ -200,7 +197,9 @@ HumanLibrary::Cook HumanLibrary::save(EditorContext& ctx, const HumanAsset& p_as
 {
     if (!ctx.project) return Cook::FAILED;
     bool changed = false;
-    if (!_cook_shared(*ctx.project, p_asset, changed)) return Cook::FAILED;
+    if (!_textures_current && !_cook_textures(*ctx.project, changed)) return Cook::FAILED;
+    _textures_current = true;
+    if (!_cook_materials(*ctx.project, p_asset, changed)) return Cook::FAILED;
     const bool building = _build && _build->asset.guid == p_asset.guid;
     if (building || !_mesh_current(ctx.project->content_path(p_asset.guid), p_asset)) _queue.insert_or_assign(p_asset.guid, p_asset);
     else _queue.erase(p_asset.guid);
@@ -212,6 +211,7 @@ void HumanLibrary::reset()
     states.clear();
     _queue.clear();
     _build.reset();
+    _textures_current = false;
 }
 
 void HumanLibrary::unload(RenderResources& r_resources, Guid p_human)
@@ -232,7 +232,8 @@ HumanLibrary::State HumanLibrary::_load(EditorContext& ctx, const HumanAsset& p_
 {
     const std::filesystem::path bin = ctx.project->content_path(p_asset.guid);
     const bool stale = p_replaced || !_mesh_current(bin, p_asset);
-    if (cook(*ctx.project, p_asset) == Cook::FAILED) return State::FAILED;
+    if (cook(*ctx.project, p_asset, !_textures_current) == Cook::FAILED) return State::FAILED;
+    _textures_current = true;
 
     RenderResources& resources = ctx.renderer->resources;
     if (stale) resources.geometry.unload(p_asset.guid);

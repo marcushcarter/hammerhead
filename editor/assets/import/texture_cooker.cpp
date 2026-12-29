@@ -423,9 +423,7 @@ static size_t _mip_bytes(uint32_t p_w, uint32_t p_h, uint32_t p_block_bytes)
 
 bool TextureCooker::decode(const std::filesystem::path& p_content_bin, ImageData<uint8_t, 4>& r_image, bool& r_srgb, uint32_t p_min_side)
 {
-    std::ifstream in(p_content_bin, std::ios::binary);
-    if (!in) return false;
-    const std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const std::vector<uint8_t> bytes = read_file(p_content_bin);
     if (bytes.size() < sizeof(AssetHeader) + sizeof(TexturePayloadHeader)) return false;
 
     AssetHeader ah;
