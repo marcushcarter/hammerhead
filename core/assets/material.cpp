@@ -61,7 +61,7 @@ struct LegacyParams
     glm::vec3 color;
     float opacity;
 };
-static constexpr uint8_t COOKED_REVISION = 8;
+static constexpr uint8_t COOKED_REVISION = 9;
 static constexpr size_t COOKED_SIZE = sizeof(MaterialParams) + 1;
 static_assert(sizeof(LegacyParams) == 40 && sizeof(LegacyParams) != COOKED_SIZE);
 
@@ -128,6 +128,11 @@ void _fields(P& m, V&& v)
     v("corner_redness", m.corner_redness);
     v("wetness", m.wetness);
     v("cornea_bulge", m.cornea_bulge);
+    v("iris_inner_color", m.iris_inner_color);
+    v("iris_blend", m.iris_blend);
+    v("iris_size", m.iris_size);
+    v("iris_ring", m.iris_ring);
+    v("iris_ring_softness", m.iris_ring_softness);
     v("flow_texture", m.flow_texture);
     v("anisotropy_texture", m.anisotropy_texture);
     v("anisotropy", m.anisotropy);

@@ -118,6 +118,8 @@ GPUMaterial MaterialCache::_build(const Material& p_material, const TextureCache
         g.model_data = packUnorm2x16(vec2(m.iris_center_u, m.iris_center_v));
         g.model_params = packUnorm4x8(vec4(m.iris_radius, m.iris_depth, m.pupil_size, m.cornea_roughness));
         g.model_extra = packUnorm4x8(vec4(m.iris_caustic, m.lid_shadow, m.vein_softness, m.corner_redness));
+        g.skin_tex = instance_tint(vec4(m.iris_inner_color, 1.0f));
+        g.skin_params = packUnorm4x8(vec4(m.iris_blend, m.iris_ring, m.iris_ring_softness, m.iris_size / IRIS_SIZE_MAX));
     }
     if (hair) {
         g.model_data = tex(m.flow_texture);

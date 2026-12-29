@@ -24,7 +24,7 @@ struct EditorContext;
 
 struct ThumbnailCache
 {
-    static constexpr uint32_t VERSION = 6;
+    static constexpr uint32_t VERSION = 7;
     static constexpr uint32_t WARMUP_FRAMES = 32;
     static constexpr uint32_t RENDER_SIZE = ThumbnailCaptureFeature::SOURCE_SIZE;
     static constexpr uint32_t OUTPUT_SIZE = ThumbnailCaptureFeature::OUTPUT_SIZE;
@@ -41,6 +41,10 @@ struct ThumbnailCache
     static constexpr float HUMAN_FOV_DEG = 25.0f;
     static constexpr float HUMAN_DISTANCE = 0.85f;
     static constexpr float HUMAN_DEPTH = 1.0f;
+    static constexpr float EYE_FOV_DEG = 6.0f;
+    static constexpr vec3 EYE_OFFSET = vec3(0.0022f, 0.0f, 0.0f);
+    static constexpr float EYE_DISTANCE = 0.25f;
+    static constexpr int32_t NO_EYE = -1;
     static constexpr vec3 HUMAN_OFFSET = vec3(0.0f, -0.05f, -0.072f);
 
     enum class JobState : uint8_t { NONE, PREPARED, RENDERING };
@@ -76,6 +80,7 @@ struct ThumbnailCache
         std::vector<Piece> pieces;
         std::vector<ParticleBatch> particles;
         HumanAsset human;
+        int32_t eye = NO_EYE;
         float radius = 0.0f;
         JobState state = JobState::NONE;
         uint64_t frame = 0;
@@ -106,6 +111,8 @@ struct ThumbnailCache
     Job job;
     uint64_t ticket_serial = 0;
     std::vector<uint8_t> pixels;
+    std::vector<uint8_t> eye_sheet;
+    int32_t eye_next = NO_EYE;
 
     RenderView render_view;
     ThumbnailRenderPath* path = nullptr;
@@ -128,6 +135,8 @@ struct ThumbnailCache
 
     VkImageView get(EditorContext& ctx, Guid p_guid, AssetType p_type);
     void update(EditorContext& ctx);
+    void render_eye_presets();
+    static std::filesystem::path eye_presets_file();
 
     Error _ensure_view(EditorContext& ctx);
     void _scan_disk();
@@ -137,6 +146,8 @@ struct ThumbnailCache
     void _start_next(EditorContext& ctx);
     void _render(EditorContext& ctx);
     void _finish(EditorContext& ctx);
+    void _finish_eye(int32_t p_eye);
+    Guid _eye_human(EditorContext& ctx) const;
     void _swap_image(EditorContext& ctx, Entry& r_entry, drivers::DeviceDriverVulkan::Image p_image, uint64_t p_key);
     void _retire(EditorContext& ctx, drivers::DeviceDriverVulkan::Image& r_image);
     void _collect(EditorContext& ctx, bool p_all);
@@ -152,7 +163,7 @@ struct ThumbnailCache
     const ParsedMesh* _parsed_mesh(EditorContext& ctx, Guid p_guid, uint64_t& r_stamp);
     const ParsedAnimation* _parsed_animation(EditorContext& ctx, Guid p_guid, uint64_t& r_stamp);
     void _pose_animation(Guid p_guid);
-    bool _pose_human(Camera& r_camera);
+    bool _pose_human(Camera& r_camera, bool p_eye);
     Guid _clip_preview_mesh(EditorContext& ctx, Guid p_clip);
     std::filesystem::path _asset_file(EditorContext& ctx, Guid p_guid) const;
     std::filesystem::path _content_file(EditorContext& ctx, Guid p_guid) const;

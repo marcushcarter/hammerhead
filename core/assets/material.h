@@ -49,6 +49,11 @@ struct MaterialParams
     float corner_redness = 1.0f;
     float wetness = 0.4f;
     float cornea_bulge = 0.0f;
+    glm::vec3 iris_inner_color = glm::vec3(1.0f);
+    float iris_blend = 0.0f;
+    float iris_size = 1.0f;
+    float iris_ring = 0.35f;
+    float iris_ring_softness = 0.4f;
 
     Guid flow_texture;
     Guid anisotropy_texture;

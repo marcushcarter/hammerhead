@@ -1,5 +1,6 @@
 #include <editor/ui/ui_widgets.h>
 #include <editor/ui/ui_style.h>
+#include <core/base/color.h>
 #include <core/base/hash.h>
 #include <core/rendering/features/pass_category.h>
 #include <IconsFontAwesome6.h>
@@ -8,6 +9,7 @@
 #include <cfloat>
 #include <cstdio>
 #include <cstdint>
+#include <cstring>
 #include <utility>
 #include <windows.h>
 #include <shellapi.h>
@@ -554,7 +556,7 @@ void ui_category_flush()
     }
 }
 
-bool ui_category(const char* p_label, bool* r_remove, bool* r_revert)
+bool ui_category(const char* p_label, bool* r_remove, bool* r_revert, bool p_open)
 {
     ui_category_flush();
     if (r_remove) *r_remove = false;
@@ -581,7 +583,7 @@ bool ui_category(const char* p_label, bool* r_remove, bool* r_revert)
     ImGui::PushID(p_label);
     ImGuiStorage* storage = ImGui::GetStateStorage();
     const ImGuiID open_id = ImGui::GetID("##open");
-    bool open = storage->GetBool(open_id, false);
+    bool open = storage->GetBool(open_id, p_open);
 
     const ImVec2 mouse = ImGui::GetMousePos();
     const bool in_row = ImGui::IsWindowHovered() && mouse.x >= min_x && mouse.x < max_x && mouse.y >= y0 && mouse.y < y1;
@@ -821,6 +823,215 @@ void ui_list_body_end()
     if (y1 > b.min.y) b.dl->AddRectFilled(b.min, ImVec2(b.max_x, y1), ui.color.panel_sub, ui.section.rounding, ImDrawFlags_RoundCornersBottom);
     b.splitter.Merge(b.dl);
     ImGui::Dummy(ImVec2(0.0f, ImMax(0.0f, ui.section.gap - ImGui::GetStyle().ItemSpacing.y)));
+}
+
+static ImVec4 _color_linear(const float* p_color, float p_alpha)
+{
+    return ImVec4(color_srgb_to_linear(ImSaturate(p_color[0])), color_srgb_to_linear(ImSaturate(p_color[1])), color_srgb_to_linear(ImSaturate(p_color[2])), p_alpha);
+}
+
+static ImU32 _color_hsv(float p_h, float p_s, float p_v)
+{
+    float rgb[3];
+    ImGui::ColorConvertHSVtoRGB(p_h, p_s, p_v, rgb[0], rgb[1], rgb[2]);
+    return ImGui::GetColorU32(_color_linear(rgb, 1.0f));
+}
+
+static bool _color_swatch(const char* p_id, const float* p_color, bool p_alpha, ImVec2 p_size)
+{
+    const ImGuiColorEditFlags flags = ImGuiColorEditFlags_NoTooltip | ImGuiColorEditFlags_NoDragDrop | (p_alpha ? 0 : ImGuiColorEditFlags_NoAlpha);
+    return ImGui::ColorButton(p_id, _color_linear(p_color, p_alpha ? p_color[3] : 1.0f), flags, p_size);
+}
+
+template <typename F>
+static void _color_gradient(ImDrawList* p_dl, ImVec2 p_min, ImVec2 p_max, int p_columns, int p_rows, F&& p_color)
+{
+    const ImVec2 uv = p_dl->_Data->TexUvWhitePixel;
+    const int stride = p_columns + 1;
+    p_dl->PrimReserve(p_columns * p_rows * 6, stride * (p_rows + 1));
+    const ImDrawIdx base = (ImDrawIdx)p_dl->_VtxCurrentIdx;
+    for (int y = 0; y < p_rows; y++) {
+        for (int x = 0; x < p_columns; x++) {
+            const int a = base + y * stride + x;
+            for (int i : { a, a + 1, a + stride + 1, a, a + stride + 1, a + stride }) p_dl->PrimWriteIdx((ImDrawIdx)i);
+        }
+    }
+    for (int y = 0; y <= p_rows; y++) {
+        for (int x = 0; x <= p_columns; x++) {
+            const float u = (float)x / p_columns;
+            const float v = (float)y / p_rows;
+            p_dl->PrimWriteVtx(ImVec2(ImLerp(p_min.x, p_max.x, u), ImLerp(p_min.y, p_max.y, v)), uv, p_color(u, v));
+        }
+    }
+}
+
+static void _color_bar_marker(ImDrawList* p_dl, ImVec2 p_min, ImVec2 p_max, float p_at)
+{
+    const float y = IM_ROUND(ImLerp(p_min.y, p_max.y, p_at));
+    p_dl->AddRect(ImVec2(p_min.x - 2.0f, y - 3.0f), ImVec2(p_max.x + 2.0f, y + 3.0f), IM_COL32_BLACK, 1.0f, 0, 3.0f);
+    p_dl->AddRect(ImVec2(p_min.x - 2.0f, y - 3.0f), ImVec2(p_max.x + 2.0f, y + 3.0f), IM_COL32_WHITE, 1.0f, 0, 1.0f);
+}
+
+static bool _color_picker(float* r_color, bool p_alpha, const float* p_original)
+{
+    static constexpr int CELLS = 24;
+    const ImGuiStyle& style = ImGui::GetStyle();
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    ImGuiStorage* storage = ImGui::GetStateStorage();
+    const ImGuiID hue_id = ImGui::GetID("hue_value");
+    const ImGuiID sat_id = ImGui::GetID("sat_value");
+    const float bar = ImGui::GetFrameHeight();
+    const float gap = style.ItemInnerSpacing.x;
+    const float side = bar * 10.0f;
+    const ImVec2 origin = ImGui::GetCursorScreenPos();
+    bool changed = false;
+    bool picked = false;
+
+    float h, s, v;
+    ImGui::ColorConvertRGBtoHSV(r_color[0], r_color[1], r_color[2], h, s, v);
+    const float kept_h = storage->GetFloat(hue_id);
+    const float kept_s = storage->GetFloat(sat_id);
+    float kept[3];
+    ImGui::ColorConvertHSVtoRGB(kept_h, kept_s, v, kept[0], kept[1], kept[2]);
+    if (ImMax(ImMax(ImFabs(kept[0] - r_color[0]), ImFabs(kept[1] - r_color[1])), ImFabs(kept[2] - r_color[2])) < 0.001f) {
+        h = kept_h;
+        s = kept_s;
+    }
+
+    ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
+    ImGui::InvisibleButton("square", ImVec2(side, side));
+    if (ImGui::IsItemActive()) {
+        s = ImSaturate((mouse.x - origin.x) / side);
+        v = 1.0f - ImSaturate((mouse.y - origin.y) / side);
+        picked = true;
+    }
+    const ImVec2 hue_min(origin.x + side + gap, origin.y);
+    const ImVec2 hue_max(hue_min.x + bar, origin.y + side);
+    ImGui::SetCursorScreenPos(hue_min);
+    ImGui::InvisibleButton("hue", ImVec2(bar, side));
+    if (ImGui::IsItemActive()) {
+        h = ImSaturate((mouse.y - origin.y) / side);
+        picked = true;
+    }
+    const ImVec2 alpha_min(hue_max.x + gap, origin.y);
+    const ImVec2 alpha_max(alpha_min.x + bar, origin.y + side);
+    if (p_alpha) {
+        ImGui::SetCursorScreenPos(alpha_min);
+        ImGui::InvisibleButton("alpha", ImVec2(bar, side));
+        if (ImGui::IsItemActive()) {
+            r_color[3] = 1.0f - ImSaturate((mouse.y - origin.y) / side);
+            changed = true;
+        }
+    }
+    ImGui::PopItemFlag();
+    const float width = (p_alpha ? alpha_max.x : hue_max.x) - origin.x;
+
+    if (picked) {
+        ImGui::ColorConvertHSVtoRGB(h, s, v, r_color[0], r_color[1], r_color[2]);
+        storage->SetFloat(hue_id, h);
+        storage->SetFloat(sat_id, s);
+        changed = true;
+    }
+
+    ImGui::SameLine(0.0f, gap);
+    ImGui::BeginGroup();
+    const ImVec2 preview(bar * 3.0f, bar * 2.0f);
+    ImGui::TextUnformatted("Current");
+    _color_swatch("##current", r_color, p_alpha, preview);
+    ImGui::TextUnformatted("Original");
+    if (_color_swatch("##original", p_original, p_alpha, preview)) {
+        for (int i = 0; i < (p_alpha ? 4 : 3); i++) r_color[i] = p_original[i];
+        changed = true;
+    }
+    ImGui::EndGroup();
+
+    _color_gradient(dl, origin, ImVec2(origin.x + side, origin.y + side), CELLS, CELLS, [&](float x, float y) { return _color_hsv(h, x, 1.0f - y); });
+    _color_gradient(dl, hue_min, hue_max, 1, CELLS * 2, [&](float, float y) { return _color_hsv(y, 1.0f, 1.0f); });
+    _color_bar_marker(dl, hue_min, hue_max, h);
+    if (p_alpha) {
+        ImGui::RenderColorRectWithAlphaCheckerboard(dl, alpha_min, alpha_max, 0, bar * 0.5f, ImVec2(0.0f, 0.0f));
+        _color_gradient(dl, alpha_min, alpha_max, 1, 1, [&](float, float y) { return ImGui::GetColorU32(_color_linear(r_color, 1.0f - y)); });
+        _color_bar_marker(dl, alpha_min, alpha_max, 1.0f - ImSaturate(r_color[3]));
+    }
+    const ImVec2 at(origin.x + s * side, origin.y + (1.0f - v) * side);
+    dl->AddCircleFilled(at, bar * 0.3f, _color_hsv(h, s, v));
+    dl->AddCircle(at, bar * 0.3f + 1.0f, IM_COL32_BLACK);
+    dl->AddCircle(at, bar * 0.3f, IM_COL32_WHITE);
+
+    const ImGuiColorEditFlags flags = ImGuiColorEditFlags_NoSmallPreview | ImGuiColorEditFlags_NoPicker | ImGuiColorEditFlags_NoTooltip | (p_alpha ? 0 : ImGuiColorEditFlags_NoAlpha);
+    ImGui::PushItemWidth(width);
+    changed |= ImGui::ColorEdit4("##rgb", r_color, flags | ImGuiColorEditFlags_DisplayRGB);
+    changed |= ImGui::ColorEdit4("##hsv", r_color, flags | ImGuiColorEditFlags_DisplayHSV);
+    changed |= ImGui::ColorEdit4("##hex", r_color, flags | ImGuiColorEditFlags_DisplayHex);
+    ImGui::PopItemWidth();
+    return changed;
+}
+
+bool ui_color(const char* p_label, float* r_color, bool p_alpha)
+{
+    ImGuiContext& g = *ImGui::GetCurrentContext();
+    if (ImGui::GetCurrentWindow()->SkipItems) return false;
+    const int count = p_alpha ? 4 : 3;
+    const char* payload_type = p_alpha ? IMGUI_PAYLOAD_TYPE_COLOR_4F : IMGUI_PAYLOAD_TYPE_COLOR_3F;
+    const char* label_end = ImGui::FindRenderedTextEnd(p_label);
+    ImGuiWindow* picker_window = nullptr;
+    bool changed = false;
+
+    ImGui::BeginGroup();
+    ImGui::PushID(p_label);
+    if (_color_swatch("##swatch", r_color, p_alpha, ImVec2(0.0f, 0.0f))) {
+        g.ColorPickerRef = ImVec4(r_color[0], r_color[1], r_color[2], p_alpha ? r_color[3] : 1.0f);
+        ImGui::OpenPopup("picker");
+        ImGui::SetNextWindowPos(ImVec2(ImGui::GetItemRectMin().x, ImGui::GetItemRectMax().y + g.Style.ItemSpacing.y));
+    }
+    if (ImGui::BeginDragDropSource()) {
+        ImGui::SetDragDropPayload(payload_type, r_color, sizeof(float) * count, ImGuiCond_Once);
+        _color_swatch("##dragged", r_color, p_alpha, ImVec2(0.0f, 0.0f));
+        ImGui::SameLine();
+        ImGui::TextUnformatted("Color");
+        ImGui::EndDragDropSource();
+    }
+    else if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip) && ImGui::BeginTooltip()) {
+        const int r = IM_F32_TO_INT8_SAT(r_color[0]);
+        const int green = IM_F32_TO_INT8_SAT(r_color[1]);
+        const int b = IM_F32_TO_INT8_SAT(r_color[2]);
+        const float size = ImGui::GetFontSize() * 3.0f;
+        _color_swatch("##preview", r_color, p_alpha, ImVec2(size, size));
+        ImGui::SameLine();
+        if (p_alpha) ImGui::Text("#%02X%02X%02X\nR %d, G %d, B %d\nA %.2f", r, green, b, r, green, b, r_color[3]);
+        else ImGui::Text("#%02X%02X%02X\nR %d, G %d, B %d", r, green, b, r, green, b);
+        ImGui::EndTooltip();
+    }
+    if (ImGui::BeginPopup("picker")) {
+        picker_window = g.CurrentWindow;
+        if (label_end != p_label) {
+            ImGui::TextUnformatted(p_label, label_end);
+            ImGui::Spacing();
+        }
+        changed = _color_picker(r_color, p_alpha, &g.ColorPickerRef.x);
+        ImGui::EndPopup();
+    }
+    ImGui::PopID();
+    if (label_end != p_label) {
+        ImGui::SameLine(0.0f, g.Style.ItemInnerSpacing.x);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(p_label, label_end);
+    }
+    ImGui::EndGroup();
+
+    if (ImGui::BeginDragDropTarget()) {
+        for (const char* type : { IMGUI_PAYLOAD_TYPE_COLOR_3F, IMGUI_PAYLOAD_TYPE_COLOR_4F }) {
+            const ImGuiPayload* payload = ImGui::AcceptDragDropPayload(type);
+            if (!payload) continue;
+            memcpy(r_color, payload->Data, ImMin((size_t)payload->DataSize, sizeof(float) * count));
+            changed = true;
+        }
+        ImGui::EndDragDropTarget();
+    }
+    if (picker_window && g.ActiveId != 0 && g.ActiveIdWindow == picker_window) g.LastItemData.ID = g.ActiveId;
+    if (changed && g.LastItemData.ID != 0) ImGui::MarkItemEdited(g.LastItemData.ID);
+    return changed;
 }
 
 bool ui_list_add_begin(const char* p_id, const char* p_label)

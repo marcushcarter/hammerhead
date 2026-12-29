@@ -41,8 +41,16 @@ struct BuiltinMeshes
     static constexpr Guid HUMAN_SKIN_MAP = { 0x48554D414E000108ull };
     static constexpr Guid HUMAN_SKIN_NORMAL = { 0x48554D414E000109ull };
 
+    static constexpr Guid HUMAN_IRIS_FINE = { 0x48554D414E00010Aull };
+    static constexpr Guid HUMAN_IRIS_COARSE = { 0x48554D414E00010Bull };
+    static constexpr Guid HUMAN_IRIS_RINGED = { 0x48554D414E00010Cull };
+    static constexpr Guid HUMAN_IRISES[] = { HUMAN_IRIS, HUMAN_IRIS_FINE, HUMAN_IRIS_COARSE, HUMAN_IRIS_RINGED };
+
     static constexpr HumanTexture HUMAN_TEXTURES[] = {
         { HUMAN_IRIS, L"IRIS_PNG", "iris", TextureUsage::COLOR, 4 },
+        { HUMAN_IRIS_FINE, L"IRIS_FINE_PNG", "iris_fine", TextureUsage::COLOR, 1 },
+        { HUMAN_IRIS_COARSE, L"IRIS_COARSE_PNG", "iris_coarse", TextureUsage::COLOR, 1 },
+        { HUMAN_IRIS_RINGED, L"IRIS_RINGED_PNG", "iris_ringed", TextureUsage::COLOR, 1 },
         { HUMAN_FACE_MASK, L"FACE_MASK_PNG", "face_mask", TextureUsage::LINEAR, 1 },
         { HUMAN_TEETH_COLOR, L"TEETH_COLOR_PNG", "teeth_color", TextureUsage::COLOR, 1 },
         { HUMAN_TEETH_NORMAL, L"TEETH_NORMAL_PNG", "teeth_normal", TextureUsage::NORMAL, 1 },

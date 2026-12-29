@@ -68,6 +68,7 @@ struct Workspace
     EditorMode& active_mode() { return *modes[mode < modes.size() ? mode : 0]; }
     float draw_tabs(EditorContext& ctx, ImVec2 p_min, ImVec2 p_max);
 
+    void _show_tab(PropertiesTab p_tab);
     bool view_asset(EditorContext& ctx, AssetType p_type, Guid p_guid, const std::filesystem::path& p_path);
     bool confirm_discard_viewer(EditorContext& ctx);
     OpenTabs open_tabs() const;

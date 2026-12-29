@@ -4,6 +4,7 @@
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_scalar_block_layout : require
 
+#include "common/constants.glsl"
 #include "common/color.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -25,14 +26,16 @@ layout(push_constant) uniform Push {
     uint coverage_stride;
     uint frames;
     uint sky_hidden;
+    uint iris_only;
 } pc;
 
 const int RING = 2;
 const float RING_WEIGHT = 0.01;
+const float GRAY_LIFT = 0.55;
 
 float coverage_at(ivec2 p) {
     const uvec2 c = uvec2(p) * uvec2(pc.coverage_width, pc.coverage_height) / uvec2(pc.src_width, pc.src_height);
-    return clamp(float(pc.coverage.data[c.y * pc.coverage_stride + c.x]) / float(max(pc.frames, 1u)), 0.0, 1.0);
+    return clamp(float(pc.coverage.data[c.y * pc.coverage_stride + c.x]) / float(max(pc.frames, 1u)), 0.0, pc.iris_only != 0u ? 255.0 : 1.0);
 }
 
 void main() {
@@ -45,6 +48,20 @@ void main() {
     const ivec2 hi = min(max(ivec2(vec2(p + 1u) * scale), lo + 1), size);
     const ivec2 from = max(lo - RING, ivec2(0));
     const ivec2 to = min(hi + RING, size);
+
+    const uint at = (pc.out_size - 1u - p.y) * pc.out_size + p.x;
+    if (pc.iris_only != 0u) {
+        vec3 sum = vec3(0.0);
+        for (int y = lo.y; y < hi.y; ++y) {
+            for (int x = lo.x; x < hi.x; ++x) {
+                const ivec2 q = ivec2(x, y);
+                const vec3 s = clamp(texelFetch(u_textures[pc.src_index], q, 0).rgb, 0.0, 1.0);
+                sum += mix(vec3(pow(dot(s, LUMA), GRAY_LIFT)), s, clamp(coverage_at(q) / 255.0, 0.0, 1.0));
+            }
+        }
+        pc.out_pixels.data[at] = packUnorm4x8(vec4(linear_to_srgb(sum / float(max((hi.x - lo.x) * (hi.y - lo.y), 1))), 1.0));
+        return;
+    }
 
     vec3 color = vec3(0.0);
     float weight = 0.0;
@@ -66,6 +83,5 @@ void main() {
     alpha /= float(max((hi.x - lo.x) * (hi.y - lo.y), 1));
     const vec3 rgb = weight > 0.0 ? linear_to_srgb(clamp(color / weight, 0.0, 1.0)) : vec3(0.0);
 
-    const uint row = pc.out_size - 1u - p.y;
-    pc.out_pixels.data[row * pc.out_size + p.x] = packUnorm4x8(vec4(rgb, alpha));
+    pc.out_pixels.data[at] = packUnorm4x8(vec4(rgb, alpha));
 }

@@ -48,7 +48,8 @@ Error ThumbnailCaptureFeature::create_resources()
     coverage_pass.name = "ThumbnailCoverage";
     coverage_pass.category = PASS_CATEGORY_EDITOR;
     coverage_pass.never_cull = true;
-    coverage_pass.setup = [](RenderGraph::Builder& b) {
+    coverage_pass.setup = [this](RenderGraph::Builder& b) {
+        if (iris_only) for (const char* name : { "G_Surface", "G_Emissive" }) b.read_image(name, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
         b.read_image("G_Depth", VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
         if (b.graph->image_resource("TranslucencyDepth")) b.read_image("TranslucencyDepth", VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
         b.write_buffer("ThumbnailCoverage", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
@@ -67,6 +68,8 @@ Error ThumbnailCaptureFeature::create_resources()
             uint32_t height;
             uint32_t stride;
             uint32_t restart;
+            uint32_t surface_index;
+            uint32_t custom_index;
         } pc{};
         pc.coverage = dst->device_address;
         pc.depth_index = depth->bindless_sampled;
@@ -75,6 +78,10 @@ Error ThumbnailCaptureFeature::create_resources()
         pc.height = std::min(depth->extent.height, SOURCE_SIZE);
         pc.stride = SOURCE_SIZE;
         pc.restart = frames <= 1 ? 1u : 0u;
+        auto* surface = iris_only ? cl.graph->image("G_Surface") : nullptr;
+        auto* custom = iris_only ? cl.graph->image("G_Emissive") : nullptr;
+        pc.surface_index = surface && custom ? surface->bindless_sampled : UINT32_MAX;
+        pc.custom_index = surface && custom ? custom->bindless_sampled : UINT32_MAX;
 
         cl.dd->command_bind_pipeline(cl.cmd, coverage_pipe);
         cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
@@ -108,6 +115,7 @@ Error ThumbnailCaptureFeature::create_resources()
             uint32_t coverage_stride;
             uint32_t frames;
             uint32_t sky_hidden;
+            uint32_t iris_only;
         } pc{};
         pc.coverage = cover->device_address;
         pc.coverage_width = std::min(depth->extent.width, SOURCE_SIZE);
@@ -115,6 +123,7 @@ Error ThumbnailCaptureFeature::create_resources()
         pc.coverage_stride = SOURCE_SIZE;
         pc.frames = frames;
         pc.sky_hidden = ctx->view->frame.direct_light.sky_hidden != 0.0f ? 1u : 0u;
+        pc.iris_only = iris_only ? 1u : 0u;
         pc.out_addr = dst->device_address;
         pc.src_index = src->bindless_sampled;
         pc.src_width = src->extent.width;

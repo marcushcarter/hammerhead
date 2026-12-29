@@ -9,6 +9,7 @@ struct EditorResources
 {
     drivers::DeviceDriverVulkan* dd = nullptr;
     drivers::DeviceDriverVulkan::Image icon_image;
+    drivers::DeviceDriverVulkan::Image eye_presets;
 
     Error initialize(drivers::DeviceDriverVulkan& r_dd);
     void shutdown();

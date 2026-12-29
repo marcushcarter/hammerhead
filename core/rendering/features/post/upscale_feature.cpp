@@ -221,7 +221,7 @@ void UpscaleFeature::build(RenderGraph& g)
     }
     parity ^= 1u;
     g.import_image("TaaHistory", &history[parity ^ 1u], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COMPUTE, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, true);
-    g.import_image("UpscaledColor", &history[parity], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COMPUTE, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, true);
+    g.import_image("UpscaledColor", &history[parity], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COMPUTE, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, true, true);
     g.add(&taa_pass);
     history_valid = history_written;
     history_written = true;

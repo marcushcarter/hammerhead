@@ -216,8 +216,8 @@ void ParticleDetailsPanel::draw_contents(EditorContext& ctx)
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Edit this material");
         ImGui::SameLine();
         asset_field(ctx, nullptr, "###particle_material", a.material, AssetType::MATERIAL);
-        ImGui::ColorEdit3("Tint A", &a.tint_a.x, ImGuiColorEditFlags_NoInputs);
-        ImGui::ColorEdit3("Tint B", &a.tint_b.x, ImGuiColorEditFlags_NoInputs);
+        ui_color("Tint A", &a.tint_a.x);
+        ui_color("Tint B", &a.tint_b.x);
     }
 
     if (ui_category("Script")) {

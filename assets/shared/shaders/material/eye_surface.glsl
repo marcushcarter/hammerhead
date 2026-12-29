@@ -8,7 +8,9 @@
 #include "shading/shading_models.glsl"
 
 const float EYE_TEXTURE_PUPIL = 0.28;
-const float EYE_LIMBUS_DARKEN = 0.35;
+const float EYE_SIZE_MAX = 1.275;
+const float EYE_BLEND_WIDTH = 0.24;
+const float EYE_BLEND_FIBER = 0.45;
 const float EYE_FIBER_STEP = 0.022;
 const float EYE_FIBER_RELIEF = 2.2;
 const float EYE_RIPPLE = 0.075;
@@ -111,14 +113,15 @@ vec2 eye_ripple(vec2 p_d, float p_wet) {
     return (a + 0.6 * b) * (EYE_RIPPLE * p_wet);
 }
 
-vec3 eye_iris(Material p_m, vec4 p_params, EyeFrame p_f, vec2 p_center, float p_radius, vec2 p_dx, vec2 p_dy, vec3 p_view, out float r_fiber) {
+vec3 eye_iris(Material p_m, vec4 p_params, vec4 p_look, EyeFrame p_f, vec2 p_center, float p_radius, vec2 p_dx, vec2 p_dy, vec3 p_view, out float r_fiber) {
     r_fiber = 0.0;
     vec2 e = p_f.r < GB_EYE_LIMBUS_OUT && dot(p_f.t, p_f.t) > 0.0 ? eye_refract(p_f, p_params.y, p_view) : p_f.d;
     const float len = min(length(e), 1.0);
     e = normalize(e + vec2(1e-6, 0.0));
     const float ragged = 1.0 + 0.016 * sin(3.0 * atan(e.y, e.x) + 1.1) + 0.011 * sin(8.0 * atan(e.y, e.x) + 0.4) + 0.006 * sin(19.0 * atan(e.y, e.x));
     const float pupil = clamp(p_params.z * ragged, 0.05, 0.95);
-    vec3 iris = srgb_to_linear(unpackUnorm4x8(p_m.model_color).rgb);
+    vec3 iris = vec3(1.0);
+    float tone = 0.6;
     if (p_m.base_tex != TEXTURE_NONE) {
         const float source = (len < pupil ? len / pupil * EYE_TEXTURE_PUPIL : mix(EYE_TEXTURE_PUPIL, 0.97, (len - pupil) / (1.0 - pupil))) * p_radius;
         const vec3 fibers = sample_grad(p_m.base_tex, p_center + e * source, p_dx, p_dy).rgb;
@@ -126,14 +129,19 @@ vec3 eye_iris(Material p_m, vec4 p_params, EyeFrame p_f, vec2 p_center, float p_
         const float side = dot(cross(p_f.axis, p_f.t), p_f.b) < 0.0 ? -1.0 : 1.0;
         r_fiber = side * clamp((beside - fibers.g) / (beside + fibers.g + 0.05) * EYE_FIBER_RELIEF, -1.0, 1.0) * smoothstep(pupil, pupil + 0.1, len);
         iris *= fibers;
+        tone = fibers.g;
     } else {
         const float a = atan(e.y, e.x);
         const float fibers = sin(a * 41.0 + 3.0 * sin(a * 7.0 + len * 4.0)) * sin(a * 67.0 + 2.0 * sin(a * 13.0));
         iris *= (1.0 + 0.35 * fibers) * mix(1.25, 0.8, smoothstep(pupil, 1.0, len));
     }
+    const float across = (len - pupil) / (1.0 - pupil) + (tone - 0.6) * EYE_BLEND_FIBER;
+    const float reach = mix(-0.5, 1.5, p_look.x);
+    const float inner = 1.0 - smoothstep(reach - EYE_BLEND_WIDTH, reach + EYE_BLEND_WIDTH, across);
+    iris *= mix(srgb_to_linear(unpackUnorm4x8(p_m.model_color).rgb), srgb_to_linear(unpackUnorm4x8(p_m.skin_tex).rgb), inner);
     iris *= mix(EYE_INNER_TINT, vec3(1.0), smoothstep(pupil, pupil + 0.3, len));
     iris *= mix(EYE_PUPIL_RIM, vec3(1.0), smoothstep(pupil, pupil + 0.07, len));
-    iris *= 1.0 - EYE_LIMBUS_DARKEN * smoothstep(0.8, 1.0, len);
+    iris *= 1.0 - p_look.y * smoothstep(0.98 - 0.45 * p_look.z, 1.0, len);
     iris = max(mix(vec3(dot(iris, LUMA)), iris, EYE_IRIS_CHROMA), vec3(0.0)) * EYE_IRIS_TONE;
     return iris * smoothstep(pupil * 0.93, pupil * 1.05, len);
 }
@@ -142,15 +150,20 @@ EyeSurface eye_surface(Material p_m, EyeTriangle p_tri, vec2 p_uv, vec2 p_dx, ve
     const vec2 center = unpackUnorm2x16(p_m.model_data);
     const vec4 params = unpackUnorm4x8(p_m.model_params);
     const vec4 extra = unpackUnorm4x8(p_m.model_extra);
-    const float radius = max(params.x, 1.0 / 255.0);
+    const vec4 look = unpackUnorm4x8(p_m.skin_params);
+    const float texture_radius = max(params.x, 1.0 / 255.0);
+    const float size = max(look.w * EYE_SIZE_MAX, 0.1);
+    const float radius = texture_radius * size;
     const EyeTriangle tri = EyeTriangle((p_tri.d0 - center) / radius, (p_tri.d1 - center) / radius, (p_tri.d2 - center) / radius, p_tri.e1, p_tri.e2);
     const EyeFrame f = eye_frame(tri, (p_uv - center) / radius, p_n, material_metallic(p_m));
     const float iris = gbuffer_eye_iris(f.r);
     EyeSurface s;
     s.albedo = vec3(0.0);
     s.fiber = 0.0;
-    if (iris < 1.0) s.albedo += eye_sclera(p_m, extra, f.d, f.r, p_uv, p_dx, p_dy) * (1.0 - iris);
-    if (iris > 0.0) s.albedo += eye_iris(p_m, params, f, center, radius, p_dx, p_dy, p_view, s.fiber) * iris;
+    const float covered = f.r * size;
+    const vec2 white_uv = size < 0.998 && covered < 1.08 ? center + (p_uv - center) * (1.08 / max(covered, 1e-3)) : p_uv;
+    if (iris < 1.0) s.albedo += eye_sclera(p_m, extra, f.d, f.r, white_uv, p_dx, p_dy) * (1.0 - iris);
+    if (iris > 0.0) s.albedo += eye_iris(p_m, params, look, f, center, texture_radius, p_dx, p_dy, p_view, s.fiber) * iris;
     s.normal = f.n;
     const float wet = unpackUnorm4x8(p_m.model_color).a;
     const float ripple = smoothstep(1.0, 1.35, f.r) * (1.0 - smoothstep(0.06, 0.25, (length(p_dx) + length(p_dy)) / radius));

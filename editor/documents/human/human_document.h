@@ -11,12 +11,14 @@
 namespace hh {
 
 struct DebugDraw;
+enum class PropertiesTab : uint8_t;
 
 struct HumanDocument : AssetDocument
 {
     static constexpr DocumentKind KIND = DocumentKind::HUMAN;
     static constexpr const char* ICON = ICON_FA_USER;
 
+    PropertiesTab section = {};
     HumanAsset asset;
     HumanAsset saved;
     MeshStats mesh_stats;

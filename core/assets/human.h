@@ -62,6 +62,43 @@ struct HumanBody
     bool operator==(const HumanBody&) const = default;
 };
 
+struct HumanEyes
+{
+    static constexpr uint32_t PATTERN_COUNT = 4;
+    static constexpr float IRIS_MIN = 0.8f;
+    static constexpr float IRIS_MAX = 1.2f;
+    static constexpr float PUPIL_MIN = 0.12f;
+    static constexpr float PUPIL_MAX = 0.65f;
+
+    uint32_t pattern = 0;
+    glm::vec3 inner_color = glm::vec3(0.45f, 0.32f, 0.20f);
+    glm::vec3 outer_color = glm::vec3(0.45f, 0.32f, 0.20f);
+    float blend = 0.5f;
+    float iris_size = 1.0f;
+    float ring = 0.35f;
+    float ring_softness = 0.4f;
+    float pupil_size = 0.28f;
+    glm::vec3 white_color = glm::vec3(1.0f);
+    float veins = 0.85f;
+
+    bool operator==(const HumanEyes&) const = default;
+
+    bool same_iris(const HumanEyes& p_other) const
+    {
+        return pattern == p_other.pattern && inner_color == p_other.inner_color && outer_color == p_other.outer_color && blend == p_other.blend
+            && iris_size == p_other.iris_size && ring == p_other.ring && ring_softness == p_other.ring_softness;
+    }
+
+    void set_iris(const HumanEyes& p_other)
+    {
+        const HumanEyes own = *this;
+        *this = p_other;
+        pupil_size = own.pupil_size;
+        white_color = own.white_color;
+        veins = own.veins;
+    }
+};
+
 struct HumanAsset
 {
     static constexpr const char* EXTENSION = ".human";
@@ -71,7 +108,7 @@ struct HumanAsset
     uint32_t base = BASE;
     HumanPhenotype phenotype;
     HumanBody body;
-    glm::vec3 eye_color = glm::vec3(0.45f, 0.32f, 0.20f);
+    HumanEyes eyes;
 
     bool operator==(const HumanAsset&) const = default;
 

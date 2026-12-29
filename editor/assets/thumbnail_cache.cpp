@@ -1,4 +1,5 @@
 #include <editor/assets/thumbnail_cache.h>
+#include <editor/assets/eye_presets.h>
 #include <editor/assets/texture_viewer.h>
 #include <editor/assets/builtin_meshes.h>
 #include <editor/assets/preview_light.h>
@@ -86,7 +87,7 @@ static drivers::DeviceDriverVulkan::Image _image_create(drivers::DeviceDriverVul
         }
         source = base;
     }
-    return r_dd.image_create_texture_mips(VK_FORMAT_R8G8B8A8_UNORM, ThumbnailCache::OUTPUT_SIZE, ThumbnailCache::OUTPUT_SIZE, MIPS, chain.data(), chain.size(), "thumbnail");
+    return r_dd.image_create_texture_mips(VK_FORMAT_R8G8B8A8_SRGB, ThumbnailCache::OUTPUT_SIZE, ThumbnailCache::OUTPUT_SIZE, MIPS, chain.data(), chain.size(), "thumbnail");
 }
 
 /***************/
@@ -392,19 +393,20 @@ void ThumbnailCache::_pose_animation(Guid p_guid)
     rig.pose(local.data());
 }
 
-bool ThumbnailCache::_pose_human(Camera& r_camera)
+bool ThumbnailCache::_pose_human(Camera& r_camera, bool p_eye)
 {
     const Skeleton& skeleton = rig.skeleton_data();
     const int32_t eyes[] = { skeleton.find("eye.L"), skeleton.find("eye.R") };
     if (eyes[0] == SKELETON_NO_JOINT || eyes[1] == SKELETON_NO_JOINT) return false;
 
-    const vec3 target = vec3(rig._global[eyes[0]][3] + rig._global[eyes[1]][3]) * 0.5f + HUMAN_OFFSET;
+    const vec3 target = p_eye ? vec3(rig._global[eyes[0]][3]) + EYE_OFFSET : vec3(rig._global[eyes[0]][3] + rig._global[eyes[1]][3]) * 0.5f + HUMAN_OFFSET;
+    const float distance = p_eye ? EYE_DISTANCE : HUMAN_DISTANCE;
     const vec3 offset(0.0f, 0.0f, 1.0f);
-    r_camera.fov_y = glm::radians(HUMAN_FOV_DEG);
-    r_camera.position = target + offset * HUMAN_DISTANCE;
+    r_camera.fov_y = glm::radians(p_eye ? EYE_FOV_DEG : HUMAN_FOV_DEG);
+    r_camera.position = target + offset * distance;
     r_camera.rotation = glm::quatLookAt(-offset, vec3(0.0f, 1.0f, 0.0f));
-    r_camera.near_z = HUMAN_DISTANCE * 0.5f;
-    r_camera.far_z = HUMAN_DISTANCE + HUMAN_DEPTH;
+    r_camera.near_z = distance * 0.5f;
+    r_camera.far_z = distance + HUMAN_DEPTH;
 
     std::vector<JointTransform> local = skeleton.rest;
     for (const int32_t eye : eyes) {
@@ -708,26 +710,38 @@ void ThumbnailCache::_check_visible(EditorContext& ctx)
 void ThumbnailCache::_start_next(EditorContext& ctx)
 {
     Renderer& r = *ctx.renderer;
-    for (uint32_t attempt = 0; attempt < START_ATTEMPTS && !queue.empty(); ++attempt) {
-        const Guid guid = queue.front();
-        queue.pop_front();
+    const Guid eye_human = eye_next != NO_EYE ? _eye_human(ctx) : Guid{};
+    if (eye_human.valid()) get(ctx, eye_human, AssetType::HUMAN);
+    for (uint32_t attempt = 0; attempt < START_ATTEMPTS && (eye_human.valid() || !queue.empty()); ++attempt) {
+        const Guid guid = eye_human.valid() ? eye_human : queue.front();
+        if (!eye_human.valid()) queue.pop_front();
         auto it = entries.find(guid);
         if (it == entries.end()) continue;
         Entry& e = it->second;
-        e.queued = false;
+        if (!eye_human.valid()) e.queued = false;
         if (e.seen_frame + VISIBLE_FRAMES < r.frame_number) continue;
 
         Job next;
         if (!_resolve(ctx, guid, e.type, next)) continue;
-        e.key = next.key;
-        if (next.key == e.shown_key) continue;
+        if (eye_human.valid()) {
+            next.eye = eye_next;
+            next.human.eyes = EYE_PRESETS[eye_next].eyes;
+        } else {
+            e.key = next.key;
+            if (next.key == e.shown_key) continue;
+        }
 
         const Readiness ready = _ready(ctx, next);
         if (ready == Readiness::FAIL) {
+            if (next.eye != NO_EYE) {
+                eye_next = NO_EYE;
+                return;
+            }
             e.failed_key = next.key;
             continue;
         }
         if (ready == Readiness::WAIT) {
+            if (eye_human.valid()) return;
             e.queued = true;
             queue.push_back(guid);
             continue;
@@ -740,7 +754,11 @@ void ThumbnailCache::_start_next(EditorContext& ctx)
         rig.refresh(ctx, tmpl || particle ? Guid{} : next.mesh);
         if (next.type == AssetType::ANIMATION) _pose_animation(next.guid);
         const bool human = next.type == AssetType::HUMAN;
-        if (human && !_pose_human(next.camera)) {
+        if (human && !_pose_human(next.camera, next.eye != NO_EYE)) {
+            if (next.eye != NO_EYE) {
+                eye_next = NO_EYE;
+                return;
+            }
             e.failed_key = next.key;
             continue;
         }
@@ -827,6 +845,7 @@ void ThumbnailCache::_render(EditorContext& ctx)
     if (job.warm == 0) {
         render_view.camera_cut_pending = true;
         path->capture.restart = true;
+        path->capture.iris_only = job.eye != NO_EYE;
     }
     render_view.hide_sky = std::none_of(job.materials.begin(), job.materials.end(), [&](Guid g) { return (r.resources.materials.bin_of(r.resources.materials.index_of(g)) & RASTER_BIN_TRANSLUCENT) != 0; });
     const bool last = job.warm >= WARMUP_FRAMES;
@@ -842,10 +861,50 @@ void ThumbnailCache::_render(EditorContext& ctx)
     else job.warm++;
 }
 
+std::filesystem::path ThumbnailCache::eye_presets_file()
+{
+    return Paths::roaming_data() / L"eye_presets.png";
+}
+
+void ThumbnailCache::render_eye_presets()
+{
+    eye_next = 0;
+    eye_sheet.assign((size_t)OUTPUT_SIZE * EyePreset::COLUMNS * OUTPUT_SIZE * EYE_PRESET_ROWS * 4, 0);
+}
+
+Guid ThumbnailCache::_eye_human(EditorContext& ctx) const
+{
+    if (!ctx.humans) return {};
+    for (const auto& [guid, state] : ctx.humans->states) if (state == HumanLibrary::State::READY) return guid;
+    return {};
+}
+
+void ThumbnailCache::_finish_eye(int32_t p_eye)
+{
+    if (p_eye != eye_next) return;
+    const uint32_t width = OUTPUT_SIZE * EyePreset::COLUMNS;
+    const uint32_t x = (uint32_t)p_eye % EyePreset::COLUMNS * OUTPUT_SIZE;
+    const uint32_t y = (uint32_t)p_eye / EyePreset::COLUMNS * OUTPUT_SIZE;
+    for (uint32_t row = 0; row < OUTPUT_SIZE; row++) std::memcpy(eye_sheet.data() + ((size_t)(y + row) * width + x) * 4, pixels.data() + (size_t)row * OUTPUT_SIZE * 4, (size_t)OUTPUT_SIZE * 4);
+    if (++eye_next < (int32_t)EYE_PRESET_COUNT) return;
+    eye_next = NO_EYE;
+    ImageData<uint8_t, 4> img{};
+    img.pixels = eye_sheet.data();
+    img.width = (int)width;
+    img.height = (int)(OUTPUT_SIZE * EYE_PRESET_ROWS);
+    const std::filesystem::path file = eye_presets_file();
+    const bool ok = ImageIO::save_png(file.wstring(), img);
+    log_write(ok ? "Eye presets: saved %s" : "Eye presets: failed to write %s", file.string().c_str());
+}
+
 void ThumbnailCache::_finish(EditorContext& ctx)
 {
     const Job done = std::move(job);
     job = {};
+    if (done.eye != NO_EYE) {
+        _finish_eye(done.eye);
+        return;
+    }
     auto it = entries.find(done.guid);
     if (it == entries.end()) return;
     Entry& e = it->second;

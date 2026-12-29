@@ -103,9 +103,9 @@ void DiffuseGIFeature::build(RenderGraph& g)
     parity ^= 1u;
     for (uint32_t i = 0; i < 2; i++) {
         const uint32_t slot = parity ^ i;
-        g.import_image(i ? "SSGI_LightPrev" : "SSGI_Light", &light[slot], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COMPUTE, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, true);
-        g.import_image(i ? "SSGI_GuidePrev" : "SSGI_Guide", &guide[slot], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COMPUTE, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, true);
-        g.import_image(i ? "PrevSceneColor" : "SceneColor", &color[slot], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COMPUTE, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, true);
+        g.import_image(i ? "SSGI_LightPrev" : "SSGI_Light", &light[slot], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COMPUTE, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, true, i == 0);
+        g.import_image(i ? "SSGI_GuidePrev" : "SSGI_Guide", &guide[slot], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COMPUTE, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, true, i == 0);
+        g.import_image(i ? "PrevSceneColor" : "SceneColor", &color[slot], VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COMPUTE, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, true, i == 0);
     }
     g.add(&pass);
 }

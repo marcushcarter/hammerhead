@@ -26,7 +26,7 @@ static bool _scaled_map(EditorContext& ctx, const char* p_map_label, const char*
 
 static bool _color(const char* p_label, glm::vec3& r_color)
 {
-    return ImGui::ColorEdit3(p_label, &r_color.x, ImGuiColorEditFlags_NoInputs);
+    return ui_color(p_label, &r_color.x);
 }
 
 static bool _base_color(EditorContext& ctx, Material& r_m)
@@ -51,6 +51,11 @@ static bool _surface(EditorContext& ctx, Material& r_m)
 static bool _eye(Material& r_m)
 {
     bool changed = _color("Iris Color", r_m.iris_color);
+    changed |= _color("Iris Inner Color", r_m.iris_inner_color);
+    changed |= ImGui::SliderFloat("Iris Blend", &r_m.iris_blend, 0.0f, 1.0f);
+    changed |= ImGui::SliderFloat("Iris Size", &r_m.iris_size, 0.8f, 1.2f);
+    changed |= ImGui::SliderFloat("Iris Ring", &r_m.iris_ring, 0.0f, 1.0f);
+    changed |= ImGui::SliderFloat("Iris Ring Softness", &r_m.iris_ring_softness, 0.0f, 1.0f);
     changed |= ImGui::SliderFloat("Iris Center U", &r_m.iris_center_u, 0.0f, 1.0f);
     changed |= ImGui::SliderFloat("Iris Center V", &r_m.iris_center_v, 0.0f, 1.0f);
     changed |= ImGui::SliderFloat("Iris Radius", &r_m.iris_radius, 0.01f, 0.5f);

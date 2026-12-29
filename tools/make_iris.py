@@ -8,7 +8,6 @@ SIZE = 2048
 SHARP = SIZE / 1024
 IRIS_RADIUS = 0.23
 PUPIL = 0.28
-COLLARETTE = 0.46
 SCLERA = np.array([0.89, 0.87, 0.855])
 VEIN = np.array([0.72, 0.27, 0.24])
 DEEP = np.array([0.66, 0.60, 0.68])
@@ -16,7 +15,12 @@ YELLOW = np.array([0.90, 0.84, 0.74])
 PINK = np.array([0.90, 0.76, 0.73])
 CORNER = np.array([0.90, 0.78, 0.73])
 VESSELS = 64
-FIBER_LAYERS = ((90, 5, 0.40), (190, 8, 0.36), (380, 14, 0.24))
+STYLES = {
+    "natural": dict(seed=7, layers=((90, 5, 0.40), (190, 8, 0.36), (380, 14, 0.24)), bend=0.035, contrast=0.30, collarette=0.46, ragged=0.035, ridge=0.13, inner=0.10, pits=0.30, pit_from=1.0, pit_count=30),
+    "fine": dict(seed=11, layers=((170, 4, 0.28), (320, 7, 0.40), (560, 12, 0.32)), bend=0.018, contrast=0.24, collarette=0.42, ragged=0.022, ridge=0.07, inner=0.05, pits=0.12, pit_from=1.3, pit_count=40),
+    "coarse": dict(seed=29, layers=((64, 3, 0.46), (130, 6, 0.34), (300, 12, 0.20)), bend=0.050, contrast=0.30, collarette=0.48, ragged=0.045, ridge=0.14, inner=0.14, pits=0.20, pit_from=0.8, pit_count=34),
+    "ringed": dict(seed=43, layers=((80, 3, 0.44), (170, 5, 0.36), (340, 9, 0.20)), bend=0.045, contrast=0.30, collarette=0.56, ragged=0.080, ridge=0.26, inner=0.02, pits=0.25, pit_from=1.0, pit_count=26),
+}
 MEAN = 0.62
 
 
@@ -71,23 +75,29 @@ def vessels(radius, seed, count, thick, blur):
     return np.clip(gaussian_filter(drawn, blur * SHARP) + glow, 0, 0.8) * np.clip((radius - 1.08) / 0.30, 0, 1)
 
 
-def build(out):
-    rng = np.random.default_rng(7)
+def iris_band(rng, style, radius, angle, t):
+    s = STYLES[style]
+    bend = polar(ring_noise(rng, 24, 3), angle, t) * s["bend"]
+    fibers = sum(weight * polar(ring_noise(rng, around, along), angle + bend * t, t) for around, along, weight in s["layers"])
+    fibers = np.tanh(fibers * 1.5)
+    ragged = s["collarette"] + s["ragged"] * polar(ring_noise(rng, 34, 1), angle, t * 0)
+    inner = 1 / (1 + np.exp((radius - ragged) / 0.018))
+    ridge = np.exp(-(((radius - ragged) / 0.045) ** 2))
+    pits = np.clip(polar(ring_noise(rng, s["pit_count"], 4), angle, t) - s["pit_from"], 0, 1) * np.clip((radius - ragged) / 0.08, 0, 1)
+    return 0.66 + s["contrast"] * fibers * (1 - 0.35 * inner) + s["ridge"] * ridge - s["inner"] * inner - s["pits"] * pits
+
+
+def build(out, style):
+    rng = np.random.default_rng(STYLES["natural"]["seed"])
     axis = (np.arange(SIZE) + 0.5) / SIZE - 0.5
     dx, dy = np.meshgrid(axis, axis)
     radius = np.hypot(dx, dy) / IRIS_RADIUS
     angle = np.arctan2(dy, dx)
     t = np.clip((radius - PUPIL) / (1 - PUPIL), 0, 1)
 
-    bend = polar(ring_noise(rng, 24, 3), angle, t) * 0.035
-    fibers = sum(weight * polar(ring_noise(rng, around, along), angle + bend * t, t) for around, along, weight in FIBER_LAYERS)
-    fibers = np.tanh(fibers * 1.5)
-    ragged = COLLARETTE + 0.035 * polar(ring_noise(rng, 34, 1), angle, t * 0)
-    inner = 1 / (1 + np.exp((radius - ragged) / 0.018))
-    ridge = np.exp(-(((radius - ragged) / 0.045) ** 2))
-    pits = np.clip(polar(ring_noise(rng, 30, 4), angle, t) - 1.0, 0, 1) * np.clip((radius - ragged) / 0.08, 0, 1)
-
-    iris = 0.66 + 0.30 * fibers * (1 - 0.35 * inner) + 0.13 * ridge - 0.10 * inner - 0.30 * pits
+    iris = iris_band(rng, "natural", radius, angle, t)
+    if style != "natural":
+        iris = iris_band(np.random.default_rng(STYLES[style]["seed"]), style, radius, angle, t)
     iris *= 1 - 0.35 * np.clip((radius - 0.86) / 0.14, 0, 1) ** 2
     iris = np.where(radius < PUPIL, 0.2, iris * (0.55 + 0.45 * np.clip((radius - PUPIL) / 0.05, 0, 1)))
     band = (radius > PUPIL) & (radius < 1)
@@ -118,4 +128,6 @@ def build(out):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("out", help="output .png")
-    build(parser.parse_args().out)
+    parser.add_argument("--style", choices=STYLES, default="natural")
+    args = parser.parse_args()
+    build(args.out, args.style)

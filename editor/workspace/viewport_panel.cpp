@@ -39,7 +39,7 @@ void ViewportPanel::_draw_mode(ToolbarRow& r_row)
             std::snprintf(label, sizeof(label), "%s  %s", m.icon(), m.name());
             if (!ImGui::Selectable(label, i == workspace.mode)) continue;
             workspace.mode = i;
-            workspace.scene.properties.tabs[0] = PropertiesTab::PROPERTIES;
+            workspace.scene.properties.tabs[0] = PropertiesTab::SELECTION;
         }
         r_row.end_dropdown();
     }

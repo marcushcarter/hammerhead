@@ -65,7 +65,7 @@ bool ui_property_grid_begin(const char* p_id, int p_columns = 2);
 void ui_property(const char* p_label);
 void ui_property_grid_end();
 
-bool ui_category(const char* p_label, bool* r_remove = nullptr, bool* r_revert = nullptr);
+bool ui_category(const char* p_label, bool* r_remove = nullptr, bool* r_revert = nullptr, bool p_open = false);
 void ui_category_flush();
 void ui_chevron(ImDrawList* p_dl, ImVec2 p_center, float p_size, ImGuiDir p_dir, ImU32 p_color, float p_thickness);
 void ui_tree_box(ImDrawList* p_dl, ImVec2 p_center, bool p_open, bool p_hovered);
@@ -76,6 +76,8 @@ void ui_icon_file(ImDrawList* p_dl, ImVec2 p_min, float p_size);
 
 bool ui_drag_axes(const char* p_label, ImGuiDataType p_type, void* p_data, int p_count, float p_speed, const void* p_min = nullptr, const void* p_max = nullptr, const char* p_format = nullptr, ImGuiSliderFlags p_flags = 0);
 bool ui_drag_float3_axes(const char* p_label, float* r_values, float p_speed = 1.0f, const char* p_format = "%.3f");
+
+bool ui_color(const char* p_label, float* r_color, bool p_alpha = false);
 
 bool ui_list_item(const char* p_id, const char* p_icon, const char* p_label, const char* p_summary, bool p_open, bool* r_remove, bool* r_revert = nullptr);
 float ui_category_inset();

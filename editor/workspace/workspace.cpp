@@ -49,18 +49,23 @@ static ViewerKind _viewer_kind(AssetType p_type)
     }
 }
 
+void Workspace::_show_tab(PropertiesTab p_tab)
+{
+    active_document = nullptr;
+    if (viewing_asset && !PropertiesPanel::has_tab(resource_viewer.kind, p_tab)) viewing_asset = false;
+    scene.properties.tabs[viewing_asset ? (size_t)resource_viewer.kind : 0] = p_tab;
+}
+
 bool Workspace::view_asset(EditorContext& ctx, AssetType p_type, Guid p_guid, const std::filesystem::path& p_path)
 {
     if (p_type == AssetType::MATERIAL) {
         material_editor.open(p_guid, p_path);
-        active_document = nullptr;
-        scene.properties.tabs[viewing_asset] = PropertiesTab::MATERIAL;
+        _show_tab(PropertiesTab::MATERIAL);
         return true;
     }
     if (p_type == AssetType::TEXTURE) {
         textures.open(ctx, p_guid, p_path);
-        active_document = nullptr;
-        scene.properties.tabs[viewing_asset] = PropertiesTab::TEXTURE;
+        _show_tab(PropertiesTab::TEXTURE);
         return true;
     }
     const ViewerKind kind = _viewer_kind(p_type);
@@ -69,7 +74,6 @@ bool Workspace::view_asset(EditorContext& ctx, AssetType p_type, Guid p_guid, co
     viewing_asset = true;
     active_document = nullptr;
     resource_viewer.inspect(ctx);
-    scene.properties.tabs[1] = PropertiesTab::PROPERTIES;
     return true;
 }
 
@@ -158,8 +162,8 @@ void Workspace::tick(EditorContext& ctx)
     if (resource_viewer.scene_picked(ctx)) viewing_asset = false;
     editor_tab.tick(ctx);
     ctx.mode = &active_mode();
-    scene.properties.in_asset = viewing_asset && !active_document;
-    material_editor.viewing_mesh = scene.properties.in_asset;
+    scene.properties.kind = viewing_asset && !active_document ? resource_viewer.kind : ViewerKind::NONE;
+    material_editor.viewing_mesh = scene.properties.kind != ViewerKind::NONE;
     material_editor.tick(ctx);
     textures.tick(ctx);
     particle_scripts.tick(ctx);

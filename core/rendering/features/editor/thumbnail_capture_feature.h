@@ -15,6 +15,7 @@ struct ThumbnailCaptureFeature : Feature
     std::vector<uint64_t> tickets;
     uint64_t request = 0;
     bool restart = true;
+    bool iris_only = false;
     uint32_t frames = 0;
     drivers::DeviceDriverVulkan::Buffer coverage;
     RenderGraph::Pass coverage_pass;

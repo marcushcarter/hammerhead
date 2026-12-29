@@ -4,9 +4,12 @@
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_scalar_block_layout : require
 
+#include "common/gbuffer.glsl"
+
 layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(set = 0, binding = 0) uniform texture2D u_textures[];
+layout(set = 0, binding = 0) uniform utexture2D u_utextures[];
 
 layout(buffer_reference, scalar) buffer CoverageBuffer { uint data[]; };
 
@@ -18,6 +21,8 @@ layout(push_constant) uniform Push {
     uint height;
     uint stride;
     uint restart;
+    uint surface_index;
+    uint custom_index;
 } pc;
 
 const uint NONE = 0xFFFFFFFFu;
@@ -27,6 +32,15 @@ void main() {
     if (p.x >= pc.width || p.y >= pc.height) return;
     bool hit = texelFetch(u_textures[pc.depth_index], ivec2(p), 0).r > 0.0;
     if (pc.translucent_index != NONE) hit = hit || texelFetch(u_textures[pc.translucent_index], ivec2(p), 0).r > 0.0;
+    uint amount = hit ? 1u : 0u;
+    if (pc.surface_index != NONE) {
+        amount = 0u;
+        if (hit && gbuffer_model(gbuffer_unpack_bits(texelFetch(u_textures[pc.surface_index], ivec2(p), 0).w)) == GB_MODEL_EYE) {
+            float radius;
+            gbuffer_unpack_custom(texelFetch(u_utextures[pc.custom_index], ivec2(p), 0).x, radius);
+            amount = uint(gbuffer_eye_iris(radius * GB_EYE_RADIUS_MAX) * 255.0 + 0.5);
+        }
+    }
     const uint i = p.y * pc.stride + p.x;
-    pc.coverage.data[i] = (pc.restart != 0u ? 0u : pc.coverage.data[i]) + (hit ? 1u : 0u);
+    pc.coverage.data[i] = (pc.restart != 0u ? 0u : pc.coverage.data[i]) + amount;
 }

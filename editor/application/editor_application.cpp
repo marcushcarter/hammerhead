@@ -979,6 +979,9 @@ void EditorApplication::_top_bar_menus()
             settings.dirty = true;
         }
         if (ImGui::MenuItem("Take Screenshot")) screenshot_request();
+#ifndef NDEBUG
+        if (ImGui::MenuItem("Render Eye Presets", nullptr, false, project.loaded())) thumbnails.render_eye_presets();
+#endif
         _topbar_menu_end();
     }
 

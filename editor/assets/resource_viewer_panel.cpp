@@ -401,9 +401,10 @@ Error ResourceViewerPanel::save(EditorContext& ctx)
     return document ? document->save(ctx) : Error::OK;
 }
 
-void ResourceViewerPanel::draw_properties(EditorContext& ctx)
+void ResourceViewerPanel::draw_properties(EditorContext& ctx, PropertiesTab p_tab)
 {
     if (!document) return;
+    if (HumanDocument* h = human()) h->section = p_tab;
     if (Panel* details = document->details()) details->draw_contents(ctx);
 }
 

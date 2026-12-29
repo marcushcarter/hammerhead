@@ -39,6 +39,8 @@ static constexpr HumanSlot SLOTS[] = {
     { ShadingModel::EYE, vec3(1.0f), 0.5f, 8.5f, 1.0f, BuiltinMeshes::HUMAN_IRIS, {}, 0.0f },
 };
 
+static_assert(std::size(BuiltinMeshes::HUMAN_IRISES) == HumanEyes::PATTERN_COUNT);
+
 static Guid _material_guid(Guid p_human, size_t p_slot)
 {
     uint64_t z = p_human.value + (p_slot + 1) * 0x9E3779B97F4A7C15ull;
@@ -123,12 +125,21 @@ std::vector<Material> HumanLibrary::materials(const HumanAsset& p_asset)
         }
         if (s.model != ShadingModel::EYE) continue;
         m.cast_shadows = false;
-        m.iris_color = p_asset.eye_color;
+        const HumanEyes& eyes = p_asset.eyes;
+        m.base_color_texture = BuiltinMeshes::HUMAN_IRISES[eyes.pattern];
+        m.color = eyes.white_color;
+        m.iris_color = eyes.outer_color;
+        m.iris_inner_color = eyes.inner_color;
+        m.iris_blend = eyes.blend;
+        m.iris_size = eyes.iris_size;
+        m.iris_ring = eyes.ring;
+        m.iris_ring_softness = eyes.ring_softness;
+        m.pupil_size = eyes.pupil_size;
         m.iris_depth = 0.56f;
         m.cornea_bulge = 1.0f;
         m.cornea_roughness = 0.02f;
         m.sclera_roughness = 0.05f;
-        m.vein_softness = 0.15f;
+        m.vein_softness = 1.0f - eyes.veins;
     }
     return out;
 }

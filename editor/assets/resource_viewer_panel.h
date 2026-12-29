@@ -21,7 +21,8 @@ struct ParticleDocument;
 struct HumanDocument;
 struct RigPreview;
 
-enum class ViewerKind : uint8_t { NONE, ANIMATION, MESH, PARTICLE, HUMAN };
+enum class ViewerKind : uint8_t { NONE, ANIMATION, MESH, PARTICLE, HUMAN, COUNT };
+enum class PropertiesTab : uint8_t;
 
 struct ResourceViewerPanel : Panel
 {
@@ -97,7 +98,7 @@ struct ResourceViewerPanel : Panel
     bool scene_picked(EditorContext& ctx);
     bool dirty() const;
     Error save(EditorContext& ctx);
-    void draw_properties(EditorContext& ctx);
+    void draw_properties(EditorContext& ctx, PropertiesTab p_tab);
 
     void _draw_document_canvas(EditorContext& ctx, ImVec2 p_min, ImVec2 p_max);
     void _draw_mesh_strip(ImVec2 p_origin);

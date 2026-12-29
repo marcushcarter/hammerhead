@@ -8,6 +8,7 @@
 #include <editor/assets/asset_drag_payload.h>
 #include <editor/assets/asset_registry.h>
 #include <editor/assets/asset_field.h>
+#include <editor/assets/content_browser_panel.h>
 #include <editor/assets/resource_viewer_panel.h>
 #include <editor/assets/textures_tab.h>
 #include <editor/documents/material/material_editor.h>
@@ -28,6 +29,7 @@
 #include <core/scene/scene.h>
 #include <imgui.h>
 #include <imgui_internal.h>
+#include <algorithm>
 #include <cfloat>
 #include <cmath>
 #include <cstdarg>
@@ -100,58 +102,68 @@ static const char* _mesh_collision_status(EditorContext& ctx, const Scene& p_wor
 void PropertiesPanel::_draw_asset(EditorContext& ctx)
 {
     const UiStyle& ui = ui_style();
+    ImGui::PushID((int)tabs[(size_t)kind]);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ui.panel.padding);
     const bool shown = ImGui::BeginChild("##asset_properties", ImVec2(0.0f, 0.0f), ImGuiChildFlags_AlwaysUseWindowPadding);
     ImGui::PopStyleVar();
     if (shown) {
         ResourceViewerPanel& viewer = *ctx.resource_viewer;
-        viewer.draw_properties(ctx);
+        viewer.draw_properties(ctx, tabs[(size_t)kind]);
         ImGui::Dummy(ImVec2(0.0f, 0.0f));
     }
     ImGui::EndChild();
+    ImGui::PopID();
+}
+
+const std::vector<PropertiesTab>& PropertiesPanel::tabs_for(ViewerKind p_kind)
+{
+    static const std::vector<PropertiesTab> scene = { PropertiesTab::ASSET, PropertiesTab::SELECTION, PropertiesTab::MATERIAL, PropertiesTab::TEXTURE };
+    static const std::vector<PropertiesTab> human = { PropertiesTab::ASSET, PropertiesTab::BODY, PropertiesTab::FACE, PropertiesTab::SKIN, PropertiesTab::EYES, PropertiesTab::HAIR };
+    static const std::vector<PropertiesTab> asset = { PropertiesTab::ASSET, PropertiesTab::MATERIAL, PropertiesTab::TEXTURE };
+    if (p_kind == ViewerKind::NONE) return scene;
+    return p_kind == ViewerKind::HUMAN ? human : asset;
+}
+
+bool PropertiesPanel::has_tab(ViewerKind p_kind, PropertiesTab p_tab)
+{
+    const std::vector<PropertiesTab>& items = tabs_for(p_kind);
+    return std::find(items.begin(), items.end(), p_tab) != items.end();
 }
 
 void PropertiesPanel::_sync_tab(EditorContext& ctx)
 {
     if (!ctx.selection || ctx.selection->version == _seen_selection) return;
     _seen_selection = ctx.selection->version;
-    if (ctx.selection->scene) tabs[0] = PropertiesTab::SCENE;
-    else if (!ctx.selection->empty() && !_stays(tabs[0])) tabs[0] = PropertiesTab::PROPERTIES;
+    if (ctx.selection->scene) tabs[0] = PropertiesTab::ASSET;
+    else if (!ctx.selection->empty() && !_stays(tabs[0])) tabs[0] = PropertiesTab::SELECTION;
 }
 
 void PropertiesPanel::_draw_tabs(EditorContext& ctx, PanelTabs* r_side, ToolbarRow* r_row)
 {
-    struct Tab { PropertiesTab tab; const char* icon; const char* tip; bool scene_only; };
-    const Tab items[] = {
-        { PropertiesTab::PROPERTIES, !in_asset && ctx.mode ? ctx.mode->icon() : ICON_FA_CUBE, "Properties", false },
-        { PropertiesTab::SCENE, ICON_FA_EARTH_AMERICAS, "Scene", true },
-        { PropertiesTab::GAME, ICON_FA_GAMEPAD, "Game Settings", true },
-        { PropertiesTab::MATERIAL, ICON_FA_PALETTE, "Materials", false },
-        { PropertiesTab::TEXTURE, ICON_FA_IMAGE, "Textures", false },
-    };
-    PropertiesTab& tab = tabs[in_asset];
-    tab_count = 0;
-    for (const Tab& t : items) {
-        if (t.scene_only && in_asset) continue;
-        tab_count++;
-        ImGui::PushID((int)t.tab);
-        if (r_side ? r_side->tab(t.icon, t.tip, tab == t.tab) : r_row->tab(t.icon, t.tip, tab == t.tab)) tab = t.tab;
+    const bool asset = kind != ViewerKind::NONE;
+    const std::filesystem::path& path = ctx.resource_viewer->path;
+    const std::string type = asset ? ContentBrowserPanel::type_name(path.extension().string()) : "Scene";
+    PropertiesTab& current = tabs[(size_t)kind];
+    const std::vector<PropertiesTab>& items = tabs_for(kind);
+    tab_count = (uint32_t)items.size();
+    for (const PropertiesTab t : items) {
+        const char* icon = nullptr;
+        const char* tip = nullptr;
+        switch (t) {
+            case PropertiesTab::ASSET: icon = asset ? ContentBrowserPanel::icon_for(path, false) : ICON_FA_EARTH_AMERICAS; tip = type.c_str(); break;
+            case PropertiesTab::SELECTION: icon = ctx.mode ? ctx.mode->icon() : ICON_FA_CUBE; tip = "Selection"; break;
+            case PropertiesTab::BODY: icon = ICON_FA_PERSON; tip = "Body"; break;
+            case PropertiesTab::FACE: icon = ICON_FA_FACE_SMILE; tip = "Face"; break;
+            case PropertiesTab::SKIN: icon = ICON_FA_DROPLET; tip = "Skin"; break;
+            case PropertiesTab::EYES: icon = ICON_FA_EYE; tip = "Eyes"; break;
+            case PropertiesTab::HAIR: icon = ICON_FA_SCISSORS; tip = "Hair"; break;
+            case PropertiesTab::MATERIAL: icon = ICON_FA_PALETTE; tip = "Materials"; break;
+            case PropertiesTab::TEXTURE: icon = ICON_FA_IMAGE; tip = "Textures"; break;
+        }
+        ImGui::PushID((int)t);
+        if (r_side ? r_side->tab(icon, tip, current == t) : r_row->tab(icon, tip, current == t)) current = t;
         ImGui::PopID();
     }
-}
-
-void PropertiesPanel::_draw_game(EditorContext& ctx)
-{
-    if (ui_category("Display")) {
-        UserSettings& game = editor_game_settings();
-        bool vsync = game.vsync != 0;
-        if (ImGui::Checkbox("V-Sync", &vsync)) game.vsync = vsync ? 1 : 0;
-        if (ctx.settings) {
-            EditorSettings& s = *ctx.settings;
-            if (ImGui::DragInt("Frame Rate Cap", &s.fps_cap, 1.0f, 0, 1000, s.fps_cap == 0 ? "Unlimited" : "%d", ImGuiSliderFlags_AlwaysClamp)) s.dirty = true;
-        }
-    }
-    ui_category_flush();
 }
 
 void PropertiesPanel::_draw_world(EditorContext& ctx, bool p_scene)
@@ -165,7 +177,7 @@ void PropertiesPanel::_draw_world(EditorContext& ctx, bool p_scene)
     const Entity selected = ctx.selection->primary();
     if (!p_scene && !world.valid(selected)) {
         ImGui::SetCursorPos(ImVec2(ui.space.lg, ui.space.lg));
-        ImGui::TextDisabled("Select an entity");
+        ImGui::TextDisabled("Nothing selected");
         return;
     }
     const float inset = ui_category_inset();
@@ -211,13 +223,17 @@ void PropertiesPanel::draw_contents(EditorContext& ctx)
     const bool shown = ImGui::BeginChild("##tab_body", side.body_size, ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleVar();
     if (shown) {
-        switch (tabs[in_asset]) {
-            case PropertiesTab::PROPERTIES:
-                if (in_asset) _draw_asset(ctx);
-                else if (ctx.mode) ctx.mode->draw_properties(ctx, *this);
+        switch (tabs[(size_t)kind]) {
+            case PropertiesTab::ASSET:
+                if (kind != ViewerKind::NONE) _draw_asset(ctx);
+                else _draw_world(ctx, true);
                 break;
-            case PropertiesTab::SCENE: _draw_world(ctx, true); break;
-            case PropertiesTab::GAME: _draw_game(ctx); break;
+            case PropertiesTab::SELECTION: if (ctx.mode) ctx.mode->draw_properties(ctx, *this); break;
+            case PropertiesTab::BODY:
+            case PropertiesTab::FACE:
+            case PropertiesTab::SKIN:
+            case PropertiesTab::EYES:
+            case PropertiesTab::HAIR: _draw_asset(ctx); break;
             case PropertiesTab::MATERIAL: if (ctx.material_editor) ctx.material_editor->draw(ctx); break;
             case PropertiesTab::TEXTURE: if (ctx.textures) ctx.textures->draw(ctx); break;
         }
@@ -475,7 +491,7 @@ void PropertiesPanel::_draw_entity(EditorContext& ctx, Scene& world, Entity sele
             _name("Mesh");
             if (asset_field(ctx, "", "###model_field", model->mesh, AssetType::MESH)) world.touch(e);
             _name("Tint");
-            if (ImGui::ColorEdit4("##model_tint", &model->tint.x, ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_AlphaBar)) world.touch(e);
+            if (ui_color("##model_tint", &model->tint.x, true)) world.touch(e);
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("Multiplies the material colour. White leaves it unchanged.");
             _name("Static");
             if (_check("##model_static", &model->is_static)) {
