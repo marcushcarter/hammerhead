@@ -2,9 +2,9 @@
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_scalar_block_layout : require
 
-#include "common/geometry.glsl"
+#include "geometry/geometry.glsl"
 #include "common/camera.glsl"
-#include "common/instances.glsl"
+#include "geometry/instances.glsl"
 #include "raster/raster_masked.glsl"
 #include "editor/outline_mask_common.glsl"
 

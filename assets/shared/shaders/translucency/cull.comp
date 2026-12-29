@@ -4,7 +4,7 @@
 
 #include "translucency/common.glsl"
 #include "translucency/bins.glsl"
-#include "common/hiz.glsl"
+#include "culling/hiz.glsl"
 #include "culling/cone_cull.glsl"
 
 const uint GROUP_SIZE = 64u;

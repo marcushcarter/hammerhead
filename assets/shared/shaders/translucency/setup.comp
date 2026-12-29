@@ -3,7 +3,7 @@
 #extension GL_EXT_scalar_block_layout : require
 
 #include "translucency/common.glsl"
-#include "common/lod.glsl"
+#include "geometry/lod.glsl"
 
 layout(local_size_x = 1) in;
 

@@ -2,7 +2,7 @@
 #define TRANSLUCENCY_VERTEX_GLSL
 
 #include "translucency/draw.glsl"
-#include "common/skinning.glsl"
+#include "skinning/skinning.glsl"
 
 vec4 translucency_world(TranslucentInstance p_item, Mesh p_mesh, MeshletStreams p_streams, uint p_meshlet, uint p_local) {
     vec3 p;

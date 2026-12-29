@@ -64,7 +64,6 @@ struct MeshDocument : AssetDocument
     void reframe();
 
     bool materials_dirty() const { return materials != saved_materials; }
-    // The mesh itself is fixed at import; only its material slots are edited here.
     bool dirty() const override { return materials_dirty(); }
     Error create(EditorContext& ctx) override;
     Error save(EditorContext& ctx) override;

@@ -4,7 +4,7 @@
 #extension GL_EXT_nonuniform_qualifier : require
 #extension GL_EXT_samplerless_texture_functions : require
 
-#include "common/instances.glsl"
+#include "geometry/instances.glsl"
 #include "common/visbuffer.glsl"
 
 layout(local_size_x = 1) in;

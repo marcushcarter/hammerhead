@@ -4,7 +4,7 @@
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_scalar_block_layout : require
 
-#include "common/instances.glsl"
+#include "geometry/instances.glsl"
 
 layout(buffer_reference, scalar) readonly buffer CameraBuffer {
     mat4 prev_view_proj;

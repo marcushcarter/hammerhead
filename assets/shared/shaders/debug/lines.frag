@@ -4,6 +4,7 @@
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_scalar_block_layout : require
 
+#include "common/color.glsl"
 #include "debug/lines_common.glsl"
 
 layout(set = 0, binding = 0) uniform texture2D u_textures[];
@@ -19,10 +20,6 @@ const float HIDDEN_ALPHA = 0.25;
 const float DEPTH_TOLERANCE = 1e-3;
 const float MIN_ALPHA = 1.0 / 255.0;
 
-vec3 to_linear(vec3 p_c) {
-    return mix(p_c / 12.92, pow((max(p_c, vec3(0.0)) + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), p_c));
-}
-
 void main() {
     const float dist = (v_flags & DEBUG_LINE_FLAG_POINT) != 0u ? length(v_coord) : abs(v_coord.y);
     float alpha = (v_flags & DEBUG_LINE_FLAG_SQUARE) != 0u ? v_color.a : clamp(v_width + 0.5 - dist, 0.0, 1.0) * v_color.a;
@@ -35,5 +32,5 @@ void main() {
     }
 
     if (alpha < MIN_ALPHA) discard;
-    o_color = vec4(to_linear(v_color.rgb), alpha);
+    o_color = vec4(srgb_to_linear_signed(v_color.rgb), alpha);
 }

@@ -16,6 +16,6 @@ struct WindUniform
     uint32_t noise_index;
     uint32_t sampler_index;
 };
-static_assert(sizeof(WindUniform) == 52, "WindUniform must match common/wind.glsl");
+static_assert(sizeof(WindUniform) == 52, "WindUniform must match simulation/wind.glsl");
 
 }

@@ -1,10 +1,10 @@
 #ifndef CONE_CULL_GLSL
 #define CONE_CULL_GLSL
 
-#include "common/geometry.glsl"
+#include "geometry/geometry.glsl"
 #include "common/camera.glsl"
-#include "common/instances.glsl"
-#include "common/compact_draw.glsl"
+#include "geometry/instances.glsl"
+#include "geometry/compact_draw.glsl"
 #include "culling/skinned_bounds.glsl"
 
 const float CONE_UNIFORM_SCALE_TOLERANCE = 1e-3;

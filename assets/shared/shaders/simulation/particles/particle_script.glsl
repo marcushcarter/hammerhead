@@ -3,18 +3,9 @@
 #extension GL_EXT_samplerless_texture_functions : require
 #include "simulation/particles/particle_api.glsl"
 #include "script.glsl"
+#include "simulation/particles/particle_rest.glsl"
 
 layout(local_size_x = 64) in;
-
-const float LIFT_SPEED_MIN = 1.2;
-const float LIFT_SPEED_RANGE = 6.0;
-const float LIFT_GROUND_WIND = 0.3;
-const float REST_SPEED = 0.22;
-const float REST_SPIN = 3.2;
-const float REST_TIME = 0.28;
-const float REST_GAP = 0.15;
-const float REST_ON_GROUND = 1.0;
-const float REST_ON_MESH = 2.0;
 
 bool broken(Particle p) {
     return any(isnan(p.position)) || any(isinf(p.position)) || any(isnan(p.velocity)) || any(isnan(p.rotation)) || any(isnan(p.spin));

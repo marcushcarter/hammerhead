@@ -2,7 +2,7 @@
 #define TRANSLUCENCY_BINS_GLSL
 
 #include "translucency/common.glsl"
-#include "common/compact_draw.glsl"
+#include "geometry/compact_draw.glsl"
 
 bool bin_drawn(uint p_entry, uint p_bins, bool p_all_slots) {
     const uint bin = slot_bin(p_entry);

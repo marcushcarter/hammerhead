@@ -9,6 +9,10 @@ vec3 srgb_to_linear(vec3 c) {
     return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), greaterThan(c, vec3(0.04045)));
 }
 
+vec3 srgb_to_linear_signed(vec3 p_c) {
+    return mix(p_c / 12.92, pow((max(p_c, vec3(0.0)) + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), p_c));
+}
+
 const float HDR_PAPER_NITS = 203.0;
 
 vec3 pq_encode(vec3 p_nits) {

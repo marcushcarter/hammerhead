@@ -12,10 +12,10 @@ layout(set = 0, binding = 1, rgba16f) uniform writeonly image2D u_storage_rgba16
 layout(set = 0, binding = 2) uniform samplerShadow u_shadow_samplers[];
 
 #include "common/camera.glsl"
-#include "common/direct_light.glsl"
+#include "lighting/direct_light.glsl"
 #include "common/color.glsl"
 #include "common/gbuffer.glsl"
-#include "lighting/sun_shadow.glsl"
+#include "shadows/sun_shadow.glsl"
 #include "editor/debug_op.glsl"
 
 layout(push_constant, scalar) uniform Push {

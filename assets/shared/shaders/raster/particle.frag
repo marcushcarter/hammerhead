@@ -2,7 +2,7 @@
 
 #include "raster/raster_common.glsl"
 #include "raster/raster_masked.glsl"
-#include "common/particles.glsl"
+#include "simulation/particles/particle_draw.glsl"
 
 layout(push_constant) uniform Push {
     CameraBuffer camera;

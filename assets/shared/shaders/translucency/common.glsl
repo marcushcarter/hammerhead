@@ -4,9 +4,9 @@
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_scalar_block_layout : require
 
-#include "common/geometry.glsl"
+#include "geometry/geometry.glsl"
 #include "common/camera.glsl"
-#include "common/direct_light.glsl"
+#include "lighting/direct_light.glsl"
 
 const uint TRANSLUCENCY_MAX_ITEMS = 256u;
 const uint TRANSLUCENCY_BINS = 4u;

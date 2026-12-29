@@ -3,6 +3,7 @@
 #extension GL_EXT_samplerless_texture_functions : require
 #include "simulation/particles/particle_sim.glsl"
 #include "simulation/particles/particle_collision.glsl"
+#include "simulation/particles/particle_rest.glsl"
 
 layout(local_size_x = 64) in;
 
@@ -14,16 +15,7 @@ const float SPIN_DAMPING = 1.6;
 const float SPIN_AIR_DAMPING = 0.55;
 const float MAX_SPIN = 34.0;
 const float FRICTION = 0.45;
-const float LIFT_SPEED_MIN = 1.2;
-const float LIFT_SPEED_RANGE = 6.0;
-const float LIFT_GROUND_WIND = 0.3;
 const float LIFT_SPIN = 14.0;
-const float REST_SPEED = 0.22;
-const float REST_SPIN = 3.2;
-const float REST_TIME = 0.28;
-const float REST_GAP = 0.15;
-const float REST_ON_GROUND = 1.0;
-const float REST_ON_MESH = 2.0;
 const float GROUND_TILT = 0.62;
 
 vec4 quat_mul(vec4 p_a, vec4 p_b) {

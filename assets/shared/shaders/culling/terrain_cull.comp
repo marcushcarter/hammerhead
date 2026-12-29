@@ -5,9 +5,9 @@
 #extension GL_EXT_nonuniform_qualifier : require
 
 #include "common/camera.glsl"
-#include "common/terrain.glsl"
-#include "common/terrain_draw.glsl"
-#include "common/hiz.glsl"
+#include "terrain/terrain.glsl"
+#include "terrain/terrain_draw.glsl"
+#include "culling/hiz.glsl"
 
 layout(local_size_x = 64) in;
 

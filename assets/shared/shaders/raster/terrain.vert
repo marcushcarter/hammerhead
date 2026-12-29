@@ -3,8 +3,8 @@
 #extension GL_EXT_scalar_block_layout : require
 
 #include "common/camera.glsl"
-#include "common/terrain.glsl"
-#include "common/terrain_draw.glsl"
+#include "terrain/terrain.glsl"
+#include "terrain/terrain_draw.glsl"
 
 layout(push_constant, scalar) uniform Push {
     CameraBuffer camera;

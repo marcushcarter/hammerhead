@@ -1,11 +1,11 @@
 #ifndef SKINNED_BOUNDS_GLSL
 #define SKINNED_BOUNDS_GLSL
 
-#include "common/geometry.glsl"
+#include "geometry/geometry.glsl"
 #include "common/camera.glsl"
-#include "common/instances.glsl"
-#include "common/morph.glsl"
-#include "common/skinning.glsl"
+#include "geometry/instances.glsl"
+#include "skinning/morph.glsl"
+#include "skinning/skinning.glsl"
 
 const uint SKINNED_BOUNDS_MAX_JOINTS = 64u;
 const uint SKINNED_ROWS_PER_JOINT = 6u;

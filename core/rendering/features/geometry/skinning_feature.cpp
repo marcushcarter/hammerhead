@@ -119,8 +119,8 @@ Error SkinningFeature::create_resources()
 
 Error SkinningFeature::create_pipelines()
 {
-    skin_select_pipe = _compute_pipeline(L"SHADERS_RASTER_SKIN_SELECT_COMP", "raster/skin_select.comp");
-    skin_vertices_pipe = _compute_pipeline(L"SHADERS_RASTER_SKIN_VERTICES_COMP", "raster/skin_vertices.comp");
+    skin_select_pipe = _compute_pipeline(L"SHADERS_SKINNING_SKIN_SELECT_COMP", "skinning/skin_select.comp");
+    skin_vertices_pipe = _compute_pipeline(L"SHADERS_SKINNING_SKIN_VERTICES_COMP", "skinning/skin_vertices.comp");
     return Error::OK;
 }
 

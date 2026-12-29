@@ -630,17 +630,17 @@ Error SunShadowFeature::create_resources()
 
 Error SunShadowFeature::create_pipelines()
 {
-    cascade_select_pipe = _compute_pipeline(L"SHADERS_LIGHTING_SUN_CASCADE_SELECT_COMP", "lighting/sun_cascade_select.comp");
-    cascade_args_pipe = _compute_pipeline(L"SHADERS_LIGHTING_SUN_CASCADE_ARGS_COMP", "lighting/sun_cascade_args.comp");
-    cascade_compact_pipe = _compute_pipeline(L"SHADERS_LIGHTING_SUN_CASCADE_COMPACT_COMP", "lighting/sun_cascade_compact.comp");
-    receiver_mask_pipe = _compute_pipeline(L"SHADERS_LIGHTING_SUN_RECEIVER_MASK_COMP", "lighting/sun_receiver_mask.comp");
-    receiver_pyramid_pipe = _compute_pipeline(L"SHADERS_LIGHTING_SUN_RECEIVER_PYRAMID_COMP", "lighting/sun_receiver_pyramid.comp");
-    VkShaderModule cascade_vs = _shader(L"SHADERS_LIGHTING_SUN_CASCADE_VERT", "lighting/sun_cascade.vert");
-    VkShaderModule cascade_masked_vs = _shader(L"SHADERS_LIGHTING_SUN_CASCADE_MASKED_VERT", "lighting/sun_cascade_masked.vert");
-    VkShaderModule cascade_fs = _shader(L"SHADERS_LIGHTING_SUN_CASCADE_FRAG", "lighting/sun_cascade.frag");
-    VkShaderModule cascade_mixed_fs = _shader(L"SHADERS_LIGHTING_SUN_CASCADE_MIXED_FRAG", "lighting/sun_cascade_mixed.frag");
-    VkShaderModule cascade_spill_vs = _shader(L"SHADERS_LIGHTING_SUN_CASCADE_SPILL_VERT", "lighting/sun_cascade_spill.vert");
-    VkShaderModule cascade_spill_masked_vs = _shader(L"SHADERS_LIGHTING_SUN_CASCADE_SPILL_MASKED_VERT", "lighting/sun_cascade_spill_masked.vert");
+    cascade_select_pipe = _compute_pipeline(L"SHADERS_SHADOWS_SUN_CASCADE_SELECT_COMP", "shadows/sun_cascade_select.comp");
+    cascade_args_pipe = _compute_pipeline(L"SHADERS_SHADOWS_SUN_CASCADE_ARGS_COMP", "shadows/sun_cascade_args.comp");
+    cascade_compact_pipe = _compute_pipeline(L"SHADERS_SHADOWS_SUN_CASCADE_COMPACT_COMP", "shadows/sun_cascade_compact.comp");
+    receiver_mask_pipe = _compute_pipeline(L"SHADERS_SHADOWS_SUN_RECEIVER_MASK_COMP", "shadows/sun_receiver_mask.comp");
+    receiver_pyramid_pipe = _compute_pipeline(L"SHADERS_SHADOWS_SUN_RECEIVER_PYRAMID_COMP", "shadows/sun_receiver_pyramid.comp");
+    VkShaderModule cascade_vs = _shader(L"SHADERS_SHADOWS_SUN_CASCADE_VERT", "shadows/sun_cascade.vert");
+    VkShaderModule cascade_masked_vs = _shader(L"SHADERS_SHADOWS_SUN_CASCADE_MASKED_VERT", "shadows/sun_cascade_masked.vert");
+    VkShaderModule cascade_fs = _shader(L"SHADERS_SHADOWS_SUN_CASCADE_FRAG", "shadows/sun_cascade.frag");
+    VkShaderModule cascade_mixed_fs = _shader(L"SHADERS_SHADOWS_SUN_CASCADE_MIXED_FRAG", "shadows/sun_cascade_mixed.frag");
+    VkShaderModule cascade_spill_vs = _shader(L"SHADERS_SHADOWS_SUN_CASCADE_SPILL_VERT", "shadows/sun_cascade_spill.vert");
+    VkShaderModule cascade_spill_masked_vs = _shader(L"SHADERS_SHADOWS_SUN_CASCADE_SPILL_MASKED_VERT", "shadows/sun_cascade_spill_masked.vert");
     drivers::DeviceDriverVulkan::GraphicsPipelineCreateInfo cci{};
     for (uint32_t c = 0; c < SUN_CASCADE_COUNT; c++) ctx->view->graph.declare_image_format(cascade_names[c][NAME_IMAGE], VK_FORMAT_D16_UNORM);
     cci.render_pass = ctx->view->graph.acquire_render_pass(cascade_draw_pass[0]);
@@ -681,8 +681,8 @@ Error SunShadowFeature::create_pipelines()
     ctx->dd->shader_free(cascade_masked_vs);
     ctx->dd->shader_free(cascade_fs);
     ctx->dd->shader_free(cascade_mixed_fs);
-    VkShaderModule terrain_vs = _shader(L"SHADERS_LIGHTING_SUN_CASCADE_TERRAIN_VERT", "lighting/sun_cascade_terrain.vert");
-    VkShaderModule terrain_fs = _shader(L"SHADERS_LIGHTING_SUN_CASCADE_TERRAIN_FRAG", "lighting/sun_cascade_terrain.frag");
+    VkShaderModule terrain_vs = _shader(L"SHADERS_SHADOWS_SUN_CASCADE_TERRAIN_VERT", "shadows/sun_cascade_terrain.vert");
+    VkShaderModule terrain_fs = _shader(L"SHADERS_SHADOWS_SUN_CASCADE_TERRAIN_FRAG", "shadows/sun_cascade_terrain.frag");
     drivers::DeviceDriverVulkan::GraphicsPipelineCreateInfo tci{};
     tci.render_pass = cci.render_pass;
     tci.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
@@ -696,10 +696,10 @@ Error SunShadowFeature::create_pipelines()
     cascade_terrain_pipe = ctx->dd->graphics_pipeline_create(tci);
     ctx->dd->shader_free(terrain_vs);
     ctx->dd->shader_free(terrain_fs);
-    particle_cull_pipe = _compute_pipeline(L"SHADERS_LIGHTING_SUN_PARTICLE_CULL_COMP", "lighting/sun_particle_cull.comp");
-    VkShaderModule particle_vs = _shader(L"SHADERS_LIGHTING_SUN_PARTICLE_VERT", "lighting/sun_particle.vert");
-    VkShaderModule particle_masked_vs = _shader(L"SHADERS_LIGHTING_SUN_PARTICLE_MASKED_VERT", "lighting/sun_particle_masked.vert");
-    VkShaderModule particle_masked_fs = _shader(L"SHADERS_LIGHTING_SUN_PARTICLE_MASKED_FRAG", "lighting/sun_particle_masked.frag");
+    particle_cull_pipe = _compute_pipeline(L"SHADERS_SHADOWS_SUN_PARTICLE_CULL_COMP", "shadows/sun_particle_cull.comp");
+    VkShaderModule particle_vs = _shader(L"SHADERS_SHADOWS_SUN_PARTICLE_VERT", "shadows/sun_particle.vert");
+    VkShaderModule particle_masked_vs = _shader(L"SHADERS_SHADOWS_SUN_PARTICLE_MASKED_VERT", "shadows/sun_particle_masked.vert");
+    VkShaderModule particle_masked_fs = _shader(L"SHADERS_SHADOWS_SUN_PARTICLE_MASKED_FRAG", "shadows/sun_particle_masked.frag");
     tci.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_STRIP;
     tci.vertex_shader = particle_vs;
     tci.fragment_shader = VK_NULL_HANDLE;

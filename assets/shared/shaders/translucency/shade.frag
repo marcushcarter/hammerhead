@@ -4,15 +4,17 @@
 #extension GL_EXT_scalar_block_layout : require
 #extension GL_EXT_samplerless_texture_functions : require
 
+#include "lighting/dev_light.glsl"
+#include "common/constants.glsl"
 #include "translucency/surface.glsl"
-#include "common/texture_request.glsl"
+#include "material/texture_request.glsl"
 #include "common/color.glsl"
-#include "common/sky.glsl"
-#include "common/brdf.glsl"
+#include "lighting/sky.glsl"
+#include "shading/brdf.glsl"
 
 layout(set = 0, binding = 2) uniform samplerShadow u_shadow_samplers[];
 
-#include "lighting/sun_shadow.glsl"
+#include "shadows/sun_shadow.glsl"
 
 layout(early_fragment_tests) in;
 
@@ -21,10 +23,6 @@ layout(location = 1) in vec3 v_normal;
 layout(location = 2) in vec2 v_uv;
 layout(location = 3) flat in uint v_item;
 layout(location = 0) out vec4 o_color;
-
-const float HDR_MAX = 60000.0;
-const vec3 DEV_SKY = vec3(1.1, 1.15, 1.25);
-const vec3 DEV_GROUND = vec3(0.45);
 
 void request_texture(uint p_tex, vec2 p_dx, vec2 p_dy) {
     if (p_tex == TEXTURE_NONE) return;
@@ -91,11 +89,11 @@ void main() {
     vec3 body;
     vec3 gloss = vec3(0.0);
     if (pc.dev != 0u) {
-        body = sun / BRDF_PI + mix(DEV_GROUND, DEV_SKY, n.y * 0.5 + 0.5);
+        body = sun / PI + mix(DEV_GROUND, DEV_SKY, n.y * 0.5 + 0.5);
     } else {
         const vec3 f0 = brdf_f0(albedo, metallic);
         const float n_dot_v = max(dot(n, v), 1e-4);
-        body = albedo * (1.0 - metallic) * (sun / BRDF_PI + sky_ambient(pc.direct_light, n) * ao);
+        body = albedo * (1.0 - metallic) * (sun / PI + sky_ambient(pc.direct_light, n) * ao);
         gloss = brdf_specular(n, v, l, f0, brdf_alpha(roughness, pc.direct_light.angular_radius)) * sun;
         if (pc.reflections != 0u) gloss += brdf_env(f0, roughness, n_dot_v) * sky_specular(pc.direct_light, reflect(-v, n), roughness) * brdf_specular_occlusion(n_dot_v, ao, roughness);
     }

@@ -6,12 +6,12 @@
 #extension GL_EXT_shader_explicit_arithmetic_types_int16 : require
 #extension GL_EXT_shader_explicit_arithmetic_types_int8 : require
 
-#include "common/geometry.glsl"
+#include "geometry/geometry.glsl"
 #include "common/camera.glsl"
-#include "common/instances.glsl"
+#include "geometry/instances.glsl"
 #include "common/visbuffer.glsl"
-#include "common/compact_draw.glsl"
-#include "common/skinning.glsl"
+#include "geometry/compact_draw.glsl"
+#include "skinning/skinning.glsl"
 
 layout(buffer_reference, scalar) readonly buffer MeshletRefsBuffer { uint count; uint _pad; uvec2 data[]; };
 layout(buffer_reference, scalar) readonly buffer VisibleMeshletBuffer { uint count; uint data[]; };

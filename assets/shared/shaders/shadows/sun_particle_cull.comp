@@ -1,0 +1,76 @@
+#version 460
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_ballot : require
+
+#include "simulation/particles/particle_look.glsl"
+#include "shadows/sun_cascade_cull.glsl"
+#include "shadows/sun_particle_common.glsl"
+
+layout(local_size_x = 64) in;
+
+layout(push_constant, scalar) uniform Push {
+    ParticleSimBuffer sim;
+    ParticleStateBuffer states;
+    ParticleCellBuffer cells;
+    DirectLightBuffer light;
+    SunReceiverBuffer receivers;
+    SunParticleBuffer list;
+    CameraBuffer camera;
+    uint cascade;
+    uint count;
+    uint face_light;
+    float min_size;
+    float px_per_unit;
+    float min_radius_px;
+} pc;
+
+bool caster(uint p_index, out SunParticle r_particle) {
+    if (pc.states.data[p_index].status == PARTICLE_DEAD) return false;
+    const uint seed = pc.states.data[p_index].seed;
+    const float size = particle_look_size(pc.sim, seed, pc.states.data[p_index].age);
+    if (size < pc.min_size) return false;
+    const vec3 position = pc.states.data[p_index].position;
+    const float radius = size * PARTICLE_BOUNDS_SCALE;
+    if (particle_too_small(pc.camera, position, radius, pc.px_per_unit, pc.min_radius_px)) return false;
+    if (sun_volume_test(pc.light, pc.cascade, position, radius) == SUN_VOLUME_OUTSIDE) return false;
+    const mat4 vp = pc.light.cascade_view_proj[pc.cascade];
+    const vec4 params = pc.light.cascade_params[pc.cascade];
+    if (sun_no_receivers(pc.receivers, pc.cascade, vp, params, position, radius)) return false;
+
+    const uint cell = particle_look_cell(pc.sim, seed);
+    const vec2 scale = pc.cells.data[cell].scale * size;
+    vec3 x = vec3(params.z, 0.0, 0.0);
+    vec3 y = vec3(0.0, 0.0, -params.w);
+    vec3 z = vec3(0.0, params.z, 0.0);
+    if (pc.face_light == 0u) {
+        const vec4 rotation = pc.states.data[p_index].rotation;
+        const mat3 to_clip = mat3(vp);
+        x = to_clip * particle_rotate(rotation, vec3(1.0, 0.0, 0.0));
+        y = to_clip * particle_rotate(rotation, vec3(0.0, 1.0, 0.0));
+        z = to_clip * particle_rotate(rotation, vec3(0.0, 0.0, 1.0));
+    }
+    x *= scale.x;
+    y *= scale.y;
+    z *= scale.y;
+    r_particle.center = (vp * vec4(position, 1.0)).xyz;
+    r_particle.bend_cell = packHalf2x16(vec2(particle_look_bend(pc.sim, seed), 0.0)) | (cell << 16u);
+    r_particle.axes[0] = packHalf2x16(x.xy);
+    r_particle.axes[1] = packHalf2x16(vec2(x.z, y.x));
+    r_particle.axes[2] = packHalf2x16(y.yz);
+    r_particle.axes[3] = packHalf2x16(z.xy);
+    r_particle.axes[4] = packHalf2x16(vec2(z.z, 0.0));
+    return true;
+}
+
+void main() {
+    const uint i = gl_GlobalInvocationID.x;
+    SunParticle particle;
+    const bool keep = i < pc.count && caster(i, particle);
+    const uvec4 ballot = subgroupBallot(keep);
+    const uint kept = subgroupBallotBitCount(ballot);
+    if (kept == 0u) return;
+    uint base = 0u;
+    if (subgroupElect()) base = atomicAdd(pc.list.instance_count, kept);
+    base = subgroupBroadcastFirst(base);
+    if (keep) pc.list.data[base + subgroupBallotExclusiveBitCount(ballot)] = particle;
+}

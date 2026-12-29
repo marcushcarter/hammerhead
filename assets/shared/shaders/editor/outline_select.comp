@@ -2,9 +2,9 @@
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_scalar_block_layout : require
 
-#include "common/geometry.glsl"
-#include "common/lod.glsl"
-#include "common/compact_draw.glsl"
+#include "geometry/geometry.glsl"
+#include "geometry/lod.glsl"
+#include "geometry/compact_draw.glsl"
 #include "editor/outline_mask_common.glsl"
 
 layout(local_size_x = 64) in;

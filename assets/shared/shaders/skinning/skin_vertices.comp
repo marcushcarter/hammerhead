@@ -1,0 +1,165 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_scalar_block_layout : require
+#extension GL_KHR_shader_subgroup_basic : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+
+#include "geometry/geometry.glsl"
+#include "common/camera.glsl"
+#include "geometry/instances.glsl"
+#include "skinning/skin_work.glsl"
+#include "skinning/skinning.glsl"
+#include "skinning/hair_offset.glsl"
+
+layout(local_size_x = 64) in;
+
+layout(buffer_reference, scalar) readonly buffer SkinWorkBuffer { uint count; uint groups_x; uint groups_y; uint groups_z; uvec2 data[]; };
+layout(buffer_reference, scalar) writeonly buffer SkinPositionWriteBuffer { uvec2 data[]; };
+layout(buffer_reference, scalar) writeonly buffer SkinNormalWriteBuffer { uint data[]; };
+
+layout(push_constant) uniform Push {
+    CameraBuffer camera;
+    GeometryBuffer geometry;
+    InstanceBuffer instances;
+    SkinWorkBuffer work;
+    SkinPositionWriteBuffer positions;
+    SkinNormalWriteBuffer normals;
+    uint work_capacity;
+} pc;
+
+shared uint s_lo[3];
+shared uint s_hi[3];
+shared uint s_prev_lo[3];
+shared uint s_prev_hi[3];
+
+void box_reset() {
+    for (uint a = 0u; a < 3u; a++) {
+        s_lo[a] = 0xFFFFu;
+        s_hi[a] = 0u;
+        s_prev_lo[a] = 0xFFFFu;
+        s_prev_hi[a] = 0u;
+    }
+}
+
+uvec3 position_unpack(uvec2 p_w) {
+    return uvec3(p_w.x & 0xFFFFu, p_w.x >> 16u, p_w.y & 0xFFFFu);
+}
+
+uvec2 position_pack(uint p_x, uint p_y, uint p_z) {
+    return uvec2(p_x | (p_y << 16u), p_z);
+}
+
+vec3 hair_direction(SkinRows p_skin, HairMove p_move, vec3 p_bind) {
+    const mat3 stretch = transpose(mat3(p_skin.r0.xyz, p_skin.r1.xyz, p_skin.r2.xyz)) + p_move.slope;
+    const vec3 out_direction = cross(stretch[1], stretch[2]) * p_bind.x + cross(stretch[2], stretch[0]) * p_bind.y + cross(stretch[0], stretch[1]) * p_bind.z;
+    return dot(out_direction, out_direction) > 1e-12 ? out_direction : skin_direction(p_skin, p_bind);
+}
+
+void main() {
+    if (gl_LocalInvocationIndex == 0u) box_reset();
+    const uint count = min(pc.work.count, pc.work_capacity);
+    SkinCacheBuffer cache = pc.camera.skin_cache;
+    const uint curr_half = cache.parity * cache.vertex_capacity;
+    const uint prev_half = (cache.parity ^ 1u) * cache.vertex_capacity;
+    for (uint item = gl_WorkGroupID.x; item < count; item += gl_NumWorkGroups.x) {
+        barrier();
+        const uvec2 w = pc.work.data[item];
+        const uint skin_id = w.x & ~(SKIN_WORK_PREV | SKIN_WORK_HAIR | SKIN_WORK_SHADOW);
+        const bool write_prev = (w.x & SKIN_WORK_PREV) != 0u;
+        const bool hair = (w.x & SKIN_WORK_HAIR) != 0u;
+        const bool shadow = (w.x & SKIN_WORK_SHADOW) != 0u;
+        const uint meshlet_id = w.y;
+        const SkinInstance skin = pc.camera.skins.data[skin_id];
+        const Mesh mesh = pc.geometry.meshes.data[pc.instances.data[skin.instance_id].mesh_id];
+        const MeshletStreams streams = meshlet_streams(pc.geometry, meshlet_id);
+        const Meshlet meshlet = pc.geometry.meshlets.data[meshlet_id];
+        const uint base = (shadow ? skin.shadow_base : skin.vertex_base) + meshlet.vertex_offset;
+        const uint joint_base = skin_view_base(skin);
+        const SkinQuant quant = skin_quant(skin);
+        const uint vertex_count = meshlet_vertex_count(streams);
+        StreamBuffer positions = pc.geometry.positions;
+        StreamBuffer attributes = pc.geometry.attributes;
+        StreamBuffer skin_stream = pc.geometry.skin;
+        JointBuffer joint_rows = pc.camera.joints;
+        HairGrid grid = HairGrid(vec3(0.0), vec3(0.0), uvec3(0u), 0.0, 0.0, 0.0);
+        if (hair) grid = hair_grid(joint_rows, skin.hair_base);
+        const bool rigid = (streams.skin_format & 7u) == 0u;
+        const uvec4 rigid_joint = uvec4((streams.skin_format >> 8u) & 0xFFu);
+        SkinRows curr;
+        SkinRows prev;
+        if (rigid) {
+            curr = skin_blend_from(joint_rows, joint_base, rigid_joint, vec4(1.0, 0.0, 0.0, 0.0), SKIN_CURR);
+            if (write_prev) prev = skin_blend_from(joint_rows, joint_base, rigid_joint, vec4(1.0, 0.0, 0.0, 0.0), SKIN_PREV);
+        }
+        uvec3 lo = uvec3(0xFFFFu);
+        uvec3 hi = uvec3(0u);
+        uvec3 prev_lo = uvec3(0xFFFFu);
+        uvec3 prev_hi = uvec3(0u);
+        for (uint v = gl_LocalInvocationIndex; v < vertex_count; v += gl_WorkGroupSize.x) {
+            vec3 p = stream_position_from(positions, streams, v, mesh.pos_min, mesh.pos_extent);
+            vec3 n = oct_decode_unnormalized(stream_normal_oct_from(attributes, streams, v));
+            const vec3 bind = p;
+            vec3 prev_p = p;
+            if (write_prev) {
+                vec3 prev_n = n;
+                morph_vertex(pc.camera, pc.geometry, skin, streams.skin_format, meshlet.lod, meshlet.vertex_offset + v, SKIN_PREV, prev_p, prev_n);
+            }
+            morph_vertex(pc.camera, pc.geometry, skin, streams.skin_format, meshlet.lod, meshlet.vertex_offset + v, SKIN_CURR, p, n);
+            if (!rigid) {
+                uvec4 joints;
+                vec4 weights;
+                stream_skin_from(skin_stream, streams, v, joints, weights);
+                curr = skin_blend_from(joint_rows, joint_base, joints, weights, SKIN_CURR);
+                if (write_prev) prev = skin_blend_from(joint_rows, joint_base, joints, weights, SKIN_PREV);
+            }
+            vec3 sn = skin_direction(curr, n);
+            vec3 posed = skin_point(curr, p);
+            if (hair) {
+                const HairMove move = hair_offset(joint_rows, grid, skin.hair_base, SKIN_CURR, bind);
+                posed += move.offset + hair_push(grid, move, hair_direction(curr, move, move.gap_slope));
+                sn = hair_direction(curr, move, n);
+            }
+            const uvec2 position = skin_encode_position(quant, posed);
+            pc.positions.data[curr_half + base + v] = position;
+            lo = min(lo, position_unpack(position));
+            hi = max(hi, position_unpack(position));
+            if (!shadow) pc.normals.data[base + v] = packSnorm2x16(oct_encode(dot(sn, sn) > 0.0 ? sn : vec3(0.0, 0.0, 1.0)));
+            if (write_prev) {
+                vec3 prev_posed = skin_point(prev, prev_p);
+                if (hair) {
+                    const HairMove move = hair_offset(joint_rows, grid, skin.hair_base, SKIN_PREV, bind);
+                    prev_posed += move.offset + hair_push(grid, move, hair_direction(prev, move, move.gap_slope));
+                }
+                const uvec2 prev_position = skin_encode_position(quant, prev_posed);
+                pc.positions.data[prev_half + base + v] = prev_position;
+                prev_lo = min(prev_lo, position_unpack(prev_position));
+                prev_hi = max(prev_hi, position_unpack(prev_position));
+            }
+        }
+        lo = subgroupMin(lo);
+        hi = subgroupMax(hi);
+        prev_lo = subgroupMin(prev_lo);
+        prev_hi = subgroupMax(prev_hi);
+        if (subgroupElect()) {
+            for (uint a = 0u; a < 3u; a++) {
+                atomicMin(s_lo[a], lo[a]);
+                atomicMax(s_hi[a], hi[a]);
+                if (write_prev) {
+                    atomicMin(s_prev_lo[a], prev_lo[a]);
+                    atomicMax(s_prev_hi[a], prev_hi[a]);
+                }
+            }
+        }
+        barrier();
+        if (gl_LocalInvocationIndex == 0u) {
+            const uint box = (shadow ? skin.shadow_box_base : skin.box_base) + meshlet.lod_index * SKIN_BOX_WORDS;
+            pc.positions.data[curr_half + box] = position_pack(s_lo[0], s_lo[1], s_lo[2]);
+            pc.positions.data[curr_half + box + 1u] = position_pack(s_hi[0], s_hi[1], s_hi[2]);
+            if (write_prev) {
+                pc.positions.data[prev_half + box] = position_pack(s_prev_lo[0], s_prev_lo[1], s_prev_lo[2]);
+                pc.positions.data[prev_half + box + 1u] = position_pack(s_prev_hi[0], s_prev_hi[1], s_prev_hi[2]);
+            }
+            box_reset();
+        }
+    }
+}

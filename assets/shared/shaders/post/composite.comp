@@ -2,7 +2,8 @@
 #extension GL_EXT_nonuniform_qualifier : require
 #extension GL_EXT_scalar_block_layout : require
 
-#include "common/tonemap.glsl"
+#include "common/noise.glsl"
+#include "post/tonemap.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -55,7 +56,7 @@ vec3 motion_blur(ivec2 p, vec2 uv, vec3 center) {
 
     const int pairs = clamp(int(ceil(vmax_len / BLUR_PX_PER_PAIR)), 1, BLUR_MAX_PAIRS);
     const vec2 f = vec2(p) + 5.588238 * float(pc.frame & 63u);
-    const float noise = fract(52.9829189 * fract(dot(f, vec2(0.06711056, 0.00583715))));
+    const float noise = interleaved_noise(f);
     const vec2 step_uv = tile.xy / (vec2(pc.width, pc.height) * float(pairs));
 
     if (tile.z >= vmax_len * BLUR_UNIFORM) {

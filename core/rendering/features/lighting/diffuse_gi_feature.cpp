@@ -54,7 +54,7 @@ Error DiffuseGIFeature::create_resources()
 
 Error DiffuseGIFeature::create_pipelines()
 {
-    pipe = _compute_pipeline(L"SHADERS_LIGHTING_SSGI_COMP", "lighting/ssgi.comp");
+    pipe = _compute_pipeline(L"SHADERS_GI_SSGI_COMP", "gi/ssgi.comp");
     return Error::OK;
 }
 

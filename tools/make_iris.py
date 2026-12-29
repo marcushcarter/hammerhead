@@ -111,7 +111,7 @@ def build(out):
     grey = np.where(iris <= 0.0031308, iris * 12.92, 1.055 * iris ** (1 / 2.4) - 0.055)
     edge = np.clip((radius - 0.97) / 0.06, 0, 1)[..., None]
     image = grey[..., None] * (1 - edge) + white * edge
-    Image.fromarray((np.clip(image, 0, 1) * 255 + 0.5).astype(np.uint8)).save(out, optimize=True)
+    Image.fromarray((np.clip(image, 0, 1) * 255 + 0.5).astype(np.uint8)).resize((1024, 1024), Image.LANCZOS).save(out, optimize=True)
     print("iris linear mean %.3f, min %.3f, max %.3f" % (iris[band].mean(), iris[band].min(), iris[band].max()))
 
 

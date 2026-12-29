@@ -1,7 +1,7 @@
 #ifndef PARTICLE_STATE_GLSL
 #define PARTICLE_STATE_GLSL
 
-#include "common/particles.glsl"
+#include "simulation/particles/particle_draw.glsl"
 
 const uint PARTICLE_DEAD = 0u;
 const uint PARTICLE_FALLING = 1u;

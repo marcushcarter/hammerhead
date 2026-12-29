@@ -4,17 +4,17 @@
 #extension GL_EXT_nonuniform_qualifier : require
 #extension GL_EXT_samplerless_texture_functions : require
 
-#include "common/geometry.glsl"
+#include "geometry/geometry.glsl"
 #include "common/camera.glsl"
-#include "common/instances.glsl"
+#include "geometry/instances.glsl"
 #include "common/gbuffer.glsl"
-#include "common/lod.glsl"
+#include "geometry/lod.glsl"
 #include "common/visbuffer.glsl"
-#include "common/skinning.glsl"
-#include "common/terrain.glsl"
+#include "skinning/skinning.glsl"
+#include "terrain/terrain.glsl"
 #include "editor/debug_palette.glsl"
 #include "editor/debug_op.glsl"
-#include "common/tonemap.glsl"
+#include "post/tonemap.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -98,16 +98,6 @@ const vec3 TERRAIN_RESIDENT_COLORS[4] = vec3[4](
 
 vec3 level_color(uint level) {
     return srgb_to_linear(LEVEL_COLORS[min(level, 4u)]);
-}
-
-bool mip_quadrant(ivec2 coord, ivec2 size, out ivec2 r_texel, out int r_mip) {
-    const ivec2 half_size = max((size + 1) / 2, ivec2(1));
-    const ivec2 quadrant = ivec2(greaterThanEqual(coord, half_size));
-    r_mip = quadrant.x + 2 * quadrant.y;
-    if (r_mip >= textureQueryLevels(u_textures[nonuniformEXT(pc.src_index)])) return false;
-    const ivec2 mip_size = textureSize(u_textures[nonuniformEXT(pc.src_index)], r_mip);
-    r_texel = min((coord - quadrant * half_size) * mip_size / half_size, mip_size - 1);
-    return true;
 }
 
 void main() {

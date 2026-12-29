@@ -540,8 +540,8 @@ Error SdfFeature::create_resources()
 
 Error SdfFeature::create_pipelines()
 {
-    update_pipe = _compute_pipeline(L"SHADERS_LIGHTING_SDF_CLIPMAP_UPDATE_COMP", "lighting/sdf_clipmap_update.comp");
-    material_pipe = _compute_pipeline(L"SHADERS_LIGHTING_SURFACE_MATERIALS_COMP", "lighting/surface_materials.comp");
+    update_pipe = _compute_pipeline(L"SHADERS_SDF_SDF_CLIPMAP_UPDATE_COMP", "sdf/sdf_clipmap_update.comp");
+    material_pipe = _compute_pipeline(L"SHADERS_SDF_SURFACE_MATERIALS_COMP", "sdf/surface_materials.comp");
     return Error::OK;
 }
 

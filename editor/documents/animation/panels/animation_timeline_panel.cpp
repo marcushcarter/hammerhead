@@ -37,7 +37,6 @@ void AnimationTimelinePanel::_draw_strip(ImVec2 p_min, ImVec2 p_max)
     const char* icon = player.playing ? ICON_FA_PAUSE : ICON_FA_PLAY;
     ui_text_centered(dl, p_min, ImVec2(p_min.x + h, p_max.y), has_clip ? ui.color.text : ui.color.text_dim, icon);
 
-    // Sized for the longest counter so the track doesn't shift while playing.
     char widest[32];
     std::snprintf(widest, sizeof(widest), "%u/%u", clip.frame_count, clip.frame_count);
     char counter[32];

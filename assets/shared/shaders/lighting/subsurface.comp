@@ -4,11 +4,13 @@
 #extension GL_EXT_nonuniform_qualifier : require
 #extension GL_EXT_samplerless_texture_functions : require
 
+#include "common/noise.glsl"
+#include "common/constants.glsl"
 #include "common/camera.glsl"
 #include "common/gbuffer.glsl"
 #include "common/color.glsl"
-#include "common/shading_models.glsl"
-#include "common/shading_tiles.glsl"
+#include "shading/shading_models.glsl"
+#include "lighting/shading_tiles.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -33,9 +35,7 @@ layout(push_constant, scalar) uniform Push {
     uint irradiance_slot;
 } pc;
 
-const float HDR_MAX = 60000.0;
 const float SCATTER_RADIUS_REFERENCE = 0.0085;
-const float EYE_SCATTER = 0.35;
 const float DEPTH_FALLOFF = 0.00006;
 const float DEPTH_PRECISION = 0.002;
 const float MIN_RADIUS_PX = 0.5;
@@ -53,7 +53,7 @@ vec3 profile_weight(float p_u) {
 }
 
 float ign(vec2 p_pixel) {
-    return fract(52.9829189 * fract(dot(p_pixel, vec2(0.06711056, 0.00583715))));
+    return interleaved_noise(p_pixel);
 }
 
 bool is_sky(ivec2 p_pixel) { return texelFetch(u_textures[pc.depth_index], p_pixel, 0).r == 0.0; }

@@ -53,12 +53,6 @@ const vec3 HEAT_LUT[17] = vec3[17](
     vec3(0.8200, 0.1000, 0.1000)
 );
 
-vec3 color_map_viridis(float t) {
-    float x = clamp(t, 0.0, 1.0) * 16.0;
-    uint i = min(uint(x), 15u);
-    return srgb_to_linear(mix(VIRIDIS_LUT[i], VIRIDIS_LUT[i + 1u], x - float(i)));
-}
-
 vec3 color_map_heat(float t) {
     float x = clamp(t, 0.0, 1.0) * 16.0;
     uint i = min(uint(x), 15u);

@@ -2,10 +2,10 @@
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_scalar_block_layout : require
 
-#include "common/geometry.glsl"
+#include "geometry/geometry.glsl"
 #include "common/camera.glsl"
-#include "common/instances.glsl"
-#include "common/skinning.glsl"
+#include "geometry/instances.glsl"
+#include "skinning/skinning.glsl"
 #include "editor/outline_mask_common.glsl"
 
 layout(push_constant, scalar) uniform Push {

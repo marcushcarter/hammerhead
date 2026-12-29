@@ -3,7 +3,7 @@
 #extension GL_EXT_nonuniform_qualifier : require
 #include "simulation/particles/particle_sim.glsl"
 #include "simulation/particles/particle_look.glsl"
-#include "common/hiz.glsl"
+#include "culling/hiz.glsl"
 
 layout(local_size_x = 64) in;
 

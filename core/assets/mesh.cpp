@@ -506,7 +506,6 @@ const char* mesh_build(const MeshSource& p_src, MeshData& r_data)
         return b;
     };
 
-    // Per LOD meshlet lists, morton ordered so a page holds spatially close meshlets.
     std::vector<std::vector<uint32_t>> by_lod(lod_count);
     for (uint32_t ci = 0; ci < meshlet_count; ci++) by_lod[meshlets[ci].lod].push_back(ci);
     for (std::vector<uint32_t>& list : by_lod) {
@@ -516,7 +515,6 @@ const char* mesh_build(const MeshSource& p_src, MeshData& r_data)
         });
     }
 
-    // Coarse first: proxy, LODn .. LOD0. The resident tail (proxy + coarsest render LOD) becomes a page prefix.
     r_data.lods.resize(lod_count);
     const bool has_proxy = (src_lods.back().flags & MESH_LOD_FLAG_PROXY) != 0;
     const uint32_t tail_lods = has_proxy && lod_count > 1 ? 2u : 1u;
@@ -648,7 +646,6 @@ const char* mesh_validate_tables(const MeshData& p_data)
         if (mesh_lod_hair_far_pages(lod.flags) > mesh_lod_hair_near_pages(lod.flags) || mesh_lod_hair_near_pages(lod.flags) > mesh_lod_hair_pages(lod.flags)) return "bad hair shadow page count";
         if ((lod.flags & MESH_LOD_FLAG_PROXY) && l + 1 != h.lod_count) return "proxy must be the last lod";
     }
-    // The resident tail has to hold the coarsest render lod, so there is always something to draw.
     const MeshLod& coarsest = p_data.lods[(p_data.lods.back().flags & MESH_LOD_FLAG_PROXY) && h.lod_count > 1 ? h.lod_count - 2 : h.lod_count - 1];
     if (coarsest.page_first + coarsest.page_count > h.root_page_count) return "coarsest lod is not resident";
     return nullptr;

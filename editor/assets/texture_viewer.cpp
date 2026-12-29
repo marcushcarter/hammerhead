@@ -55,10 +55,8 @@ VkComponentMapping TextureViewer::swizzle(uint8_t p_mask)
         count++;
         only = from[i];
     }
-    // A single channel reads best as grayscale.
     if (count == 0) return { zero, zero, zero, one };
     if (count == 1) return { only, only, only, one };
-    // Two-channel normal maps have no stored Z; a flat Z of one gives the usual blue look.
     const VkComponentSwizzle b_missing = (p_mask & VIEW_NORMAL) ? one : zero;
     return {
         (p_mask & CHANNEL_R) ? from[0] : zero,

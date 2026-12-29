@@ -2,13 +2,13 @@
 #define PARTICLE_COLLISION_GLSL
 
 #include "common/color.glsl"
-#include "common/geometry.glsl"
+#include "geometry/geometry.glsl"
 
 layout(set = 0, binding = 0) uniform texture3D u_textures3d[];
 layout(set = 0, binding = 0) uniform utexture3D u_utextures3d[];
 layout(set = 0, binding = 2) uniform sampler u_samplers[];
 
-#include "lighting/sdf_trace.glsl"
+#include "sdf/sdf_trace.glsl"
 
 const uint COLLISION_LEVEL = 0u;
 const float COLLISION_NORMAL_RANGE = 0.75;

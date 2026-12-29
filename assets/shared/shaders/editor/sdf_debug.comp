@@ -13,12 +13,12 @@ layout(set = 0, binding = 1, rgba16f) uniform writeonly image2D u_storage_rgba16
 layout(set = 0, binding = 2) uniform sampler u_samplers[];
 
 #include "common/camera.glsl"
-#include "common/direct_light.glsl"
+#include "lighting/direct_light.glsl"
 #include "common/color.glsl"
-#include "common/geometry.glsl"
-#include "common/terrain.glsl"
-#include "lighting/terrain_trace.glsl"
-#include "lighting/sdf_trace.glsl"
+#include "geometry/geometry.glsl"
+#include "terrain/terrain.glsl"
+#include "terrain/terrain_trace.glsl"
+#include "sdf/sdf_trace.glsl"
 #include "editor/debug_op.glsl"
 #include "editor/debug_palette.glsl"
 

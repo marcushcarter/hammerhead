@@ -11,13 +11,14 @@ layout(constant_id = 2) const bool STUDIO = false;
 
 #define SKY_STUDIO(p_light) STUDIO
 
+#include "common/constants.glsl"
 #include "common/camera.glsl"
-#include "common/direct_light.glsl"
+#include "lighting/direct_light.glsl"
 #include "common/gbuffer.glsl"
 #include "common/color.glsl"
-#include "common/shading_tiles.glsl"
-#include "common/sky.glsl"
-#include "common/shading_models.glsl"
+#include "lighting/shading_tiles.glsl"
+#include "lighting/sky.glsl"
+#include "shading/shading_models.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -27,7 +28,7 @@ layout(set = 0, binding = 2) uniform samplerShadow u_shadow_samplers[];
 layout(set = 0, binding = 0) uniform utexture2D u_utextures[];
 layout(set = 0, binding = 2) uniform sampler u_samplers[];
 
-#include "lighting/sun_shadow.glsl"
+#include "shadows/sun_shadow.glsl"
 
 layout(push_constant, scalar) uniform Push {
     CameraBuffer camera;
@@ -50,220 +51,20 @@ layout(push_constant, scalar) uniform Push {
     uint irradiance_slot;
 } pc;
 
-#include "lighting/ssgi_common.glsl"
-
-const float SSGI_UPSAMPLE_DEPTH_SIGMA = 0.02;
-const float SSGI_UPSAMPLE_SETTLED = 0.1;
-
-struct ScreenLight {
-    vec3 near;
-    float open;
-};
-
-ScreenLight screen_light(ivec2 p_pixel, float p_depth, vec3 p_n) {
-    if (pc.ssgi_index == SS_NONE) return ScreenLight(vec3(0.0), 1.0);
-    const ivec2 size = textureSize(u_textures[pc.ssgi_index], 0);
-    const ivec2 base = p_pixel >> 1;
-    const vec2 f = vec2(p_pixel & 1) * 0.5;
-    const float inv_depth = -1.0 / (p_depth * SSGI_UPSAMPLE_DEPTH_SIGMA);
-    vec4 sum = vec4(0.0);
-    float weights = 0.0;
-    for (int k = 0; k < 4; k++) {
-        const ivec2 o = ivec2(k & 1, k >> 1);
-        const vec2 b = mix(1.0 - f, f, vec2(o));
-        if (b.x * b.y == 0.0 && weights > SSGI_UPSAMPLE_SETTLED) continue;
-        const ivec2 q = min(base + o, size - 1);
-        const uint guide = texelFetch(u_utextures[pc.ssgi_guide_index], q, 0).x;
-        if (guide == 0u) continue;
-        const float c = max(dot(ssgi_guide_normal(guide), p_n), 0.0);
-        const float w = (b.x * b.y + 1e-3) * (exp(abs(ssgi_guide_depth(guide) - p_depth) * inv_depth) * c * c * c * c + 1e-4);
-        sum += texelFetch(u_textures[pc.ssgi_index], q, 0) * w;
-        weights += w;
-    }
-    if (weights <= 0.0) return ScreenLight(vec3(0.0), 1.0);
-    sum /= weights;
-    return ScreenLight(sum.rgb, sum.a);
-}
-
-vec3 far_light(vec3 p_n) { return sky_ambient(pc.direct_light, p_n); }
-
-const float PI = 3.14159265359;
-const float HDR_MAX = 60000.0;
-const float EYE_SUN_MAX = 24.0;
-const uint EYE_TRACE_STEPS = 8u;
-const float EYE_TRACE_LENGTH = 0.045;
-const float EYE_TRACE_THICKNESS = 0.02;
-const float EYE_TRACE_BIAS = 0.0006;
-const float EYE_TRACE_PIXELS = 10.0;
-const float EYE_SCATTER = 0.35;
-const float EYE_SOFTBOX_MIN = 0.02;
-const float SOFTBOX_ALPHA = 0.45;
-const uint CONTACT_STEPS = 10u;
-const float CONTACT_LENGTH = 0.014;
-const float CONTACT_THICKNESS = 0.008;
-const float CONTACT_PIXELS = 8.0;
-const float CONTACT_SOFTNESS = 0.05;
-const uint EYE_LID_DIRECTIONS = 8u;
-const uint EYE_LID_STEPS = 6u;
-const uint EYE_LID_REFINE = 3u;
-const float EYE_LID_RANGE = 0.0065;
-const float EYE_LID_PIXELS = 4.0;
-const float EYE_LID_DEPTH = 0.012;
-const float EYE_LID_SHADE = 1.5;
-const float EYE_LID_UPPER = 0.85;
-const float EYE_LID_KEY = 0.65;
-const float EYE_TEAR_WIDTH = 0.0007;
-const float EYE_TEAR_BEND = 1.6;
-const float EYE_TEAR_ALPHA = 0.22;
-const float EYE_EDGE_WIDTH = 0.0016;
-const float EYE_CORNER_MIN = 0.0022;
-const float EYE_CORNER_MAX = 0.0055;
-const vec3 EYE_EDGE_COLOR = vec3(0.86, 0.60, 0.55);
-const vec3 EYE_CORNER_FLESH = vec3(0.90, 0.48, 0.43);
-const float SKIN_THICKNESS_OFFSET = 0.002;
-const float SKIN_THICKNESS_SPREAD = 0.002;
 const float BLOCKED_GLOW_START = 0.6;
 const float BLOCKED_GLOW_END = 0.95;
 const float BLOCKED_ALBEDO = 0.3;
-const float SHADOW_UNKNOWN = -1.0;
-const float HAIR_SPREAD = 0.0035;
-const float HAIR_RIM_SPREAD = 0.004;
-const float HAIR_RIM = 0.45;
-const float HAIR_OPEN_FULL = 0.36;
-const float HAIR_GAP_DEPTH = 1.6;
-const uint HAIR_TAPS = 10u;
-const uint HAIR_TAPS_MIN = 4u;
-const float HAIR_TAPS_FULL = 0.0012;
-const uint HAIR_RIM_TAPS = 4u;
-const float STUDIO_SOFTNESS = 0.1;
-const float STUDIO_SEARCH = 0.01;
-const float STUDIO_PENUMBRA_MIN = 0.0007;
-const float STUDIO_PENUMBRA_MAX = 0.03;
-const float STUDIO_OFFSET = 0.0022;
-const float STUDIO_BIAS = 0.0007;
-const float STUDIO_RIM_SPREAD = 0.006;
-const float STUDIO_RIM_OFFSET = 0.003;
-const float STUDIO_RIM_BIAS = 0.0022;
-const uint STUDIO_SEARCH_TAPS = 8u;
-const uint STUDIO_FILTER_TAPS = 12u;
-const uint STUDIO_RIM_TAPS = 4u;
-const vec3 DEV_SKY = vec3(1.1, 1.15, 1.25);
-const vec3 DEV_GROUND = vec3(0.45);
 
 const bool SCATTERS = TILE_TYPE == SHADING_TILE_SKIN || TILE_TYPE == SHADING_TILE_EYE;
 
 ivec2 shade_pixel = ivec2(0);
 
-vec2 studio_disc(uint p_index, uint p_count, float p_angle) {
-    const float a = float(p_index) * 2.3999632 + p_angle;
-    return sqrt((float(p_index) + 0.5) / float(p_count)) * vec2(cos(a), sin(a));
-}
-
-float studio_shadow(uint p_cascade, vec3 p_world, vec3 p_n) {
-    const uint index = pc.shadows.index[p_cascade];
-    const vec4 params = pc.direct_light.cascade_params[p_cascade];
-    if (index == SUN_SHADOW_NONE || params.z == 0.0) return 1.0;
-    const bool rim = p_cascade != SUN_NEAR_FIELD;
-    const vec3 s = (pc.direct_light.cascade_view_proj[p_cascade] * vec4(p_world + p_n * max(params.x, rim ? STUDIO_RIM_OFFSET : STUDIO_OFFSET), 1.0)).xyz;
-    if (max(abs(s.x), abs(s.y)) >= 1.0 - SUN_SHADOW_MARGIN || s.z >= 1.0) return 1.0;
-    const vec2 uv = s.xy * 0.5 + 0.5;
-    const float to_uv = 0.5 * params.z;
-    const float ref = s.z - max(params.y, (rim ? STUDIO_RIM_BIAS : STUDIO_BIAS) * params.w);
-    const float angle = 2.0 * PI * ss_ign(vec2(shade_pixel) + 5.588238 * float(pc.frame & 63u));
-    float radius = STUDIO_RIM_SPREAD;
-    uint taps = STUDIO_RIM_TAPS;
-    if (!rim) {
-        const vec2 size = vec2(textureSize(u_textures[nonuniformEXT(index)], 0));
-        float sum = 0.0;
-        float count = 0.0;
-        for (uint i = 0u; i < STUDIO_SEARCH_TAPS; i++) {
-            const vec2 t = uv + studio_disc(i, STUDIO_SEARCH_TAPS, angle) * (STUDIO_SEARCH * to_uv);
-            const float d = texelFetch(u_textures[nonuniformEXT(index)], clamp(ivec2(t * size), ivec2(0), ivec2(size) - 1), 0).r;
-            if (d < ref) {
-                sum += d;
-                count += 1.0;
-            }
-        }
-        if (count == 0.0) return 1.0;
-        radius = clamp((ref - sum / count) / params.w * max(STUDIO_SOFTNESS, pc.direct_light.angular_radius), STUDIO_PENUMBRA_MIN, STUDIO_PENUMBRA_MAX);
-        taps = STUDIO_FILTER_TAPS;
-    }
-    float lit = 0.0;
-    for (uint i = 0u; i < taps; i++) lit += sun_tap(index, pc.shadows.sampler_index, uv + studio_disc(i, taps, angle) * (radius * to_uv), ref);
-    return lit / float(taps);
-}
-
-vec3 rim_light(vec3 p_world, vec3 p_n) {
-    if (all(equal(uvec2(pc.shadows), uvec2(0u)))) return pc.direct_light.rim_illuminance;
-    return pc.direct_light.rim_illuminance * studio_shadow(SUN_DYNAMIC0, p_world, p_n);
-}
-
-float sun_shadow_maps(vec3 p_world, vec3 p_n) {
-    if (all(equal(uvec2(pc.shadows), uvec2(0u)))) return 1.0;
-    if (STUDIO) return studio_shadow(SUN_NEAR_FIELD, p_world, p_n);
-    return sun_visibility(pc.shadows, pc.direct_light, p_world, p_n, 1u);
-}
-
-bool hair_through(uint p_cascade, vec3 p_world, vec3 p_extinction, float p_spread, uint p_taps, out vec3 r_light, out float r_edge) {
-    r_light = vec3(1.0);
-    r_edge = 1.0;
-    const uint index = pc.shadows.index[p_cascade];
-    const vec4 params = pc.direct_light.cascade_params[p_cascade];
-    if (index == SUN_SHADOW_NONE || params.z == 0.0) return false;
-    const vec3 s = (pc.direct_light.cascade_view_proj[p_cascade] * vec4(p_world, 1.0)).xyz;
-    r_edge = max(abs(s.x), abs(s.y));
-    if (r_edge >= 1.0 - SUN_SHADOW_MARGIN || s.z >= 1.0) return false;
-    const ivec2 size = textureSize(u_textures[nonuniformEXT(index)], 0);
-    const vec2 center = (s.xy * 0.5 + 0.5) * vec2(size);
-    const float spread = max(p_spread * 0.5 * params.z * float(size.x), 1.0);
-    const float ref = max(s.z, 0.0) - params.y;
-    const float angle = 2.0 * PI * ss_ign(vec2(shade_pixel) + 5.588238 * float(pc.frame & 63u));
-    vec3 sum = vec3(0.0);
-    for (uint i = 0u; i < p_taps; i++) {
-        const ivec2 t = clamp(ivec2(center + studio_disc(i, p_taps, angle) * spread), ivec2(0), size - 1);
-        const float inside = max(ref - texelFetch(u_textures[nonuniformEXT(index)], t, 0).r, 0.0) / params.w;
-        sum += exp(-inside * p_extinction);
-    }
-    r_light = sum / float(p_taps);
-    return true;
-}
-
-vec3 hair_rim(vec3 p_world, vec3 p_extinction) {
-    if (all(equal(uvec2(pc.shadows), uvec2(0u)))) return vec3(1.0);
-    vec3 light;
-    float edge;
-    hair_through(SUN_DYNAMIC0, p_world, p_extinction, HAIR_RIM_SPREAD, HAIR_RIM_TAPS, light, edge);
-    return light;
-}
-
-uint hair_taps(float p_distance) {
-    const float pixel = p_distance * 2.0 * pc.camera.tan_half_fov_y / float(textureSize(u_textures[pc.normal_index], 0).y);
-    return uint(clamp(float(HAIR_TAPS) * HAIR_TAPS_FULL / max(pixel, 1e-6), float(HAIR_TAPS_MIN), float(HAIR_TAPS)));
-}
-
-vec3 hair_sun(vec3 p_world, vec3 p_n, vec3 p_extinction, uint p_taps) {
-    if (all(equal(uvec2(pc.shadows), uvec2(0u)))) return vec3(1.0);
-    vec3 light;
-    float edge;
-    if (STUDIO) {
-        hair_through(SUN_NEAR_FIELD, p_world, p_extinction, HAIR_SPREAD, p_taps, light, edge);
-        return light;
-    }
-    vec3 sum = vec3(0.0);
-    float rest = 1.0;
-    for (uint c = SUN_DYNAMIC0; c <= SUN_DYNAMIC1 && rest > 0.0; c++) {
-        if (!hair_through(c, p_world, p_extinction, HAIR_SPREAD, p_taps, light, edge)) continue;
-        const float fade = smoothstep(1.0 - SUN_SHADOW_BLEND, 1.0 - SUN_SHADOW_MARGIN, edge);
-        sum += light * (rest * (1.0 - fade));
-        rest *= fade;
-    }
-    if (rest < 1.0) sum *= sun_terrain(pc.shadows, pc.direct_light, p_world, p_n, 1u);
-    if (rest > 0.0) sum += rest * sun_far(pc.shadows, pc.direct_light, p_world, p_n, 1u);
-    if (max(sum.r, max(sum.g, sum.b)) > 0.0 && hair_through(SUN_NEAR_FIELD, p_world, p_extinction, HAIR_SPREAD, p_taps, light, edge)) {
-        sum = min(sum, mix(light, vec3(1.0), smoothstep(1.0 - SUN_SHADOW_BLEND, 1.0 - SUN_SHADOW_MARGIN, edge)));
-    }
-    return sum;
-}
+#include "lighting/contact_shadow.glsl"
+#include "lighting/dev_view.glsl"
+#include "lighting/shade_eye.glsl"
+#include "lighting/shade_hair.glsl"
+#include "lighting/shade_lit.glsl"
+#include "lighting/shade_skin.glsl"
 
 void store_irradiance(ivec2 p_pixel, vec3 p_irradiance) {
     if (pc.irradiance_slot != SS_NONE) imageStore(u_storage_rgba16f[nonuniformEXT(pc.irradiance_slot)], p_pixel, vec4(min(p_irradiance, vec3(HDR_MAX)), 1.0));
@@ -271,202 +72,6 @@ void store_irradiance(ivec2 p_pixel, vec3 p_irradiance) {
 
 void clear_subsurface(ivec2 p_pixel) {
     if (pc.subsurface_slot != SS_NONE) imageStore(u_storage_rgba16f[nonuniformEXT(pc.subsurface_slot)], p_pixel, vec4(0.0));
-}
-
-float skin_thickness(ivec2 p_pixel, vec3 p_world, vec3 p_n) {
-    if (all(equal(uvec2(pc.shadows), uvec2(0u)))) return -1.0;
-    const float angle = 2.0 * PI * ss_ign(vec2(p_pixel) + 5.588238 * float(pc.frame & 63u));
-    float thickness = -1.0;
-    for (uint c = SUN_NEAR_FIELD; c <= SUN_DYNAMIC1; c++) {
-        const uint index = pc.shadows.index[c];
-        const vec4 params = pc.direct_light.cascade_params[c];
-        if (index == SUN_SHADOW_NONE || params.z == 0.0) continue;
-        const vec3 s = (pc.direct_light.cascade_view_proj[c] * vec4(p_world - p_n * SKIN_THICKNESS_OFFSET, 1.0)).xyz;
-        if (max(abs(s.x), abs(s.y)) >= 1.0 - SUN_SHADOW_MARGIN || s.z >= 1.0) continue;
-        const ivec2 size = textureSize(u_textures[nonuniformEXT(index)], 0);
-        const vec2 center = (s.xy * 0.5 + 0.5) * vec2(size);
-        const float spread = max(SKIN_THICKNESS_SPREAD * 0.5 * params.z * float(size.x), 1.0);
-        float sum = 0.0;
-        for (uint i = 0u; i < 3u; i++) {
-            const float a = angle + float(i) * 2.0943951;
-            const ivec2 t = clamp(ivec2(center + vec2(cos(a), sin(a)) * spread), ivec2(0), size - 1);
-            sum += max(s.z - texelFetch(u_textures[nonuniformEXT(index)], t, 0).r, 0.0);
-        }
-        thickness = max(thickness, sum / (3.0 * params.w));
-        if (c != SUN_NEAR_FIELD || STUDIO) break;
-    }
-    return thickness;
-}
-
-float contact_shadow(ivec2 p_pixel, vec3 p_world, float p_depth, vec3 p_n, vec3 p_l) {
-    const float pixel = p_depth * 2.0 * pc.camera.tan_half_fov_y / float(pc.height);
-    const float near = smoothstep(CONTACT_PIXELS, CONTACT_PIXELS * 2.5, CONTACT_LENGTH / pixel);
-    if (near <= 0.0) return 1.0;
-    const float noise = ss_ign(vec2(p_pixel) + 5.588238 * float(pc.frame & 63u));
-    const float turn = 2.0 * PI * noise;
-    const vec3 side = normalize(cross(p_l, abs(p_l.y) < 0.95 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
-    const float spread = max(CONTACT_SOFTNESS, pc.direct_light.angular_radius) * sqrt(fract(noise * 13.7 + 0.19));
-    const vec3 dir = normalize(p_l + (side * cos(turn) + cross(p_l, side) * sin(turn)) * spread);
-    const float bias = 0.0003 + pixel;
-    const vec4 start = pc.camera.curr_view_proj * vec4(p_world + p_n * bias, 1.0);
-    const vec4 stride = pc.camera.curr_view_proj * vec4(dir * CONTACT_LENGTH, 0.0);
-    const vec2 size = vec2(pc.width, pc.height);
-    const float jitter = fract(noise * 5.31 + 0.47);
-    for (uint i = 0u; i < CONTACT_STEPS; i++) {
-        const float s = (float(i) + jitter) / float(CONTACT_STEPS);
-        const vec4 clip = start + stride * (s * (0.3 + 0.7 * s));
-        if (clip.w <= 0.0) break;
-        const vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
-        if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) break;
-        const float raw = texelFetch(u_textures[pc.depth_index], ivec2(uv * size), 0).r;
-        if (raw == 0.0) continue;
-        const float gap = clip.w - camera_linear_depth(pc.camera, raw);
-        if (gap > bias && gap < CONTACT_THICKNESS) return 1.0 - near * (1.0 - smoothstep(0.7, 1.0, s));
-    }
-    return 1.0;
-}
-
-struct EyeLids {
-    float open;
-    float tear;
-    vec3 normal;
-    vec3 tint;
-};
-
-bool eye_lid_at(ivec2 p_pixel, float p_depth) {
-    if (gbuffer_model(gbuffer_unpack_bits(texelFetch(u_textures[pc.surface_index], p_pixel, 0).w)) != GB_MODEL_SKIN) return false;
-    return abs(camera_linear_depth(pc.camera, texelFetch(u_textures[pc.depth_index], p_pixel, 0).r) - p_depth) < EYE_LID_DEPTH;
-}
-
-EyeLids eye_lids(ivec2 p_pixel, float p_depth, vec3 p_n, float p_iris) {
-    EyeLids lids = EyeLids(1.0, 0.0, p_n, vec3(1.0));
-    const float pixel = p_depth * 2.0 * pc.camera.tan_half_fov_y / float(pc.height);
-    const float reach = EYE_LID_RANGE / pixel;
-    const float near = smoothstep(EYE_LID_PIXELS, EYE_LID_PIXELS * 2.5, reach);
-    if (near <= 0.0) return lids;
-    const ivec2 size = ivec2(pc.width, pc.height);
-    const float noise = ss_ign(vec2(p_pixel) + 5.588238 * float(pc.frame & 63u));
-    const float jitter = fract(noise * 7.13 + 0.31);
-    const vec2 rise = (pc.camera.curr_view_proj * vec4(0.0, 1.0, 0.0, 0.0)).xy * vec2(size);
-    const vec2 up = rise / max(length(rise), 1e-4);
-    float range[EYE_LID_DIRECTIONS];
-    float shade = 0.0;
-    float total = 0.0;
-    float nearest = EYE_LID_RANGE;
-    vec2 toward = vec2(0.0);
-    for (uint i = 0u; i < EYE_LID_DIRECTIONS; i++) {
-        const float a = (float(i) + noise) * (2.0 * PI / float(EYE_LID_DIRECTIONS));
-        const vec2 dir = vec2(cos(a), sin(a));
-        range[i] = EYE_LID_RANGE;
-        float last = 0.0;
-        for (uint k = 0u; k < EYE_LID_STEPS; k++) {
-            const float s = (float(k) + 0.25 + 0.75 * jitter) / float(EYE_LID_STEPS);
-            const float at = max(reach * s * s, float(k) + 1.0);
-            const ivec2 q = p_pixel + ivec2(round(dir * at));
-            if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size))) break;
-            if (!eye_lid_at(q, p_depth)) {
-                last = at;
-                continue;
-            }
-            float inside = last;
-            float outside = at;
-            for (uint b = 0u; b < EYE_LID_REFINE && outside - inside > 1.0; b++) {
-                const float middle = 0.5 * (inside + outside);
-                if (eye_lid_at(p_pixel + ivec2(round(dir * middle)), p_depth)) outside = middle;
-                else inside = middle;
-            }
-            range[i] = min(0.5 * (inside + outside) * pixel, EYE_LID_RANGE);
-            break;
-        }
-        const float block = 1.0 - range[i] / EYE_LID_RANGE;
-        const float weight = 1.0 + EYE_LID_UPPER * dot(dir, up);
-        shade += block * block * weight;
-        total += 1.0;
-        toward += dir * (block * block * block * block);
-        nearest = min(nearest, range[i]);
-    }
-    float narrow = 2.0 * EYE_LID_RANGE;
-    for (uint i = 0u; i < EYE_LID_DIRECTIONS / 2u; i++) narrow = min(narrow, range[i] + range[i + EYE_LID_DIRECTIONS / 2u]);
-    lids.open = mix(1.0, exp(-EYE_LID_SHADE * 2.0 * shade / total), near);
-    const float white = 1.0 - p_iris;
-    lids.tint = mix(lids.tint, EYE_EDGE_COLOR, (1.0 - smoothstep(0.0, EYE_EDGE_WIDTH, nearest)) * (0.7 * near * white));
-    lids.tint = mix(lids.tint, EYE_CORNER_FLESH, (1.0 - smoothstep(EYE_CORNER_MIN, EYE_CORNER_MAX, narrow)) * (0.8 * near * white));
-    const float lean = length(toward);
-    if (lean > 1e-3) {
-        const float edge = clamp(1.0 - nearest / EYE_TEAR_WIDTH, 0.0, 1.0) * smoothstep(1.0, 3.0, EYE_TEAR_WIDTH / pixel);
-        const vec2 dir = toward / lean;
-        const vec3 lid = normalize(pc.camera.ray_dx.xyz) * dir.x + normalize(pc.camera.ray_dy.xyz) * dir.y;
-        lids.tear = edge;
-        lids.normal = normalize(p_n - lid * (EYE_TEAR_BEND * edge * edge));
-    }
-    return lids;
-}
-
-vec3 eye_reflection(ivec2 p_pixel, vec3 p_world, float p_depth, vec3 p_dir, vec3 p_sky, float p_open, vec3 p_light) {
-    const float pixel = p_depth * 2.0 * pc.camera.tan_half_fov_y / float(pc.height);
-    const float near = smoothstep(EYE_TRACE_PIXELS, EYE_TRACE_PIXELS * 3.0, EYE_TRACE_LENGTH / pixel);
-    const vec3 plain = p_sky * p_open;
-    if (near <= 0.0) return plain;
-    const float jitter = ss_ign(vec2(p_pixel) + 5.588238 * float(pc.frame & 63u));
-    const vec4 start = pc.camera.curr_view_proj * vec4(p_world, 1.0);
-    const vec4 stride = pc.camera.curr_view_proj * vec4(p_dir * EYE_TRACE_LENGTH, 0.0);
-    const vec2 size = vec2(pc.width, pc.height);
-    vec3 traced = p_sky;
-    for (uint i = 0u; i < EYE_TRACE_STEPS; i++) {
-        const float s = (float(i) + jitter + 0.15) / float(EYE_TRACE_STEPS);
-        const vec4 clip = start + stride * (s * s);
-        if (clip.w <= 0.0) break;
-        const vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
-        if (any(lessThan(uv, vec2(0.0))) || any(greaterThanEqual(uv, vec2(1.0)))) break;
-        const ivec2 q = ivec2(uv * size);
-        const float raw = texelFetch(u_textures[pc.depth_index], q, 0).r;
-        if (raw == 0.0) continue;
-        const float gap = clip.w - camera_linear_depth(pc.camera, raw);
-        if (gap < EYE_TRACE_BIAS || gap > EYE_TRACE_THICKNESS) continue;
-        if (gbuffer_model(gbuffer_unpack_bits(texelFetch(u_textures[pc.surface_index], q, 0).w)) == GB_MODEL_EYE) continue;
-        traced = mix(srgb_to_linear(texelFetch(u_textures[pc.albedo_index], q, 0).rgb) * p_light, p_sky, smoothstep(0.6, 1.0, s));
-        break;
-    }
-    return mix(plain, traced, near);
-}
-
-vec3 dev_world(ivec2 p_pixel, float p_depth) {
-    const vec2 ndc = (vec2(p_pixel) + 0.5) * (2.0 / vec2(pc.width, pc.height)) - 1.0;
-    return pc.camera.position.xyz + camera_ray(pc.camera, ndc) * camera_linear_depth(pc.camera, p_depth);
-}
-
-float dev_depth(ivec2 p_pixel) {
-    return texelFetch(u_textures[pc.depth_index], clamp(p_pixel, ivec2(0), ivec2(pc.width, pc.height) - 1), 0).r;
-}
-
-void dev_main() {
-    const ivec2 p = ivec2(gl_GlobalInvocationID.xy);
-    if (p.x >= int(pc.width) || p.y >= int(pc.height)) return;
-    const float depth = dev_depth(p);
-    if (depth == 0.0) {
-        imageStore(u_storage_rgba16f[pc.out_slot], p, vec4(DEV_SKY * pc.camera.pre_exposure, 1.0));
-        return;
-    }
-    const vec3 world = dev_world(p, depth);
-    const ivec2 dx = ivec2(1, 0);
-    const ivec2 dy = ivec2(0, 1);
-    const float left = dev_depth(p - dx);
-    const float right = dev_depth(p + dx);
-    const float down = dev_depth(p - dy);
-    const float up = dev_depth(p + dy);
-    const vec3 ex = abs(right - depth) < abs(left - depth) ? dev_world(p + dx, right) - world : world - dev_world(p - dx, left);
-    const vec3 ey = abs(up - depth) < abs(down - depth) ? dev_world(p + dy, up) - world : world - dev_world(p - dy, down);
-    const vec3 c = cross(ex, ey);
-    vec3 n = dot(c, c) > 1e-20 ? normalize(c) : vec3(0.0, 1.0, 0.0);
-    if (dot(n, pc.camera.position.xyz - world) < 0.0) n = -n;
-    const float n_dot_l = clamp(dot(n, -pc.direct_light.direction), 0.0, 1.0);
-    float sun = 0.0;
-    if (n_dot_l > 0.0) {
-        sun = sun_shadow_maps(world, n);
-        sun *= n_dot_l;
-    }
-    const vec3 ambient = mix(DEV_GROUND, DEV_SKY, n.y * 0.5 + 0.5);
-    imageStore(u_storage_rgba16f[pc.out_slot], p, vec4(min((pc.direct_light.illuminance * (sun / PI) + ambient) * pc.camera.pre_exposure, vec3(HDR_MAX)), 1.0));
 }
 
 void main() {
@@ -547,8 +152,6 @@ void main() {
     const vec3 rim_l = -pc.direct_light.rim_direction;
     const float raw_l = dot(n, l);
     const float body_l = dot(body_n, l);
-    const float n_dot_l = clamp(raw_l, 0.0, 1.0);
-    const float n_dot_v = max(dot(n, v), 1e-4);
     const vec3 facing = hair ? hair_facing(axis, v) : n;
     const bool reflects = custom && pc.reflections != 0u;
     const vec3 mirror = reflect(-v, hair ? normalize(facing + n * 0.5) : lids.normal);
@@ -570,7 +173,6 @@ void main() {
     if (STUDIO && !eye && !hair && rim_dot > (foliage ? -1.0 : 0.0)) rim = rim_light(world, foliage && rim_dot < 0.0 ? -n : body_n);
 
     const ScreenLight screen = screen_light(p, linear, n);
-    const float open = ao * screen.open;
     const vec3 ambient = far_light(body_n);
     const vec3 sun = pc.direct_light.illuminance * shadow;
 
@@ -580,87 +182,19 @@ void main() {
         if (glow > 0.0) reflection = mix(reflection, min(reflection, ambient * BLOCKED_ALBEDO), glow * (1.0 - visibility));
     }
 
-    vec3 radiance = vec3(0.0);
-    vec3 irradiance = vec3(0.0);
-    float scatter = 0.0;
-    if (hair) {
-        const float shine = hair_shine(metallic);
-        const float width = hair_roughness(roughness, value);
-        const vec3 clear = pow(vec3(ao), 1.0 + 0.5 * hair_absorption(fibre_color)) * mix(1.0, screen.open, 0.35);
-        const float gap = pow(clamp(ao / HAIR_OPEN_FULL, 0.0, 1.0), HAIR_GAP_DEPTH);
-        fibre_light *= gap;
-        irradiance = (far_light(normalize(n + facing * 0.35)) * HAIR_FILL + screen.near) * clear;
-        radiance = fibre_color * irradiance;
-        if (visibility > 0.0) {
-            const vec3 light = pc.direct_light.illuminance;
-            irradiance += light * fibre_light / PI;
-            radiance += light * (hair_fibre(axis, v, l, fibre_color, width, shine, surface.z) * fibre_light + hair_multiple(n, axis, facing, l, fibre_color, fibre_light));
-        }
-        if (STUDIO) {
-            const vec3 rim_through = hair_rim(world, hair_extinction(fibre_color)) * gap;
-            radiance += pc.direct_light.rim_illuminance * HAIR_RIM * (hair_fibre(axis, v, rim_l, fibre_color, width, shine, surface.z) * rim_through + hair_multiple(n, axis, facing, rim_l, fibre_color, rim_through));
-        }
-        radiance += reflection * hair_reflection(fibre_color, shine) * clear * clear;
-    } else {
-        const vec3 f0 = eye ? vec3(EYE_F0) : (skin ? vec3(SKIN_F0) : brdf_f0(albedo, metallic));
-        const float light_alpha = pc.direct_light.angular_radius > EYE_SOFTBOX_MIN ? pc.direct_light.angular_radius * SOFTBOX_ALPHA : pc.direct_light.angular_radius;
-        const float alpha = brdf_alpha(roughness, light_alpha);
-        const vec3 env = brdf_env(f0, roughness, n_dot_v);
-        const float clear = brdf_specular_occlusion(n_dot_v, open, roughness);
-        vec3 sharp = vec3(0.0);
-        if (!eye && n_dot_l > 0.0 && shadow > 0.0) sharp = brdf_specular(n, v, l, f0, alpha);
-        vec3 edge = vec3(0.0);
-        const vec3 rim_through = foliage ? rim * (foliage_transmit(rim_dot, dot(v, rim_l)) * open) : vec3(0.0);
-        rim *= clamp(rim_dot, 0.0, 1.0) * open;
-        if (rim.r > 0.0) edge = brdf_specular(body_n, v, rim_l, f0, brdf_alpha(roughness, 0.0));
+    const ShadePoint point = ShadePoint(p, world, linear, v, n, body_n, axis, albedo, ao, roughness, metallic, surface.z, value);
+    const ShadeLight light = ShadeLight(l, rim_l, sun, shadow, visibility, rim, ambient, screen, mirror, reflection);
+    ShadeResult shaded;
+    if (hair) shaded = shade_hair(point, light, facing, fibre_color, fibre_light);
+    else if (eye) shaded = shade_eye(point, light, lids, eye_radius, iris);
+    else if (skin) shaded = shade_skin(point, light);
+    else shaded = shade_lit(point, light, emissive, through, foliage);
 
-        if (eye) {
-            const vec3 wet_n = lids.normal;
-            const float mirror_f = eye_fresnel(max(dot(wet_n, v), 0.05));
-            const float wet_l = clamp(dot(wet_n, l), 0.0, 1.0);
-            const float wet_open = mix(open * lids.open, open, lids.tear);
-            const float softbox = pc.direct_light.angular_radius;
-            scatter = EYE_SCATTER * (1.0 - iris);
-            vec3 key = eye_sclera_light(body_l);
-            vec3 sky = ambient;
-            if (iris > 0.0) {
-                const vec3 hit = eye_iris_hit(-v, n, axis, eye_radius);
-                key = mix(key, vec3(eye_iris_light(axis, hit, l, metallic * 2.0 - 1.0, surface.z)), iris);
-                sky = mix(sky, far_light(eye_sky_normal(axis, hit)) * mix(1.0, eye_sky_scale(length(hit)), surface.z), iris);
-            }
-            irradiance = (sun * key * (mix(1.0, lids.open, EYE_LID_KEY) / PI) + (sky * screen.open + screen.near) * lids.open) * lids.tint * (ao * (1.0 - mirror_f));
-            if (softbox > EYE_SOFTBOX_MIN) {
-                radiance = sun * (min(mirror_f / (PI * softbox * softbox), EYE_SUN_MAX) * (1.0 - smoothstep(softbox * 0.85, softbox * 1.1, length(mirror - l))));
-            } else if (wet_l > 0.0 && shadow > 0.0) {
-                radiance = min(brdf_specular(wet_n, v, l, f0, max(alpha, EYE_TEAR_ALPHA * min(lids.tear * 8.0, 1.0))) * wet_l, vec3(EYE_SUN_MAX)) * sun;
-            }
-            if (reflects) radiance += mix(eye_reflection(p, world, linear, mirror, reflection, wet_open, far_light(-mirror) + sun * 0.1), max(reflection, ambient) * ao, lids.tear) * mirror_f;
-        } else if (skin) {
-            scatter = surface.z;
-            irradiance = sun * (max(body_l, 0.0) / PI) + ambient * brdf_color_ao(open, albedo) + screen.near * ao + rim / PI;
-            if (metallic > 0.0 && body_l < 0.125) {
-                const float thickness = skin_thickness(p, world, body_n);
-                if (thickness >= 0.0) irradiance += pc.direct_light.illuminance * skin_transmit(thickness, body_l, metallic);
-            }
-            radiance = (ambient + sun * (clamp(body_l + 0.3, 0.0, 1.0) / PI)) * (skin_fuzz(dot(body_n, v)) * open) + edge * rim;
-            if (n_dot_l > 0.0 && shadow > 0.0) radiance += mix(sharp, brdf_specular(n, v, l, f0, brdf_alpha(roughness * SKIN_OIL_ROUGHNESS, light_alpha)), SKIN_OIL_MIX) * sun * (n_dot_l * value);
-            radiance += env * reflection * (clear * value);
-        } else {
-            const vec3 diffuse = albedo * (1.0 - metallic);
-            const vec3 bounce = ambient * screen.open + screen.near;
-            const vec3 rough_light = ambient + screen.near;
-            irradiance = bounce * ao + sun * (n_dot_l / PI) + rim / PI;
-            radiance = (diffuse / PI + sharp) * sun * n_dot_l + (diffuse / PI + edge) * rim + diffuse * bounce * ao + emissive;
-            if (foliage) radiance += through * (sun * foliage_transmit(raw_l, dot(v, l)) + rim_through + far_light(-n) * open);
-            if (pc.reflections != 0u) radiance += env * rough_light * clear;
-        }
-    }
-
-    irradiance = min(irradiance * exposure, vec3(HDR_MAX));
+    const vec3 irradiance = min(shaded.irradiance * exposure, vec3(HDR_MAX));
     store_irradiance(p, irradiance);
-    vec3 color = radiance * exposure;
+    vec3 color = shaded.radiance * exposure;
     if (skin || eye) {
-        if (pc.subsurface_slot != SS_NONE) imageStore(u_storage_rgba16f[nonuniformEXT(pc.subsurface_slot)], p, vec4(irradiance, scatter > 0.01 ? linear : 0.0));
+        if (pc.subsurface_slot != SS_NONE) imageStore(u_storage_rgba16f[nonuniformEXT(pc.subsurface_slot)], p, vec4(irradiance, shaded.scatter > 0.01 ? linear : 0.0));
         else color += irradiance * albedo;
     }
     imageStore(u_storage_rgba16f[pc.out_slot], p, vec4(min(color, vec3(HDR_MAX)), 1.0));

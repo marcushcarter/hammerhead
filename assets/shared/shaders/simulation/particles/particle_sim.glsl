@@ -2,9 +2,9 @@
 #define PARTICLE_SIM_GLSL
 
 #include "simulation/particles/particle_state.glsl"
-#include "common/wind.glsl"
-#include "common/terrain.glsl"
-#include "lighting/sdf_common.glsl"
+#include "simulation/wind.glsl"
+#include "terrain/terrain.glsl"
+#include "sdf/sdf_common.glsl"
 
 layout(push_constant) uniform Push {
     CameraBuffer camera;
