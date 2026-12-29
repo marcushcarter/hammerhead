@@ -5,7 +5,7 @@
 #extension GL_EXT_nonuniform_qualifier : require
 #extension GL_EXT_samplerless_texture_functions : require
 
-layout(constant_id = 0) const uint TILE_TYPE = 2u;
+layout(constant_id = 0) const uint TILE_TYPE = 1u;
 layout(constant_id = 1) const bool DEV = false;
 layout(constant_id = 2) const bool STUDIO = false;
 
@@ -150,6 +150,8 @@ const uint STUDIO_RIM_TAPS = 4u;
 const vec3 DEV_SKY = vec3(1.1, 1.15, 1.25);
 const vec3 DEV_GROUND = vec3(0.45);
 
+const bool SCATTERS = TILE_TYPE == SHADING_TILE_SKIN || TILE_TYPE == SHADING_TILE_EYE;
+
 ivec2 shade_pixel = ivec2(0);
 
 vec2 studio_disc(uint p_index, uint p_count, float p_angle) {
@@ -265,6 +267,10 @@ vec3 hair_sun(vec3 p_world, vec3 p_n, vec3 p_extinction, uint p_taps) {
 
 void store_irradiance(ivec2 p_pixel, vec3 p_irradiance) {
     if (pc.irradiance_slot != SS_NONE) imageStore(u_storage_rgba16f[nonuniformEXT(pc.irradiance_slot)], p_pixel, vec4(min(p_irradiance, vec3(HDR_MAX)), 1.0));
+}
+
+void clear_subsurface(ivec2 p_pixel) {
+    if (pc.subsurface_slot != SS_NONE) imageStore(u_storage_rgba16f[nonuniformEXT(pc.subsurface_slot)], p_pixel, vec4(0.0));
 }
 
 float skin_thickness(ivec2 p_pixel, vec3 p_world, vec3 p_n) {
@@ -475,12 +481,24 @@ void main() {
     if (p.x >= int(pc.width) || p.y >= int(pc.height)) return;
     shade_pixel = p;
 
-    float depth = TILE_TYPE == SHADING_TILE_SKY ? 0.0 : texelFetch(u_textures[pc.depth_index], p, 0).r;
+    const float depth = texelFetch(u_textures[pc.depth_index], p, 0).r;
+    if ((depth == 0.0) != (TILE_TYPE == SHADING_TILE_SKY)) {
+        if (SCATTERS) clear_subsurface(p);
+        return;
+    }
     const vec2 uv = (vec2(p) + 0.5) / vec2(pc.width, pc.height);
     const vec3 ray = camera_ray(pc.camera, uv * 2.0 - 1.0);
-    if (depth == 0.0) {
+    if (TILE_TYPE == SHADING_TILE_SKY) {
         const vec3 sky = pc.direct_light.sky_hidden != 0.0 ? vec3(0.0) : sky_radiance(pc.direct_light, normalize(ray)) * pc.camera.pre_exposure;
         imageStore(u_storage_rgba16f[pc.out_slot], p, vec4(min(sky, vec3(HDR_MAX)), 1.0));
+        return;
+    }
+
+    const vec4 surface = pc.surface_index != SS_NONE ? texelFetch(u_textures[pc.surface_index], p, 0) : vec4(0.5, 0.0, 0.0, 0.0);
+    const uint bits = gbuffer_unpack_bits(surface.w);
+    const uint model = gbuffer_model(bits);
+    if (shading_model_tile(model) != TILE_TYPE) {
+        if (SCATTERS && !gbuffer_scatters(model)) clear_subsurface(p);
         return;
     }
 
@@ -488,17 +506,13 @@ void main() {
     const vec4 albedo_ao = texelFetch(u_textures[pc.albedo_index], p, 0);
     const vec3 albedo = srgb_to_linear(albedo_ao.rgb);
     const float ao = albedo_ao.a;
-    const vec4 surface = pc.surface_index != SS_NONE ? texelFetch(u_textures[pc.surface_index], p, 0) : vec4(0.5, 0.0, 0.0, 0.0);
     const float roughness = surface.x;
     const float metallic = surface.y;
-    const uint bits = gbuffer_unpack_bits(surface.w);
-    const uint model = gbuffer_model(bits);
-    const bool custom = gbuffer_has_custom(model) && pc.emissive_index != SS_NONE;
-    const bool eye = custom && model == GB_MODEL_EYE;
-    const bool skin = custom && model == GB_MODEL_SKIN;
-    const bool hair = custom && model == GB_MODEL_HAIR;
-    const bool foliage = model == GB_MODEL_FOLIAGE && pc.emissive_index != SS_NONE;
-    const bool lit = !custom;
+    const bool eye = TILE_TYPE == SHADING_TILE_EYE;
+    const bool skin = TILE_TYPE == SHADING_TILE_SKIN;
+    const bool hair = TILE_TYPE == SHADING_TILE_HAIR;
+    const bool custom = eye || skin || hair;
+    const bool foliage = !custom && model == GB_MODEL_FOLIAGE && pc.emissive_index != SS_NONE;
 
     const float linear = camera_linear_depth(pc.camera, depth);
     const vec3 offset = ray * linear;
@@ -513,7 +527,7 @@ void main() {
     const vec3 through = foliage ? gbuffer_unpack_rgb9e5(packed) * albedo : vec3(0.0);
     if (!custom && !foliage && packed != 0u) emissive = gbuffer_unpack_rgb9e5(packed) * pc.direct_light.light_scale;
 
-    if (model == GB_MODEL_UNLIT) {
+    if (!custom && model == GB_MODEL_UNLIT) {
         store_irradiance(p, vec3(0.0));
         imageStore(u_storage_rgba16f[pc.out_slot], p, vec4(min((albedo + emissive) * exposure, vec3(HDR_MAX)), 1.0));
         return;

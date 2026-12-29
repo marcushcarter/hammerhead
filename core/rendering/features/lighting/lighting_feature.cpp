@@ -103,7 +103,7 @@ void LightingFeature::_create_lighting_pass()
         auto* irradiance = ctx->view->frame.irradiance ? cl.graph->image("Irradiance") : nullptr;
         pc.irradiance_slot = irradiance ? irradiance->bindless_storage : UINT32_MAX;
         pc.reflections = ctx->view->frame.reflections ? 1u : 0u;
-        static const char* NAMES[SHADING_TILE_TYPES] = { "Deferred lighting (sky)", "Deferred lighting (lit)", "Deferred lighting (mixed)" };
+        static const char* NAMES[SHADING_TILE_TYPES] = { "Deferred lighting (sky)", "Deferred lighting (lit)", "Deferred lighting (skin)", "Deferred lighting (hair)", "Deferred lighting (eye)" };
         for (uint32_t t = 0; t < SHADING_TILE_TYPES; t++) {
             cl.dd->command_bind_pipeline(cl.cmd, ctx->view->frame.studio ? studio_pipes[t] : lighting_pipes[t]);
             cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
@@ -154,7 +154,7 @@ Error LightingFeature::create_resources()
 
 Error LightingFeature::create_pipelines()
 {
-    static const char* NAMES[SHADING_TILE_TYPES] = { "lighting/deferred_lighting (sky)", "lighting/deferred_lighting (lit)", "lighting/deferred_lighting (mixed)" };
+    static const char* NAMES[SHADING_TILE_TYPES] = { "lighting/deferred_lighting (sky)", "lighting/deferred_lighting (lit)", "lighting/deferred_lighting (skin)", "lighting/deferred_lighting (hair)", "lighting/deferred_lighting (eye)" };
     VkShaderModule cs = _shader(L"SHADERS_LIGHTING_DEFERRED_LIGHTING_COMP", "lighting/deferred_lighting.comp");
     const auto create = [&](uint32_t p_tile, bool p_dev, bool p_studio, const char* p_name) {
         const VkSpecializationMapEntry entries[3] = { { 0, 0, 4 }, { 1, 4, 4 }, { 2, 8, 4 } };
@@ -166,7 +166,7 @@ Error LightingFeature::create_pipelines()
         lighting_pipes[t] = create(t, false, false, NAMES[t]);
         studio_pipes[t] = create(t, false, true, NAMES[t]);
     }
-    dev_pipe = create(SHADING_TILE_MIXED, true, false, "lighting/deferred_lighting (dev)");
+    dev_pipe = create(SHADING_TILE_LIT, true, false, "lighting/deferred_lighting (dev)");
     ctx->dd->shader_free(cs);
     return Error::OK;
 }

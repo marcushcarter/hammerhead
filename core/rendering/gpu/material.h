@@ -31,16 +31,25 @@ static constexpr uint32_t SLOT_MATERIAL_MASK = (1u << SLOT_BIN_SHIFT) - 1u;
 static constexpr uint32_t SHADING_TILE_SIZE = 8u;
 static constexpr uint32_t SHADING_TILE_SKY = 0u;
 static constexpr uint32_t SHADING_TILE_LIT = 1u;
-static constexpr uint32_t SHADING_TILE_MIXED = 2u;
-static constexpr uint32_t SHADING_TILE_TYPES = 3u;
-static constexpr uint32_t SHADING_TILE_SUBSURFACE = 3u;
-static constexpr uint32_t SHADING_TILE_LISTS = 4u;
+static constexpr uint32_t SHADING_TILE_SKIN = 2u;
+static constexpr uint32_t SHADING_TILE_HAIR = 3u;
+static constexpr uint32_t SHADING_TILE_EYE = 4u;
+static constexpr uint32_t SHADING_TILE_TYPES = 5u;
+static constexpr uint32_t SHADING_TILE_SUBSURFACE = 5u;
+static constexpr uint32_t SHADING_TILE_LISTS = 6u;
 static constexpr uint32_t SHADING_TILES_HEADER_SIZE = SHADING_TILE_LISTS * 16u + 16u;
 static constexpr uint32_t SHADING_TILES_ARGS_STRIDE = 16u;
 
 inline uint32_t shading_tile_count(uint32_t p_width, uint32_t p_height)
 {
     return ((p_width + SHADING_TILE_SIZE - 1) / SHADING_TILE_SIZE) * ((p_height + SHADING_TILE_SIZE - 1) / SHADING_TILE_SIZE);
+}
+
+inline uint32_t shading_mask_count(uint32_t p_width, uint32_t p_height)
+{
+    const uint32_t x = (p_width + SHADING_TILE_SIZE - 1) / SHADING_TILE_SIZE;
+    const uint32_t y = (p_height + SHADING_TILE_SIZE - 1) / SHADING_TILE_SIZE;
+    return y * ((x + 31) / 32) + x * ((y + 31) / 32);
 }
 
 struct GPUMaterial

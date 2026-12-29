@@ -40,6 +40,17 @@ const float DEPTH_FALLOFF = 0.00006;
 const float DEPTH_PRECISION = 0.002;
 const float MIN_RADIUS_PX = 0.5;
 const int TAPS = 8;
+const float TAP_JITTER = 0.8;
+const uint PROFILE_LAST = SHADING_TILE_SIZE * SHADING_TILE_SIZE - 1u;
+const float PROFILE_SCALE = float(PROFILE_LAST) / (1.0 + 0.5 * TAP_JITTER / float(TAPS));
+
+shared vec3 s_profile[PROFILE_LAST + 1u];
+
+vec3 profile_weight(float p_u) {
+    const float at = p_u * PROFILE_SCALE;
+    const uint k = min(uint(at), PROFILE_LAST - 1u);
+    return mix(s_profile[k], s_profile[k + 1u], at - float(k));
+}
 
 float ign(vec2 p_pixel) {
     return fract(52.9829189 * fract(dot(p_pixel, vec2(0.06711056, 0.00583715))));
@@ -56,10 +67,17 @@ float scatter_radius(ivec2 p_pixel, vec4 p_surface, uint p_model) {
     return (1.0 - gbuffer_eye_iris(r * GB_EYE_RADIUS_MAX)) * EYE_SCATTER * SCATTER_RADIUS_REFERENCE;
 }
 
+bool scatters_near(uvec2 p_grid, ivec2 p_pixel) {
+    const uvec2 tile = uvec2(p_pixel) / SHADING_TILE_SIZE;
+    const uint word = pc.tiles.tiles[COMPOSITE ? shading_mask_column(p_grid, tile) : shading_mask_row(p_grid, tile)];
+    return (word >> ((COMPOSITE ? tile.y : tile.x) & 31u) & 1u) != 0u;
+}
+
 vec3 scatter(ivec2 p_pixel, vec4 p_center, float p_radius) {
     const float radius_px = p_radius * 0.5 * float(pc.height) / (pc.camera.tan_half_fov_y * p_center.a);
     if (radius_px < MIN_RADIUS_PX) return p_center.rgb;
     const ivec2 size = ivec2(pc.width, pc.height);
+    const uvec2 grid = (uvec2(size) + SHADING_TILE_SIZE - 1u) / SHADING_TILE_SIZE;
     const vec2 direction = COMPOSITE ? vec2(0.0, radius_px) : vec2(radius_px, 0.0);
     const float jitter = ign(vec2(COMPOSITE ? p_pixel.yx : p_pixel) + 5.588238 * float(pc.frame & 63u)) - 0.5;
     const float relative = p_radius / SCATTER_RADIUS_REFERENCE;
@@ -71,15 +89,14 @@ vec3 scatter(ivec2 p_pixel, vec4 p_center, float p_radius) {
     vec3 weights = middle;
     for (int i = -TAPS; i <= TAPS; i++) {
         if (i == 0) continue;
-        const float u = (float(i) + jitter * 0.8) / float(TAPS);
+        const float u = (float(i) + jitter * TAP_JITTER) / float(TAPS);
         const float x = u * abs(u);
         const ivec2 q = ivec2(floor(vec2(p_pixel) + 0.5 + direction * x));
-        if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size)) || is_sky(q)) continue;
-        if (!gbuffer_scatters(surface_model(texelFetch(u_textures[pc.surface_index], q, 0)))) continue;
+        if (any(lessThan(q, ivec2(0))) || any(greaterThanEqual(q, size)) || !scatters_near(grid, q)) continue;
         const vec4 tap = texelFetch(u_textures[pc.light_index], q, 0);
         if (tap.a <= 0.0) continue;
         const float dz = tap.a - p_center.a;
-        const vec3 w = skin_profile(abs(x)) * (2.0 * abs(u) / float(TAPS) * exp(dz * dz * falloff));
+        const vec3 w = profile_weight(abs(u)) * exp(dz * dz * falloff);
         sum += tap.rgb * w;
         weights += w;
     }
@@ -87,14 +104,20 @@ vec3 scatter(ivec2 p_pixel, vec4 p_center, float p_radius) {
 }
 
 void main() {
+    const float node = float(gl_LocalInvocationIndex) / PROFILE_SCALE;
+    s_profile[gl_LocalInvocationIndex] = skin_profile(node * node) * (2.0 * node / float(TAPS));
+    barrier();
     const uint group = gl_WorkGroupID.y * gl_NumWorkGroups.x + gl_WorkGroupID.x;
     if (group >= pc.tiles.args[SHADING_TILE_SUBSURFACE].w) return;
     const uvec2 tile = shading_tile_unpack(pc.tiles.tiles[SHADING_TILE_SUBSURFACE * pc.tiles.capacity + group]);
     const ivec2 p = ivec2(tile * SHADING_TILE_SIZE + gl_LocalInvocationID.xy);
-    if (p.x >= int(pc.width) || p.y >= int(pc.height) || is_sky(p)) return;
+    if (p.x >= int(pc.width) || p.y >= int(pc.height)) return;
     const vec4 surface = texelFetch(u_textures[pc.surface_index], p, 0);
     const uint model = surface_model(surface);
-    if (!gbuffer_scatters(model)) return;
+    if (is_sky(p) || !gbuffer_scatters(model)) {
+        if (!COMPOSITE) imageStore(u_storage_rgba16f[pc.out_slot], p, vec4(0.0));
+        return;
+    }
 
     const vec4 center = texelFetch(u_textures[pc.light_index], p, 0);
     vec3 light = center.rgb;

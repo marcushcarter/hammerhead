@@ -49,7 +49,7 @@ void MaterialFeature::_create_material_resolve_pass()
         b.create_image("G_Motion", motion_ci);
 
         drivers::DeviceDriverVulkan::BufferCreateInfo tiles_ci{};
-        tiles_ci.size = SHADING_TILES_HEADER_SIZE + (VkDeviceSize)SHADING_TILE_LISTS * shading_tile_count(b.graph->width, b.graph->height) * sizeof(uint32_t);
+        tiles_ci.size = SHADING_TILES_HEADER_SIZE + ((VkDeviceSize)SHADING_TILE_LISTS * shading_tile_count(b.graph->width, b.graph->height) + shading_mask_count(b.graph->width, b.graph->height)) * sizeof(uint32_t);
         tiles_ci.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
         tiles_ci.device_local = true;
         b.create_buffer("ShadingTiles", tiles_ci);
@@ -144,7 +144,9 @@ void MaterialFeature::_create_material_resolve_pass()
 
         cl.dd->command_render_set_viewport(cl.cmd, {{ {0,0}, vis->extent }});
         cl.dd->command_render_set_scissor(cl.cmd, {{ {0,0}, vis->extent }});
+        const uint32_t groups = gx * gy;
         cl.fill_buffer("Shading tiles clear", *tiles, 0u, 0, SHADING_TILES_HEADER_SIZE);
+        cl.fill_buffer("Shading masks clear", *tiles, 0u, SHADING_TILES_HEADER_SIZE + (VkDeviceSize)SHADING_TILE_LISTS * groups * sizeof(uint32_t), (VkDeviceSize)shading_mask_count(vis->extent.width, vis->extent.height) * sizeof(uint32_t));
         VkMemoryBarrier2 mb{ VK_STRUCTURE_TYPE_MEMORY_BARRIER_2 };
         mb.srcStageMask = VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT;
         mb.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
@@ -159,7 +161,6 @@ void MaterialFeature::_create_material_resolve_pass()
         const bool uncached = ctx->view->frame.culling_frozen || std::any_of(skins.begin(), skins.end(), [](const SkinInstance& p_skin) { return p_skin.slot == SKIN_SLOT_NONE; });
         cl.dd->command_bind_pipeline(cl.cmd, uncached ? material_resolve_skin_pipe : material_resolve_pipe);
         cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
-        const uint32_t groups = gx * gy;
         cl.dispatch("Material resolve", std::min(groups, 65535u), (groups + 65534u) / 65535u);
     };
 }

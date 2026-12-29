@@ -524,17 +524,22 @@ uvec2 quad_local(uint p_index) {
     return uvec2((p_index & 1u) | ((p_index >> 1u) & 2u) | ((p_index >> 2u) & 4u), ((p_index >> 1u) & 1u) | ((p_index >> 2u) & 2u) | ((p_index >> 3u) & 4u));
 }
 
-void classify_tile(uvec2 p_tile, uint p_tiles) {
-    const uint type = shading_tile_type(s_paths);
-    const uint k = atomicAdd(pc.shading_tiles.args[type].w, 1u);
-    pc.shading_tiles.tiles[type * p_tiles + k] = shading_tile_pack(p_tile);
-    if ((s_paths & SHADING_PATH_SUBSURFACE) != 0u) {
+void classify_tile(uvec2 p_tile, uvec2 p_grid) {
+    const uint tiles = p_grid.x * p_grid.y;
+    for (uint t = 0u; t < SHADING_TILE_TYPES; t++) {
+        if ((s_paths & (1u << t)) == 0u) continue;
+        const uint k = atomicAdd(pc.shading_tiles.args[t].w, 1u);
+        pc.shading_tiles.tiles[t * tiles + k] = shading_tile_pack(p_tile);
+    }
+    if ((s_paths & SHADING_PATHS_SUBSURFACE) != 0u) {
         const uint slot = atomicAdd(pc.shading_tiles.args[SHADING_TILE_SUBSURFACE].w, 1u);
-        pc.shading_tiles.tiles[SHADING_TILE_SUBSURFACE * p_tiles + slot] = shading_tile_pack(p_tile);
+        pc.shading_tiles.tiles[SHADING_TILE_SUBSURFACE * tiles + slot] = shading_tile_pack(p_tile);
+        atomicOr(pc.shading_tiles.tiles[shading_mask_row(p_grid, p_tile)], 1u << (p_tile.x & 31u));
+        atomicOr(pc.shading_tiles.tiles[shading_mask_column(p_grid, p_tile)], 1u << (p_tile.y & 31u));
     }
     memoryBarrierBuffer();
-    if (atomicAdd(pc.shading_tiles.done, 1u) != p_tiles - 1u) return;
-    pc.shading_tiles.capacity = p_tiles;
+    if (atomicAdd(pc.shading_tiles.done, 1u) != tiles - 1u) return;
+    pc.shading_tiles.capacity = tiles;
     for (uint t = 0u; t < SHADING_TILE_LISTS; t++) {
         const uint count = atomicAdd(pc.shading_tiles.args[t].w, 0u);
         pc.shading_tiles.args[t].x = min(count, SHADING_TILE_DISPATCH_MAX);
@@ -555,17 +560,17 @@ void main() {
     barrier();
     Surface s;
     surface_defaults(s, DEFAULT_ROUGHNESS);
-    const uint path = (px.x < pc.width && px.y < pc.height) ? (resolve_pixel(ivec2(px), s) ? SHADING_PATH_LIT : SHADING_PATH_SKY) : 0u;
-    const vec3 n = path == SHADING_PATH_LIT ? s.normal : vec3(0.0);
+    const bool inside = px.x < pc.width && px.y < pc.height;
+    const bool lit = inside && resolve_pixel(ivec2(px), s);
+    const vec3 n = lit ? s.normal : vec3(0.0);
     const vec3 nx = subgroupQuadSwapHorizontal(n);
     const vec3 ny = subgroupQuadSwapVertical(n);
-    if (path == SHADING_PATH_LIT) {
+    if (lit) {
         s.roughness = spec_aa_roughness(s.roughness, dot(nx, nx) > 0.0 ? nx - n : vec3(0.0), dot(ny, ny) > 0.0 ? ny - n : vec3(0.0));
         write_surface(ivec2(px), s);
     }
-    const uint scatter = path == SHADING_PATH_LIT && gbuffer_scatters(gbuffer_model(s.bits)) ? SHADING_PATH_SUBSURFACE : 0u;
-    const uint wave_paths = subgroupOr(path | scatter);
+    const uint wave_paths = subgroupOr(inside ? 1u << (lit ? shading_model_tile(gbuffer_model(s.bits)) : SHADING_TILE_SKY) : 0u);
     if (subgroupElect()) atomicOr(s_paths, wave_paths);
     barrier();
-    if (gl_LocalInvocationIndex == 0u) classify_tile(tile, tiles);
+    if (gl_LocalInvocationIndex == 0u) classify_tile(tile, uvec2(groups_x, groups_y));
 }
