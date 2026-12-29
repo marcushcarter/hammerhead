@@ -765,8 +765,15 @@ void DeviceDriverVulkan::shutdown()
 Error DeviceDriverVulkan::device_wait_idle()
 {
     using enum Error;
-    submission.drain();
-    VkResult err = vkDeviceWaitIdle(device);
+    VkResult err = VK_SUCCESS;
+    if (submission.thread.joinable()) {
+        SubmissionThread::Job job;
+        job.kind = SubmissionThread::JobKind::WAIT_IDLE;
+        job.r_result = &err;
+        submission.wait(submission.push(job));
+    } else if (device) {
+        err = vkDeviceWaitIdle(device);
+    }
     ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, FAILED, "Couldn't wait idle for Vulkan device.");
     return OK;
 }

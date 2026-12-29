@@ -81,6 +81,7 @@ struct EditorApplication : Application
 
     EditorContext& _context();
 
+    Error on_window_created() override;
     Error on_init() override;
     void on_shutdown() override;
     void on_update(float p_dt) override;

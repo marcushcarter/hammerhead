@@ -39,6 +39,13 @@ static constexpr float SCENE_CAMERA_MIN_DISTANCE = 0.05f;
 static constexpr float SCENE_CAMERA_MAX_DISTANCE = 20000.0f;
 static constexpr float SCENE_CAMERA_DISTANCE = 5.0f;
 
+Error EditorApplication::on_window_created()
+{
+    win32.window_set_custom_titlebar(main_window, true);
+    win32.window_set_title(main_window, "Hammerhead Editor");
+    return win32.window_set_icon(main_window, EmbeddedResource::load_icon(L"APP_ICON"));
+}
+
 Error EditorApplication::on_init()
 {
     using enum Error;
@@ -50,13 +57,7 @@ Error EditorApplication::on_init()
     ui_style().apply_to_imgui();
     viewport_view().stats = debug;
 
-    win32.window_set_custom_titlebar(main_window, true);
-    win32.window_set_title(main_window, "Hammerhead Editor");
-
     err = resources.initialize(dd);
-    ERR_FAIL_COND_V(err != OK, err);
-
-    err = win32.window_set_icon(main_window, EmbeddedResource::load_icon(L"APP_ICON"));
     ERR_FAIL_COND_V(err != OK, err);
 
     ImGuiIO& io = ImGui::GetIO();

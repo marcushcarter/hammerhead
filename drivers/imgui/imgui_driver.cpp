@@ -108,10 +108,12 @@ void ImGuiDriver::record_commands(VkCommandBuffer p_cmd, VkPipeline p_pipeline)
 {
     ImDrawData* draw_data = ImGui::GetDrawData();
     if (!draw_data) return;
+    std::unique_lock queue_lock(submission->queue_mutex, std::defer_lock);
     if (draw_data->Textures) {
         for (const ImTextureData* t : *draw_data->Textures) {
             if (t->Status != ImTextureStatus_WantCreate && t->Status != ImTextureStatus_WantUpdates) continue;
             submission->drain();
+            queue_lock.lock();
             break;
         }
     }

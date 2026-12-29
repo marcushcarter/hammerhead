@@ -196,6 +196,24 @@ void WindowDriverWin32::window_show(Window& r_window)
     if (r_window.hwnd) ShowWindow(r_window.hwnd, SW_SHOW);
 }
 
+void WindowDriverWin32::window_show_black(Window& r_window)
+{
+    if (!r_window.hwnd) return;
+    DisableProcessWindowsGhosting();
+    window_set_cloaked(r_window, true);
+    ShowWindow(r_window.hwnd, SW_SHOW);
+    RECT client{};
+    GetClientRect(r_window.hwnd, &client);
+    if (HDC dc = GetDC(r_window.hwnd)) {
+        FillRect(dc, &client, (HBRUSH)GetStockObject(BLACK_BRUSH));
+        ReleaseDC(r_window.hwnd, dc);
+        GdiFlush();
+    }
+    ValidateRect(r_window.hwnd, nullptr);
+    window_set_cloaked(r_window, false);
+    SetForegroundWindow(r_window.hwnd);
+}
+
 void WindowDriverWin32::window_hide(Window& r_window)
 {
     if (r_window.hwnd) ShowWindow(r_window.hwnd, SW_HIDE);

@@ -32,6 +32,11 @@ Error Application::_initialize(const ApplicationCreateInfo& p_create_info)
     ERR_FAIL_COND_V(err != OK, err);
     // win32.window_set_minimum_size(main_window, 900, 600);
 
+    err = on_window_created();
+    ERR_FAIL_COND_V(err != OK, err);
+    splash.open(splash_mode());
+    if (splash.active) win32.window_show_black(main_window);
+
     debug = p_create_info.debug;
     cd.validation = debug;
     err = cd.full_initialize_windows(main_window.hwnd);
@@ -39,6 +44,12 @@ Error Application::_initialize(const ApplicationCreateInfo& p_create_info)
 
     err = dd.initialize(cd, cd.optimal_device_index, 3);
     ERR_FAIL_COND_V(err != OK, err);
+
+    if (splash.active) {
+        _surface_update();
+        dd.swapchain_update();
+        splash.attach(dd);
+    }
 
     err = renderer.initialize(dd, profiling);
     ERR_FAIL_COND_V(err != OK, err);
@@ -76,16 +87,53 @@ Error Application::_initialize(const ApplicationCreateInfo& p_create_info)
     err = frame_limiter.initialize();
     ERR_FAIL_COND_V(err != OK, err);
 
-    win32.window_set_cloaked(main_window, true);
-    win32.window_show(main_window);
+    if (splash.active) {
+        err = renderer.offscreen_begin();
+        ERR_FAIL_COND_V(err != OK, err);
+    } else {
+        win32.window_set_cloaked(main_window, true);
+        win32.window_show(main_window);
+    }
     last_time = std::chrono::steady_clock::now();
     for (uint32_t i = 0; i < REDRAW_FRAMES; i++) {
-        win32.poll_events();
+        if (!splash.active) win32.poll_events();
         err = _frame();
         ERR_FAIL_COND_V(err != OK, err);
     }
-    win32.window_set_cloaked(main_window, false);
+    if (splash.active) _splash_finish();
+    else win32.window_set_cloaked(main_window, false);
     return OK;
+}
+
+void Application::_splash_finish()
+{
+    splash.stop_thread();
+    renderer.offscreen_end();
+
+    main_window.on_message = [this](HWND, UINT p_msg, WPARAM, LPARAM p_lparam, LRESULT&) {
+        if (p_msg == WM_LBUTTONDOWN || (p_msg == WM_KEYDOWN && !(p_lparam & (1 << 30)))) splash.skipped = true;
+        return false;
+    };
+    win32.poll_events();
+    while (splash.playing() && !win32.window_should_close(main_window)) {
+        _surface_update();
+        if (win32.window_is_visible(main_window) && dd.swapchain_update() == Error::OK) splash.frame();
+        else win32.wait_events(16);
+        win32.poll_events();
+    }
+    main_window.on_message = nullptr;
+    ImGui::GetIO().ClearEventsQueue();
+    ImGui::GetIO().ClearInputKeys();
+
+    splash.close();
+    last_time = std::chrono::steady_clock::now();
+}
+
+void Application::_surface_update()
+{
+    cd.surface_set_vsync_mode(vsync_mode());
+    cd.surface_set_hdr(hdr_output());
+    cd.surface_set_size(main_window.width, main_window.height);
 }
 
 Error Application::initialize(const ApplicationCreateInfo& p_create_info)
@@ -108,6 +156,7 @@ Error Application::initialize(const ApplicationCreateInfo& p_create_info)
 
     err = _initialize(p_create_info);
     if (err != OK) {
+        splash.close();
         physics_shutdown();
         job_system().shutdown();
     }
@@ -116,6 +165,7 @@ Error Application::initialize(const ApplicationCreateInfo& p_create_info)
 
 void Application::shutdown()
 {
+    splash.close();
     physics_shutdown();
     job_system().shutdown();
 
@@ -160,10 +210,8 @@ Error Application::_frame()
         cpu.zone_end();
         return err;
     }
-    cd.surface_set_vsync_mode(vsync_mode());
-    cd.surface_set_hdr(hdr_output());
-    cd.surface_set_size(main_window.width, main_window.height);
-    const bool swapchain_ok = dd.swapchain_update() == OK;
+    if (!renderer.offscreen) _surface_update();
+    const bool swapchain_ok = renderer.offscreen || dd.swapchain_update() == OK;
     if (swapchain_ok) renderer.apply_pending_size();
     cpu.zone_end();
     if (!swapchain_ok) return OK;

@@ -80,8 +80,10 @@ void SubmissionThread::_run()
 void SubmissionThread::_execute(const Job& p_job)
 {
     VkResult result = failure.load(std::memory_order_relaxed);
-    if (result == VK_SUCCESS) {
+    if (result == VK_SUCCESS || p_job.kind == JobKind::WAIT_IDLE) {
         CpuProfiler& cpu = cpu_profiler();
+        std::unique_lock queue_lock(queue_mutex, std::defer_lock);
+        if (p_job.kind != JobKind::ACQUIRE) queue_lock.lock();
         switch (p_job.kind) {
             case JobKind::SUBMIT:
                 cpu.zone_begin("Queue Submit");
@@ -99,11 +101,15 @@ void SubmissionThread::_execute(const Job& p_job)
                 cpu.zone_begin("Swapchain Acquire", CpuProfiler::FLAG_WAIT);
                 result = _acquire(p_job);
                 break;
+            case JobKind::WAIT_IDLE:
+                cpu.zone_begin("Wait Idle", CpuProfiler::FLAG_WAIT);
+                result = vkDeviceWaitIdle(device);
+                break;
         }
         cpu.zone_end();
 
         if (result != VK_SUCCESS && p_job.kind != JobKind::UPLOAD) {
-            static const char* NAMES[] = { "submit", "upload", "present", "acquire" };
+            static const char* NAMES[] = { "submit", "upload", "present", "acquire", "wait idle" };
             log_write("Submission: %s returned %d", NAMES[(uint32_t)p_job.kind], (int)result);
             failure.store(result, std::memory_order_release);
         }

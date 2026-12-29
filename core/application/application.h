@@ -12,6 +12,7 @@
 #include <core/base/profiling.h>
 #include <core/application/frame_stats.h>
 #include <core/application/frame_limiter.h>
+#include <core/application/splash_screen.h>
 #include <string>
 #include <filesystem>
 #include <functional>
@@ -44,6 +45,7 @@ struct Application
     drivers::ContextDriverVulkan cd;
     drivers::DeviceDriverVulkan dd;
     drivers::ImGuiDriver imgui;
+    SplashScreen splash;
 
     bool window_focused = true;
     bool window_visible = true;
@@ -72,6 +74,8 @@ struct Application
     void shutdown();
     void report_fatal_error(Error p_error);
 
+    void _splash_finish();
+    void _surface_update();
     Error _frame();
     void _update_window_state();
     Error run();
@@ -85,12 +89,14 @@ struct Application
 
     bool _should_render(const BackgroundPolicy& p_policy) const { return window_visible && (window_focused || p_policy.render_unfocused || redraw_frames > 0); }
 
+    virtual Error on_window_created() { return Error::OK; }
     virtual Error on_init() = 0;
     virtual void on_update(float p_dt) = 0;
     virtual void on_shutdown() = 0;
     virtual bool on_close_requested() { return true; }
     virtual RenderPath* create_render_path() = 0;
 
+    virtual SplashMode splash_mode() const { return SplashMode::WHILE_LOADING; }
     virtual bool wants_docking() const { return false; }
     virtual bool wants_profiling() const { return false; }
     virtual bool wants_custom_titlebar() const { return false; }

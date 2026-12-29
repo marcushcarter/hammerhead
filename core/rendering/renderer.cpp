@@ -1268,6 +1268,29 @@ void Renderer::_gpu_time_read()
     gpu_frame_ms = (float)((double)delta * gpu_time_period_ns * 1e-6);
 }
 
+Error Renderer::offscreen_begin()
+{
+    using enum Error;
+    drivers::DeviceDriverVulkan::ImageCreateInfo ci{};
+    ci.format = dd->swapchain.format;
+    ci.usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    ci.name = "offscreen_backbuffer";
+    offscreen_image = dd->image_create_dedicated(ci, dd->swapchain.images[0].extent);
+    ERR_FAIL_COND_V(!offscreen_image.image, FAILED);
+    offscreen = true;
+    return OK;
+}
+
+void Renderer::offscreen_end()
+{
+    if (!offscreen) return;
+    dd->device_wait_idle();
+    main_view.graph.framebuffers_flush();
+    dd->image_free(offscreen_image);
+    offscreen_image = {};
+    offscreen = false;
+}
+
 Error Renderer::acquire_frame()
 {
     using enum Error;
@@ -1293,13 +1316,18 @@ Error Renderer::acquire_frame()
     for (RenderView* v : views) v->graph.gpu_profiler.frame_submitted(current_frame, submit_ticks[current_frame]);
     _gpu_time_read();
 
-    dd->swapchain_acquire_request(image_available_semaphores[current_frame]);
+    if (!offscreen) dd->swapchain_acquire_request(image_available_semaphores[current_frame]);
     return OK;
 }
 
 Error Renderer::acquire_wait()
 {
     using enum Error;
+
+    if (offscreen) {
+        frame_acquired = true;
+        return OK;
+    }
 
     auto& sc = dd->swapchain;
     CpuProfiler& cpu = cpu_profiler();
@@ -1360,7 +1388,7 @@ Error Renderer::begin_frame(const Scene& p_world, bool p_scene)
         main_view.scene_skipped = true;
         main_view.graph.begin(current_frame);
     }
-    main_view.graph.import_image("Backbuffer", &sc.images[sc.image_index], VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, 0, false, true);
+    main_view.graph.import_image("Backbuffer", offscreen ? &offscreen_image : &sc.images[sc.image_index], offscreen ? VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_PRESENT_SRC_KHR, VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT, 0, false, true);
 
     return OK;
 }
@@ -1517,18 +1545,20 @@ Error Renderer::end_frame()
     drivers::SubmissionThread::Job submit;
     submit.kind = drivers::SubmissionThread::JobKind::SUBMIT;
     submit.cmd = command_buffers[current_frame];
-    submit.wait_semaphore = image_available_semaphores[current_frame];
-    submit.signal_semaphore = sc.present_semaphores[sc.image_index];
+    submit.wait_semaphore = offscreen ? VK_NULL_HANDLE : image_available_semaphores[current_frame];
+    submit.signal_semaphore = offscreen ? VK_NULL_HANDLE : sc.present_semaphores[sc.image_index];
     submit.fence = in_flight_fences[current_frame];
     submit.r_submit_ticks = &submit_ticks[current_frame];
     submit_tickets[current_frame] = dd->submission.push(submit);
 
-    drivers::SubmissionThread::Job present;
-    present.kind = drivers::SubmissionThread::JobKind::PRESENT;
-    present.wait_semaphore = sc.present_semaphores[sc.image_index];
-    present.swapchain = sc.swapchain;
-    present.image_index = sc.image_index;
-    dd->submission.push(present);
+    if (!offscreen) {
+        drivers::SubmissionThread::Job present;
+        present.kind = drivers::SubmissionThread::JobKind::PRESENT;
+        present.wait_semaphore = sc.present_semaphores[sc.image_index];
+        present.swapchain = sc.swapchain;
+        present.image_index = sc.image_index;
+        dd->submission.push(present);
+    }
 
     current_frame = (current_frame + 1) % frame_count;
     frame_number++;

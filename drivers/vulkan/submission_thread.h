@@ -11,7 +11,7 @@ namespace hh::drivers {
 
 struct SubmissionThread
 {
-    enum class JobKind : uint8_t { SUBMIT, UPLOAD, PRESENT, ACQUIRE };
+    enum class JobKind : uint8_t { SUBMIT, UPLOAD, PRESENT, ACQUIRE, WAIT_IDLE };
 
     struct Job {
         JobKind kind = JobKind::SUBMIT;
@@ -32,6 +32,7 @@ struct SubmissionThread
 
     std::thread thread;
     std::mutex mutex;
+    std::mutex queue_mutex;
     std::condition_variable work_cv;
     std::condition_variable done_cv;
     std::deque<Job> jobs;

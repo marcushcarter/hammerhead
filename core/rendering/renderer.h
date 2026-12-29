@@ -82,6 +82,8 @@ struct Renderer
     /***************/
 
     bool frame_acquired = false;
+    bool offscreen = false;
+    drivers::DeviceDriverVulkan::Image offscreen_image;
 
     std::vector<drivers::DeviceDriverVulkan::QueryPool> gpu_time_pools;
     std::vector<uint8_t> gpu_time_pending;
@@ -94,6 +96,8 @@ struct Renderer
     void _frame_upload(RenderView& r_view);
     void set_camera(const Camera& p_camera) { main_view.camera = p_camera; }
     void camera_cut() { main_view.camera_cut_pending = true; }
+    Error offscreen_begin();
+    void offscreen_end();
     Error acquire_frame();
     Error acquire_wait();
     Error begin_frame(const Scene& p_world, bool p_scene = true);

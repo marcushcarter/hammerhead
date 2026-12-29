@@ -632,7 +632,11 @@ static FfxApiResource _ffx_texture(const UpscalerSdks::Texture& p_texture, uint3
 void UpscalerSdks::_fsr_context_free()
 {
     if (!fsr_context) return;
-    if (submission) submission->drain();
+    std::unique_lock<std::mutex> queue_lock;
+    if (submission) {
+        submission->drain();
+        queue_lock = std::unique_lock(submission->queue_mutex);
+    }
     if (device) vkDeviceWaitIdle(device);
     if (auto destroy = _proc<std::remove_pointer_t<PfnFfxDestroyContext>>(ffx_module, "ffxDestroyContext")) destroy(&fsr_context, nullptr);
     fsr_context = nullptr;

@@ -37,27 +37,14 @@ Error GameApplication::_resolve_project_root()
     return OK;
 }
 
-Error GameApplication::on_init()
+Error GameApplication::on_window_created()
 {
     using enum Error;
 
-    screenshot_reveal = false;
     Error err = _resolve_project_root();
     ERR_FAIL_COND_V(err != OK, err);
-    err = project_load(project_root);
+    err = project.load(project_root, false);
     ERR_FAIL_COND_V(err != OK, err);
-    _load_world();
-    update_camera(0.0f);
-    physics_system.renderer = &renderer;
-    physics_system.project = &project;
-    camera_system.physics = &physics_system;
-    camera_system.renderer = &renderer;
-    movement_system.physics = &physics_system;
-    locomotion_system.renderer = &renderer;
-    locomotion_system.project = &project;
-    look_at_system.renderer = &renderer;
-    session.systems = { &camera_system, &movement_system, &physics_system, &locomotion_system, &look_at_system, &camera_system.late };
-    session.begin(scene, orbit_camera);
 
     win32.window_set_title(main_window, project.window_title());
     win32.window_set_size(main_window, project.settings.width, project.settings.height);
@@ -75,6 +62,28 @@ Error GameApplication::on_init()
         log_write("Game: couldn't load the window icon '%s'.", icon.string().c_str());
     }
 
+    return OK;
+}
+
+Error GameApplication::on_init()
+{
+    using enum Error;
+
+    screenshot_reveal = false;
+    Error err = project_load(project_root);
+    ERR_FAIL_COND_V(err != OK, err);
+    _load_world();
+    update_camera(0.0f);
+    physics_system.renderer = &renderer;
+    physics_system.project = &project;
+    camera_system.physics = &physics_system;
+    camera_system.renderer = &renderer;
+    movement_system.physics = &physics_system;
+    locomotion_system.renderer = &renderer;
+    locomotion_system.project = &project;
+    look_at_system.renderer = &renderer;
+    session.systems = { &camera_system, &movement_system, &physics_system, &locomotion_system, &look_at_system, &camera_system.late };
+    session.begin(scene, orbit_camera);
     return OK;
 }
 

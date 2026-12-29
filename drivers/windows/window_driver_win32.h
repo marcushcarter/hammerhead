@@ -91,6 +91,7 @@ struct WindowDriverWin32
     Error window_create(Window& r_window, const WindowCreateInfo& p_ci);
     void window_free(Window& r_window);
     void window_show(Window& r_window);
+    void window_show_black(Window& r_window);
     void window_hide(Window& r_window);
     void window_set_cloaked(Window& r_window, bool p_cloaked);
     void window_focus(Window& r_window);

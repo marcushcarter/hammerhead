@@ -21,6 +21,7 @@ struct GameApplication : Application
     std::filesystem::path project_root;
     std::filesystem::path world_path;
     float title_frame_avg = 0.0f;
+    bool started_by_editor = false;
     
     Camera orbit_camera;
     GameSession session;
@@ -40,10 +41,12 @@ struct GameApplication : Application
     void _apply_render_settings();
 
     Error _resolve_project_root();
+    Error on_window_created() override;
     Error on_init() override;
     void on_update(float p_dt) override;
     void on_shutdown() override;
 
+    SplashMode splash_mode() const override { return started_by_editor ? SplashMode::NONE : SplashMode::FULL; }
     bool wants_docking() const override { return false; }
     VsyncMode vsync_mode() const override { return dev_menu.applied.vsync ? VsyncMode::ON : VsyncMode::OFF; }
     bool hdr_output() const override { return settings_get(dev_menu.applied, &UserSettings::hdr) != 0; }
