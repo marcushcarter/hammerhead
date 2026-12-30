@@ -1,5 +1,7 @@
 #include <core/application/splash_screen.h>
 #include <core/io/embedded_resource.h>
+#include <glm/gtc/packing.hpp>
+#include <mmsystem.h>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -7,12 +9,13 @@
 namespace hh {
 
 static constexpr float CAP_HEIGHT = 0.064f;
-static constexpr float SLAB_HALF_H = 0.055f;
-static constexpr float SLAB_MARGIN = 0.036f;
+static constexpr float LOGO_MARGIN = 0.036f;
 static constexpr float VIEW_MARGIN = 1.12f;
 static constexpr float TAU = 6.2831853f;
-static constexpr int LOOSE_BUBBLES = 64;
-static constexpr int SLAB_BUBBLES = 46;
+static constexpr float GRAVITY = 0.55f;
+static constexpr int METAL_SPARKS = 420;
+static constexpr int DRIFTING_EMBERS = 60;
+static constexpr int NOISE_SIZE = 256;
 static constexpr VkFormat TARGET_FORMAT = VK_FORMAT_R16G16B16A16_SFLOAT;
 
 struct SplashTextHeader
@@ -60,7 +63,7 @@ void SplashScreen::_advance()
         ending_time += step;
         return;
     }
-    ending = loaded && time >= LOGO_SECONDS;
+    ending = loaded;
 }
 
 void SplashScreen::_frame()
@@ -72,11 +75,29 @@ void SplashScreen::_frame()
     if (failed || (ending && ending_time >= FADE_SECONDS + PAUSE_SECONDS)) finished = true;
 }
 
+void SplashScreen::_update_sound()
+{
+    const bool wanted = !muted;
+    if (wanted == sounding) return;
+    sounding = wanted;
+    if (!wanted) {
+        PlaySoundW(nullptr, nullptr, 0);
+        return;
+    }
+    const EmbeddedResource::Blob blob = EmbeddedResource::load(L"SPLASH_SOUND_WAV");
+    if (blob) PlaySoundW(static_cast<LPCWSTR>(blob.data), nullptr, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+}
+
 void SplashScreen::_run()
 {
     SetThreadDescription(GetCurrentThread(), L"Splash");
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
-    while (!quit) _frame();
+    _update_sound();
+    last = next_frame = Clock::now();
+    while (!quit) {
+        _update_sound();
+        _frame();
+    }
 }
 
 /*******************/
@@ -98,7 +119,24 @@ Error SplashScreen::_create_text()
     ERR_FAIL_COND_V(!text.image, FAILED);
     text_half_w = (float)header.width * unit * 0.5f;
     text_half_h = (float)header.height * unit * 0.5f;
-    slab_half_w = header.ink * unit * 0.5f + SLAB_MARGIN;
+    logo_half_w = header.ink * unit * 0.5f + LOGO_MARGIN;
+    return OK;
+}
+
+Error SplashScreen::_create_noise()
+{
+    using enum Error;
+    std::vector<uint16_t> texels((size_t)NOISE_SIZE * NOISE_SIZE * 4);
+    for (int y = 0; y < NOISE_SIZE; y++) {
+        for (int x = 0; x < NOISE_SIZE; x++) {
+            for (int c = 0; c < 4; c++) {
+                const float value = _random((x + (c & 1)) % NOISE_SIZE, 100 + (y + (c >> 1)) % NOISE_SIZE);
+                texels[((size_t)y * NOISE_SIZE + x) * 4 + c] = glm::packHalf1x16(value);
+            }
+        }
+    }
+    noise = dd->image_create_volume(texels.data(), VK_FORMAT_R16G16B16A16_SFLOAT, 4 * sizeof(uint16_t), NOISE_SIZE, NOISE_SIZE, 1, "splash_noise");
+    ERR_FAIL_COND_V(!noise.image, FAILED);
     return OK;
 }
 
@@ -147,11 +185,11 @@ Error SplashScreen::_create_pipelines()
     add.srcAlphaBlendFactor = add.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
     add.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
 
-    bubble_pipe = _create_pipeline(L"SHADERS_SPLASH_BUBBLE_VERT", L"SHADERS_SPLASH_BUBBLE_FRAG", "splash/bubble", clear_pass, true, &add);
-    water_pipe = _create_pipeline(L"SHADERS_SPLASH_FULLSCREEN_VERT", L"SHADERS_SPLASH_WATER_FRAG", "splash/water", clear_pass, false, nullptr);
+    spark_pipe = _create_pipeline(L"SHADERS_SPLASH_SPARK_VERT", L"SHADERS_SPLASH_SPARK_FRAG", "splash/spark", clear_pass, true, &add);
+    ember_pipe = _create_pipeline(L"SHADERS_SPLASH_FULLSCREEN_VERT", L"SHADERS_SPLASH_EMBER_FRAG", "splash/ember", clear_pass, false, nullptr);
     down_pipe = _create_pipeline(L"SHADERS_SPLASH_FULLSCREEN_VERT", L"SHADERS_SPLASH_BLOOM_DOWN_FRAG", "splash/bloom_down", clear_pass, false, nullptr);
     up_pipe = _create_pipeline(L"SHADERS_SPLASH_FULLSCREEN_VERT", L"SHADERS_SPLASH_BLOOM_UP_FRAG", "splash/bloom_up", clear_pass, false, nullptr);
-    ERR_FAIL_COND_V(!bubble_pipe.pipeline || !water_pipe.pipeline || !down_pipe.pipeline || !up_pipe.pipeline, FAILED);
+    ERR_FAIL_COND_V(!spark_pipe.pipeline || !ember_pipe.pipeline || !down_pipe.pipeline || !up_pipe.pipeline, FAILED);
     return OK;
 }
 
@@ -217,6 +255,8 @@ Error SplashScreen::_create_resources()
     ERR_FAIL_COND_V(err != OK, err);
     err = _create_text();
     ERR_FAIL_COND_V(err != OK, err);
+    err = _create_noise();
+    ERR_FAIL_COND_V(err != OK, err);
     sampler = dd->sampler_create({ .mipmap_mode = VK_SAMPLER_MIPMAP_MODE_NEAREST, .address_mode = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, .name = "splash_sampler" });
     err = _create_pipelines();
     ERR_FAIL_COND_V(err != OK, err);
@@ -229,8 +269,8 @@ Error SplashScreen::_create_resources()
         f.cmd = dd->command_buffer_create(f.pool);
         f.fence = dd->fence_create(true);
         f.acquired = dd->semaphore_create();
-        f.bubbles = dd->buffer_create({ .size = MAX_BUBBLES * sizeof(SplashBubble), .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, .device_local = false, .host_visible = true, .name = "splash_bubbles" });
-        ERR_FAIL_COND_V(!f.cmd || !f.fence || !f.acquired || !f.bubbles.buffer, FAILED);
+        f.sparks = dd->buffer_create({ .size = MAX_SPARKS * sizeof(SplashSpark), .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, .device_local = false, .host_visible = true, .name = "splash_sparks" });
+        ERR_FAIL_COND_V(!f.cmd || !f.fence || !f.acquired || !f.sparks.buffer, FAILED);
     }
     return OK;
 }
@@ -244,16 +284,17 @@ void SplashScreen::_free_resources()
         dd->command_pool_free(f.pool);
         dd->fence_free(f.fence);
         dd->semaphore_free(f.acquired);
-        if (f.bubbles.buffer) dd->buffer_free(f.bubbles);
+        if (f.sparks.buffer) dd->buffer_free(f.sparks);
         f = {};
     }
-    dd->pipeline_free(bubble_pipe);
-    dd->pipeline_free(water_pipe);
+    dd->pipeline_free(spark_pipe);
+    dd->pipeline_free(ember_pipe);
     dd->pipeline_free(down_pipe);
     dd->pipeline_free(up_pipe);
     dd->pipeline_free(final_pipe);
     if (sampler.sampler) dd->sampler_free(sampler);
     if (text.image) dd->image_free(text);
+    if (noise.image) dd->image_free(noise);
     _free_targets();
     dd->render_pass_free(clear_pass);
     dd = nullptr;
@@ -263,40 +304,38 @@ void SplashScreen::_free_resources()
 /**** DRAWING ****/
 /*****************/
 
-void SplashScreen::_add_bubble(float p_x, float p_y, float p_radius, float p_stretch, float p_angle)
+void SplashScreen::_add_spark(float p_x, float p_y, float p_radius, float p_stretch, float p_angle)
 {
-    if (p_radius > 0.0004f && bubbles.size() < MAX_BUBBLES) bubbles.push_back({ p_x, p_y, p_radius * p_stretch, p_radius / p_stretch, p_angle });
+    if (p_radius > 0.0004f && sparks.size() < MAX_SPARKS) sparks.push_back({ p_x, p_y, p_radius * p_stretch, p_radius / p_stretch, p_angle });
 }
 
-void SplashScreen::_update_bubbles(float p_time)
+void SplashScreen::_update_sparks(float p_time)
 {
     const float t = p_time;
-    bubbles.clear();
-    for (int i = 0; i < LOOSE_BUBBLES; i++) {
-        const float tiny = _random(i, 1);
-        const float gone = 1.45f + 0.85f * _random(i, 2);
-        const float radius = (0.0028f + 0.0085f * tiny * tiny * tiny) * (1.0f - _smooth(gone - 0.25f, gone, t));
-        const float rise = 0.07f + 0.13f * _random(i, 3);
-        const float x = (_random(i, 4) * 2.0f - 1.0f) * (slab_half_w * 0.98f) + 0.006f * std::sin(t * (2.0f + 3.0f * _random(i, 6)) + TAU * _random(i, 7));
-        const float y = -0.36f + 0.50f * _random(i, 5) + rise * t;
-        const float wobble = 1.0f + 0.22f * std::sin(t * (7.0f + 5.0f * _random(i, 8)) + TAU * _random(i, 9));
-        _add_bubble(x, y, radius, wobble, TAU * _random(i, 10) + t);
+    sparks.clear();
+    for (int i = 0; i < METAL_SPARKS; i++) {
+        const float across = _random(i, 1);
+        const float age = t - (0.45f + 0.95f * across);
+        const float life = 0.30f + 0.85f * _random(i, 2) * _random(i, 2);
+        if (age < 0.0f || age > life) continue;
+        const float direction = TAU * (0.25f + 0.36f * (_random(i, 3) - 0.5f));
+        const float speed = 0.10f + 0.62f * _random(i, 4) * _random(i, 4);
+        const float velocity_x = std::cos(direction) * speed + 0.05f;
+        const float launch_y = std::sin(direction) * speed;
+        const float velocity_y = launch_y - GRAVITY * age;
+        const float x = (across * 2.0f - 1.0f) * text_half_w + velocity_x * age;
+        const float y = (_random(i, 5) - 0.5f) * CAP_HEIGHT + launch_y * age - 0.5f * GRAVITY * age * age;
+        const float radius = (0.0016f + 0.0022f * _random(i, 6)) * (1.0f - _smooth(0.45f, 1.0f, age / life));
+        _add_spark(x, y, radius, 1.2f + 2.2f * std::sqrt(velocity_x * velocity_x + velocity_y * velocity_y), std::atan2(velocity_y, velocity_x));
     }
 
-    const int clumps = std::max(4, (int)(slab_half_w * 2.0f / 0.075f));
-    const int count = SLAB_BUBBLES * clumps / 8;
-    for (int i = 0; i < count; i++) {
-        const int c = i % clumps;
-        const int k = i + 1000;
-        const float center_x = (((float)c + 0.15f + 0.7f * _random(c, 50)) / (float)clumps * 2.0f - 1.0f) * slab_half_w;
-        const float center_y = -0.030f + 0.030f * _random(c, 51);
-        const float phase = TAU * _random(k, 1);
-        const float x = center_x + 0.026f * (_random(k, 2) - 0.5f) + 0.005f * std::sin(t * 1.7f + phase);
-        const float y = center_y + 0.036f * (_random(k, 3) - 0.5f) + 0.018f * (t - 1.0f) * (0.4f + _random(k, 4)) + 0.003f * std::cos(t * 2.3f + phase);
-        const float born = 0.25f + 0.55f * _random(c, 52);
-        const float gone = 1.6f + 0.6f * _random(k, 6);
-        const float radius = (0.0045f + 0.0085f * _random(k, 5) * _random(k, 5)) * _smooth(born, born + 0.35f, t) * (1.0f - _smooth(gone - 0.35f, gone, t));
-        _add_bubble(std::clamp(x, -slab_half_w + 0.004f, slab_half_w - 0.004f), y, radius, 1.0f + 0.45f * _random(k, 7), phase + 0.8f * std::sin(t + phase));
+    for (int i = 0; i < DRIFTING_EMBERS; i++) {
+        const int k = i + 5000;
+        const float life = 1.0f - _smooth(1.6f + 0.8f * _random(k, 1), 2.0f + 0.8f * _random(k, 1), t);
+        const float x = (_random(k, 2) * 2.0f - 1.0f) * (logo_half_w + 0.3f) + 0.02f * std::sin(t * 2.1f + TAU * _random(k, 3));
+        const float y = -0.62f + 0.55f * _random(k, 4) + (0.08f + 0.17f * _random(k, 5)) * t;
+        const float flicker = 0.75f + 0.25f * std::sin(t * (9.0f + 9.0f * _random(k, 6)) + TAU * _random(k, 7));
+        _add_spark(x, y, (0.0014f + 0.0020f * _random(k, 8)) * life * flicker, 1.0f, 0.0f);
     }
 }
 
@@ -347,49 +386,44 @@ void SplashScreen::_pass(VkCommandBuffer p_cmd, const drivers::DeviceDriverVulka
 void SplashScreen::_record_image(VkCommandBuffer p_cmd, Frame& r_frame, Push& r_push)
 {
     const float t = time;
+    const float calm = _smooth(1.8f, 2.7f, t);
     const float aspect = (float)extent.width / (float)extent.height;
-    const float half_h = 0.5f * std::max(1.0f, slab_half_w * 2.0f * VIEW_MARGIN / aspect);
+    const float half_h = 0.5f * std::max(1.0f, logo_half_w * 2.0f * VIEW_MARGIN / aspect);
 
     Push& push = r_push;
-    push.bubbles = r_frame.bubbles.device_address;
+    push.sparks = r_frame.sparks.device_address;
     push.half_view[0] = half_h * aspect;
     push.half_view[1] = half_h;
     push.text_half[0] = text_half_w;
     push.text_half[1] = text_half_h;
-    push.slab_half[0] = slab_half_w;
-    push.slab_half[1] = SLAB_HALF_H;
     push.time = t;
-    push.beam = _smooth(0.05f, 0.85f, t) * (1.0f - _smooth(1.55f, 2.35f, t));
-    push.liquid = 1.0f - _smooth(1.60f, 2.35f, t);
-    push.fill = _smooth(1.65f, 2.30f, t);
-    push.letter = _smooth(1.60f, 2.40f, t);
     push.zoom = 0.965f + 0.045f * _smooth(0.0f, ZOOM_SECONDS, t);
     push.fade = _smooth(0.0f, 0.55f, t) * (ending ? 1.0f - _smooth(0.0f, FADE_SECONDS, ending_time) : 1.0f);
-    push.blur = 1.0f - _smooth(0.25f, 0.95f, t);
-    push.bloom = 0.10f + 0.45f * push.liquid;
-    push.fringe = 0.0035f * push.liquid;
+    push.bloom = 0.55f - 0.43f * calm;
+    push.fringe = 0.0015f * (1.0f - calm);
     push.sampler_index = sampler.bindless_sampler;
 
-    _update_bubbles(t);
-    if (!bubbles.empty()) {
-        dd->buffer_update(r_frame.bubbles, bubbles.data(), bubbles.size() * sizeof(SplashBubble));
-        dd->buffer_flush(r_frame.bubbles);
+    _update_sparks(t);
+    if (!sparks.empty()) {
+        dd->buffer_update(r_frame.sparks, sparks.data(), sparks.size() * sizeof(SplashSpark));
+        dd->buffer_flush(r_frame.sparks);
     }
 
     dd->command_bind_graphics_uniform_sets(p_cmd, { dd->bindless_heap.set });
 
     _begin_target(p_cmd, field);
-    if (!bubbles.empty()) {
-        dd->command_bind_pipeline(p_cmd, bubble_pipe);
+    if (!sparks.empty()) {
+        dd->command_bind_pipeline(p_cmd, spark_pipe);
         dd->command_bind_push_constants(p_cmd, sizeof(push), &push);
-        dd->command_render_draw(p_cmd, 4, (uint32_t)bubbles.size());
+        dd->command_render_draw(p_cmd, 4, (uint32_t)sparks.size());
     }
     _end_target(p_cmd, field);
 
     push.images[0] = field.image.bindless_sampled;
     push.images[1] = text.bindless_sampled;
+    push.images[2] = noise.bindless_sampled;
     _begin_target(p_cmd, scene);
-    _pass(p_cmd, water_pipe, push);
+    _pass(p_cmd, ember_pipe, push);
     _end_target(p_cmd, scene);
 
     for (uint32_t i = 0; i < MIP_COUNT; i++) {
@@ -408,7 +442,6 @@ void SplashScreen::_record_image(VkCommandBuffer p_cmd, Frame& r_frame, Push& r_
 
     push.images[0] = scene.image.bindless_sampled;
     push.images[1] = glow[0].image.bindless_sampled;
-    push.images[2] = glow[1].image.bindless_sampled;
 }
 
 void SplashScreen::_record_output(VkCommandBuffer p_cmd, Push& r_push)
@@ -497,7 +530,6 @@ Error SplashScreen::attach(drivers::DeviceDriverVulkan& r_dd)
         return err;
     }
     attached = true;
-    last = Clock::now();
     thread = std::thread(&SplashScreen::_run, this);
     return OK;
 }
@@ -507,6 +539,8 @@ void SplashScreen::stop_thread()
     if (!thread.joinable()) return;
     quit = true;
     thread.join();
+    muted = true;
+    _update_sound();
 }
 
 void SplashScreen::close()

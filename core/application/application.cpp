@@ -146,6 +146,7 @@ Error Application::_load_behind_splash()
         splash.hover = (uint32_t)main_window.loading_hover;
         if (!load_cancelled && win32.window_should_close(main_window)) {
             load_cancelled = true;
+            splash.muted = true;
             win32.window_hide(main_window);
             on_load_cancelled();
         }

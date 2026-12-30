@@ -22,6 +22,7 @@ PUBLIC
     toml
     upscaler_sdks
     dwmapi
+    winmm
     dxgi
     comctl32
 )

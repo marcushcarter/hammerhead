@@ -61,7 +61,7 @@ add_custom_target(app_shaders DEPENDS ${APP_SHADER_FILES})
 app_generate_asset_rc(
     ${APP_GENERATED_DIR}/embedded_assets_shared.rc
     ${CMAKE_SOURCE_DIR}/assets/shared/images
-    FILES ${CMAKE_SOURCE_DIR}/assets/shared/splash/splash_text.bin
+    FILES ${CMAKE_SOURCE_DIR}/assets/shared/splash/splash_text.bin ${CMAKE_SOURCE_DIR}/assets/shared/splash/splash_sound.wav
 )
 
 app_generate_asset_rc(

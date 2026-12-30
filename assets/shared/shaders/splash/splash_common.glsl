@@ -1,29 +1,23 @@
 #ifndef SPLASH_COMMON_GLSL
 #define SPLASH_COMMON_GLSL
 
-struct SplashBubble {
+struct SplashSpark {
     vec2 center;
     vec2 radius;
     float angle;
 };
 
-layout(buffer_reference, scalar) readonly buffer SplashBubbleBuffer {
-    SplashBubble bubbles[];
+layout(buffer_reference, scalar) readonly buffer SplashSparkBuffer {
+    SplashSpark sparks[];
 };
 
 layout(push_constant, scalar) uniform Push {
-    SplashBubbleBuffer bubbles;
+    SplashSparkBuffer sparks;
     vec2 half_view;
     vec2 text_half;
-    vec2 slab_half;
     float time;
-    float beam;
-    float liquid;
-    float fill;
-    float letter;
     float zoom;
     float fade;
-    float blur;
     float bloom;
     float fringe;
     uint images[3];

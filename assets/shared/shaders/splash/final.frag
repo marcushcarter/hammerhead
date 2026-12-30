@@ -38,7 +38,6 @@ void main() {
     const vec2 uv = vec2(v_uv.x, 1.0 - v_uv.y);
     vec2 k = (uv - 0.5) * pc.fringe;
     vec3 c = vec3(splash_sample(pc.images[0], uv + k).r, splash_sample(pc.images[0], uv).g, splash_sample(pc.images[0], uv - k).b);
-    c = mix(c, splash_sample(pc.images[2], uv).rgb, pc.blur);
     c += splash_sample(pc.images[1], uv).rgb * pc.bloom;
     c *= pc.fade;
 
