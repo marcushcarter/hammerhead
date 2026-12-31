@@ -28,6 +28,7 @@ PUBLIC
     IconFontCppHeaders
     toml
     upscaler_sdks
+PRIVATE
     miniaudio
 )
 

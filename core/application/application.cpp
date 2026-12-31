@@ -34,7 +34,8 @@ Error Application::_initialize(const ApplicationCreateInfo& p_create_info)
 
     err = on_window_created();
     ERR_FAIL_COND_V(err != OK, err);
-    if (wants_splash()) splash.open();
+    audio.open();
+    if (wants_splash()) splash.open(audio);
     debug = p_create_info.debug;
     return splash.active ? _load_behind_splash() : _load();
 }
@@ -194,6 +195,7 @@ Error Application::initialize(const ApplicationCreateInfo& p_create_info)
     err = _initialize(p_create_info);
     if (err != OK) {
         splash.close();
+        audio.close();
         physics_shutdown();
         job_system().shutdown();
     }
@@ -203,6 +205,7 @@ Error Application::initialize(const ApplicationCreateInfo& p_create_info)
 void Application::shutdown()
 {
     splash.close();
+    audio.close();
     physics_shutdown();
     job_system().shutdown();
 

@@ -4,6 +4,7 @@
 #include <drivers/vulkan/device_driver_vulkan.h>
 #include <drivers/vulkan/context_driver_vulkan.h>
 #include <drivers/imgui/imgui_driver.h>
+#include <drivers/miniaudio/audio_driver_miniaudio.h>
 #include <core/rendering/renderer.h>
 #include <core/animation/pose_system.h>
 #include <core/project/project.h>
@@ -47,6 +48,7 @@ struct Application
     drivers::ContextDriverVulkan cd;
     drivers::DeviceDriverVulkan dd;
     drivers::ImGuiDriver imgui;
+    drivers::AudioDriverMiniaudio audio;
     SplashScreen splash;
 
     LoadTimes load_times;

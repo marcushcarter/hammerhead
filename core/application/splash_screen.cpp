@@ -72,35 +72,18 @@ void SplashScreen::_frame()
     if (failed || (ending && ending_time >= FADE_SECONDS + PAUSE_SECONDS)) finished = true;
 }
 
-static SDL_AudioStream* _open_sound()
-{
-    const EmbeddedResource::Blob blob = EmbeddedResource::load(L"SPLASH_SOUND_WAV");
-    SDL_AudioSpec spec{};
-    uint8_t* samples = nullptr;
-    uint32_t size = 0;
-    if (!blob || !SDL_LoadWAV_IO(SDL_IOFromConstMem(blob.data, blob.size), true, &spec, &samples, &size)) return nullptr;
-    SDL_AudioStream* stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
-    if (stream) {
-        SDL_PutAudioStreamData(stream, samples, (int)size);
-        SDL_FlushAudioStream(stream);
-    } else {
-        log_write("Splash: no sound (%s).", SDL_GetError());
-    }
-    SDL_free(samples);
-    return stream;
-}
-
 void SplashScreen::_update_sound()
 {
     const bool wanted = !muted;
     if (wanted == sounding) return;
     sounding = wanted;
-    if (sound_job.valid()) sound = sound_job.get();
     if (wanted) {
-        if (sound) SDL_ResumeAudioStreamDevice(sound);
+        const EmbeddedResource::Blob blob = EmbeddedResource::load(L"SPLASH_SOUND_WAV");
+        sound = audio->sound_create(blob.data, blob.size, drivers::AudioDriverMiniaudio::Bus::UI);
+        audio->sound_play(sound);
         return;
     }
-    SDL_DestroyAudioStream(sound);
+    audio->sound_destroy(sound);
     sound = nullptr;
 }
 
@@ -527,13 +510,12 @@ bool SplashScreen::_draw()
 /**** CONTROL ****/
 /*****************/
 
-void SplashScreen::open()
+void SplashScreen::open(drivers::AudioDriverMiniaudio& r_audio)
 {
     if (active) return;
     active = true;
     last = next_frame = Clock::now();
-    if (SDL_InitSubSystem(SDL_INIT_AUDIO)) sound_job = std::async(std::launch::async, _open_sound);
-    else log_write("Splash: no sound (%s).", SDL_GetError());
+    audio = &r_audio;
 }
 
 Error SplashScreen::attach(drivers::DeviceDriverVulkan& r_dd)
@@ -565,10 +547,6 @@ void SplashScreen::close()
     if (!active) return;
     stop_thread();
     _free_resources();
-    if (sound_job.valid()) sound = sound_job.get();
-    SDL_DestroyAudioStream(sound);
-    sound = nullptr;
-    SDL_QuitSubSystem(SDL_INIT_AUDIO);
     active = false;
 }
 
