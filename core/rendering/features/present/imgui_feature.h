@@ -16,7 +16,6 @@ struct ImGuiFeature : Feature
     VkPipelineLayout hdr_layout = VK_NULL_HANDLE;
     VkPipeline hdr_pipe = VK_NULL_HANDLE;
     VkFormat hdr_format = VK_FORMAT_UNDEFINED;
-    std::vector<std::pair<uint64_t, VkPipeline>> retired;
 
     ImGuiFeature() { scene = false; }
 

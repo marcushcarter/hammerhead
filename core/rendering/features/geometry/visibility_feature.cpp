@@ -75,22 +75,6 @@ void VisibilityFeature::_compact_resize(const uint32_t* p_bin_tris)
     compact_capacity = base;
 }
 
-void VisibilityFeature::_frozen_retire(drivers::DeviceDriverVulkan::Buffer& r_buffer)
-{
-    if (!r_buffer.buffer) return;
-    frozen_retired.push_back({ ctx->view->graph.epoch, r_buffer });
-    r_buffer = {};
-}
-
-void VisibilityFeature::_frozen_collect(bool p_all)
-{
-    std::erase_if(frozen_retired, [&](FrozenRetired& r) {
-        if (!p_all && ctx->view->graph.epoch - r.epoch <= ctx->dd->frame_count) return false;
-        ctx->dd->buffer_free(r.buffer);
-        return true;
-    });
-}
-
 void VisibilityFeature::_compact_create(RenderGraph::Builder& b)
 {
     const uint32_t masked = compact_bin_capacity[RASTER_BIN_MASKED] + compact_bin_capacity[RASTER_BIN_MASKED | RASTER_BIN_TWO_SIDED];
@@ -1047,11 +1031,11 @@ bool VisibilityFeature::_frozen_allocate()
 
 void VisibilityFeature::_frozen_release()
 {
-    _frozen_retire(frozen_refs);
-    _frozen_retire(frozen_visible);
-    _frozen_retire(frozen_visible2);
-    _frozen_retire(frozen_retest);
-    _frozen_retire(frozen_terrain);
+    ctx->dd->retire(frozen_refs);
+    ctx->dd->retire(frozen_visible);
+    ctx->dd->retire(frozen_visible2);
+    ctx->dd->retire(frozen_retest);
+    ctx->dd->retire(frozen_terrain);
     frozen_ready = false;
 }
 
@@ -1332,7 +1316,6 @@ void VisibilityFeature::destroy_resources()
     ref_target = 0;
     ref_low_frames = 0;
     _frozen_release();
-    _frozen_collect(true);
     compact_capacity = 0;
     for (uint32_t b = 0; b < RASTER_BIN_COUNT; b++) {
         compact_bin_capacity[b] = 0;
@@ -1379,7 +1362,6 @@ void VisibilityFeature::build(RenderGraph& g)
     hiz_history = occlusion_frame && hiz_ok;
     hiz_build_frame = occlusion_frame && hiz_ok;
 
-    _frozen_collect(false);
     if (compact_raster_frame) {
         bool feedback = false;
         uint64_t demand[RASTER_BIN_COUNT] = {};

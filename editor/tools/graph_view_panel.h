@@ -63,6 +63,7 @@ struct GraphViewPanel : Panel
     void _capture_graph(const GpuProfiler::FrameResults& p_results, double p_begin);
 //     void _capture_gpu(EditorContext& ctx, const CpuProfiler::Frame& p_frame);
     Span* _span_add(const char* p_name, double p_begin, double p_end, uint32_t p_lane, uint32_t p_row, ImU32 p_color, uint64_t p_frame = UINT64_MAX);
+    static void _copy_report(EditorContext& ctx);
     void _draw_toolbar(EditorContext& ctx);
     void _draw_frame_header(ImVec2 p_origin, float p_width);
     void _draw_lanes(ImVec2 p_origin, float p_width);

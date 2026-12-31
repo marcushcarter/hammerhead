@@ -48,7 +48,6 @@ Error RenderGraph::initialize(drivers::DeviceDriverVulkan& r_dd, uint32_t p_fram
 void RenderGraph::shutdown()
 {
     dd->device_wait_idle();
-    _collect_retired(true);
 
     gpu_profiler.shutdown();
 
@@ -89,20 +88,15 @@ Error RenderGraph::set_size(uint32_t p_width, uint32_t p_height)
     width = p_width;
     height = p_height;
 
-    RetiredResources r{};
-    r.epoch = epoch;
-
-    for (auto& [k, fb] : _framebuffer_cache) r.framebuffers.push_back(fb);
+    for (auto& [k, fb] : _framebuffer_cache) dd->retire(fb);
     _framebuffer_cache.clear();
     _alias_free.clear();
 
     for (ImageTransientPool& pool : image_transient_pools) {
         for (auto& [key, imgs] : pool.free)
-            for (drivers::DeviceDriverVulkan::Image& img : imgs) r.images.push_back(std::move(img));
+            for (drivers::DeviceDriverVulkan::Image& img : imgs) dd->retire(img);
         pool.free.clear();
     }
-
-    _retired.push_back(std::move(r));
 
     return OK;
 }
@@ -111,20 +105,6 @@ void RenderGraph::framebuffers_flush()
 {
     for (auto& [k, fb] : _framebuffer_cache) dd->framebuffer_free(fb);
     _framebuffer_cache.clear();
-}
-
-void RenderGraph::_collect_retired(bool p_all)
-{
-    for (size_t i = 0; i < _retired.size();) {
-        if (p_all || epoch >= _retired[i].epoch + frame_count) {
-            for (VkFramebuffer& fb : _retired[i].framebuffers) dd->framebuffer_free(fb);
-            for (drivers::DeviceDriverVulkan::Image& img : _retired[i].images) dd->image_free(img);
-            _retired[i] = std::move(_retired.back());
-            _retired.pop_back();
-        } else {
-            ++i;
-        }
-    }
 }
 
 /***************/
@@ -164,12 +144,6 @@ drivers::DeviceDriverVulkan::Image* RenderGraph::image(std::string_view p_name)
 RenderGraph::ImageResource* RenderGraph::image_resource(std::string_view p_name)
 {
     const uint32_t i = _image_resource_map.get(intern(p_name));
-    return i == IdMap::NONE ? nullptr : &image_resources[i];
-}
-
-RenderGraph::ImageResource* RenderGraph::image_resource_by_id(uint64_t p_name_id)
-{
-    const uint32_t i = _image_resource_map.get(p_name_id);
     return i == IdMap::NONE ? nullptr : &image_resources[i];
 }
 
@@ -221,16 +195,6 @@ void RenderGraph::create_image(std::string_view p_name, const drivers::DeviceDri
     _image_resource_map.set(id, idx);
 }
 
-void RenderGraph::export_image(std::string_view p_name)
-{
-    ImageResource* r = image_resource(p_name);
-    if (!r) return;
-    r->output = true;
-    r->final_layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-    r->final_stage = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
-    r->final_access = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
-}
-
 uint64_t RenderGraph::_image_transient_key(const drivers::DeviceDriverVulkan::ImageCreateInfo& p_create_info, VkExtent2D p_extent)
 {
     uint64_t h = HASH_FNV_OFFSET;
@@ -276,10 +240,8 @@ void RenderGraph::_image_materialize_transient(ImageResource& r)
     if (it != pool.free.end() && !it->second.empty()) {
         img = std::move(it->second.back());
         it->second.pop_back();
-        ++image_reuse_hits;
     } else {
         img = dd->image_create_dedicated(image_ci, extent);
-        ++image_reuse_misses;
         if (!img.image) {
             log_write("RenderGraph: transient image '%s' (%ux%u) allocation failed.", image_ci.name, extent.width, extent.height);
             transient_alloc_failed = true;
@@ -327,12 +289,6 @@ drivers::DeviceDriverVulkan::Buffer* RenderGraph::buffer(std::string_view p_name
 RenderGraph::BufferResource* RenderGraph::buffer_resource(std::string_view p_name)
 {
     const uint32_t i = _buffer_resource_map.get(intern(p_name));
-    return i == IdMap::NONE ? nullptr : &buffer_resources[i];
-}
-
-RenderGraph::BufferResource* RenderGraph::buffer_resource_by_id(uint64_t p_name_id)
-{
-    const uint32_t i = _buffer_resource_map.get(p_name_id);
     return i == IdMap::NONE ? nullptr : &buffer_resources[i];
 }
 
@@ -406,12 +362,10 @@ void RenderGraph::_buffer_materialize_transient(BufferResource& r)
     if (it != pool.free.end() && !it->second.empty()) {
         buf = std::move(it->second.back().buffer);
         it->second.pop_back();
-        ++buffer_reuse_hits;
     } else {
         drivers::DeviceDriverVulkan::BufferCreateInfo alloc_ci = buffer_ci;
         alloc_ci.size = size_class;
         buf = dd->buffer_create(alloc_ci);
-        ++buffer_reuse_misses;
         if (!buf.buffer) {
             log_write("RenderGraph: transient buffer '%s' (%llu B) allocation failed.", buffer_ci.name, (unsigned long long)size_class);
             if (!r.optional) transient_alloc_failed = true;
@@ -475,17 +429,6 @@ void RenderGraph::CommandList::draw(std::string_view p_name, uint32_t p_vertex_c
     graph->gpu_profiler.draw_end(cmd);
 }
 
-void RenderGraph::CommandList::draw_indexed(std::string_view p_name, uint32_t p_index_count, uint32_t p_instance_count, uint32_t p_first_index, int32_t p_vertex_offset, uint32_t p_first_instance)
-{
-    const CommandArgs args{ .kind = CommandArgs::Kind::DRAW_INDEXED, .type = "Draw Indexed", .count = p_index_count, .instances = p_instance_count, .first = p_first_index, .base_vertex = p_vertex_offset, .first_instance = p_first_instance };
-    const CpuScope scope = _command_scope(*this, p_name, args);
-    graph->gpu_profiler.draw_begin(cmd, p_name, "Draw Indexed", p_instance_count);
-    graph->gpu_profiler.leaf_args(args);
-    dd->command_render_draw_indexed(cmd, p_index_count, p_instance_count, p_first_index, p_vertex_offset, p_first_instance);
-    ++draw_count;
-    graph->gpu_profiler.draw_end(cmd);
-}
-
 void RenderGraph::CommandList::draw_indirect(std::string_view p_name, const drivers::DeviceDriverVulkan::Buffer& p_indirect, uint64_t p_offset, uint32_t p_draw_count, uint32_t p_stride)
 {
     const CommandArgs args{ .kind = CommandArgs::Kind::DRAW_INDIRECT, .type = "Draw Indirect", .max_draws = p_draw_count, .stride = p_stride, .offset = p_offset };
@@ -515,50 +458,6 @@ void RenderGraph::CommandList::draw_indexed_indirect(std::string_view p_name, co
     graph->gpu_profiler.draw_begin(cmd, p_name, "Draw Indexed Indirect", p_draw_count);
     graph->gpu_profiler.leaf_args(args);
     dd->command_render_draw_indexed_indirect(cmd, p_indirect, p_offset, p_draw_count, p_stride);
-    ++draw_count;
-    graph->gpu_profiler.draw_end(cmd);
-}
-
-void RenderGraph::CommandList::draw_indexed_indirect_count(std::string_view p_name, const drivers::DeviceDriverVulkan::Buffer& p_indirect, uint64_t p_offset, const drivers::DeviceDriverVulkan::Buffer& p_count, uint64_t p_count_offset, uint32_t p_max_draws, uint32_t p_stride)
-{
-    const CommandArgs args{ .kind = CommandArgs::Kind::DRAW_INDIRECT, .gpu_count = true, .type = "Draw Indexed Indirect Count", .max_draws = p_max_draws, .stride = p_stride, .offset = p_offset };
-    const CpuScope scope = _command_scope(*this, p_name, args);
-    graph->gpu_profiler.draw_begin(cmd, p_name, "Draw Indexed Indirect Count", p_max_draws);
-    graph->gpu_profiler.leaf_args(args);
-    dd->command_render_draw_indexed_indirect_count(cmd, p_indirect, p_offset, p_count, p_count_offset, p_max_draws, p_stride);
-    ++draw_count;
-    graph->gpu_profiler.draw_end(cmd);
-}
-
-void RenderGraph::CommandList::draw_mesh_tasks(std::string_view p_name, uint32_t p_x, uint32_t p_y, uint32_t p_z)
-{
-    const CommandArgs args{ .kind = CommandArgs::Kind::DRAW_MESH_TASKS, .type = "Draw Mesh Tasks", .groups = { p_x, p_y, p_z } };
-    const CpuScope scope = _command_scope(*this, p_name, args);
-    graph->gpu_profiler.draw_begin(cmd, p_name, "Draw Mesh Tasks", 1);
-    graph->gpu_profiler.leaf_args(args);
-    dd->command_render_draw_mesh_tasks(cmd, p_x, p_y, p_z);
-    ++draw_count;
-    graph->gpu_profiler.draw_end(cmd);
-}
-
-void RenderGraph::CommandList::draw_mesh_tasks_indirect(std::string_view p_name, const drivers::DeviceDriverVulkan::Buffer& p_indirect, uint64_t p_offset, uint32_t p_draw_count, uint32_t p_stride)
-{
-    const CommandArgs args{ .kind = CommandArgs::Kind::DRAW_INDIRECT, .type = "Draw Mesh Tasks Indirect", .max_draws = p_draw_count, .stride = p_stride, .offset = p_offset };
-    const CpuScope scope = _command_scope(*this, p_name, args);
-    graph->gpu_profiler.draw_begin(cmd, p_name, "Draw Mesh Tasks Indirect", p_draw_count);
-    graph->gpu_profiler.leaf_args(args);
-    dd->command_render_draw_mesh_tasks_indirect(cmd, p_indirect, p_offset, p_draw_count, p_stride);
-    ++draw_count;
-    graph->gpu_profiler.draw_end(cmd);
-}
-
-void RenderGraph::CommandList::draw_mesh_tasks_indirect_count(std::string_view p_name, const drivers::DeviceDriverVulkan::Buffer& p_indirect, uint64_t p_offset, const drivers::DeviceDriverVulkan::Buffer& p_count, uint64_t p_count_offset, uint32_t p_max_draws, uint32_t p_stride)
-{
-    const CommandArgs args{ .kind = CommandArgs::Kind::DRAW_INDIRECT, .gpu_count = true, .type = "Draw Mesh Tasks Indirect Count", .max_draws = p_max_draws, .stride = p_stride, .offset = p_offset };
-    const CpuScope scope = _command_scope(*this, p_name, args);
-    graph->gpu_profiler.draw_begin(cmd, p_name, "Draw Mesh Tasks Indirect Count", p_max_draws);
-    graph->gpu_profiler.leaf_args(args);
-    dd->command_render_draw_mesh_tasks_indirect_count(cmd, p_indirect, p_offset, p_count, p_count_offset, p_max_draws, p_stride);
     ++draw_count;
     graph->gpu_profiler.draw_end(cmd);
 }
@@ -630,26 +529,6 @@ void RenderGraph::Builder::read_image(std::string_view p_name, VkImageLayout p_l
     graph->nodes[node_index].image_accesses.push_back(a);
 }
 
-void RenderGraph::Builder::read_all_images(VkPipelineStageFlags2 p_stage)
-{
-    Node& node = graph->nodes[node_index];
-    for (RenderGraph::ImageResource& r : graph->image_resources) {
-        if (r.final_layout == VK_IMAGE_LAYOUT_PRESENT_SRC_KHR) continue;
-
-        bool already = false;
-        for (ImageAccess& existing : node.image_accesses) if (existing.name_id == r.name_id) { already = true; break; }
-        if (already) continue;
-
-        ImageAccess a;
-        a.name_id = r.name_id;
-        a.layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
-        a.stage = p_stage;
-        a.access = VK_ACCESS_2_SHADER_SAMPLED_READ_BIT;
-        a.is_write = false;
-        node.image_accesses.push_back(a);
-    }
-}
-
 void RenderGraph::Builder::write_image(std::string_view p_name, VkImageLayout p_layout, VkPipelineStageFlags2 p_stage, VkAccessFlags2 p_access)
 {
     ImageAccess a;
@@ -673,20 +552,6 @@ void RenderGraph::Builder::color_attachment(std::string_view p_name, VkAttachmen
     a.is_attachment = true;
     a.load_op = p_load;
     a.clear = p_clear;
-    graph->nodes[node_index].image_accesses.push_back(a);
-}
-
-void RenderGraph::Builder::depth_attachment_read(std::string_view p_name, VkAttachmentLoadOp p_load)
-{
-    ImageAccess a;
-    a.name_id = graph->intern_named(p_name);
-    a.layout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
-    a.stage = VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT;
-    a.access = VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-    a.is_write = false;
-    a.is_attachment = true;
-    a.is_depth = true;
-    a.load_op = p_load;
     graph->nodes[node_index].image_accesses.push_back(a);
 }
 
@@ -913,7 +778,6 @@ void RenderGraph::begin(uint32_t p_current_frame)
     current_frame = p_current_frame;
     _buffer_trim_transients();
     _frame_timer_read();
-    _collect_retired(false);
     transient_alloc_failed = false;
 
     image_resources.clear();
@@ -1312,16 +1176,6 @@ void RenderGraph::_final_barriers()
     }
 }
 
-void RenderGraph::_count_live()
-{
-    uint32_t live_images = 0;
-    for (const ImageResource& r : image_resources) live_images += (r.kind == ResourceKind::TRANSIENT && r.image == &r.transient_storage) ? 1u : 0u;
-    uint32_t live_buffers = 0;
-    for (const BufferResource& r : buffer_resources) live_buffers += (r.kind == ResourceKind::TRANSIENT && r.buffer) ? 1u : 0u;
-    image_peak_live = std::max(image_peak_live, live_images);
-    buffer_peak_live = std::max(buffer_peak_live, live_buffers);
-}
-
 Error RenderGraph::compile()
 {
     using enum Error;
@@ -1358,7 +1212,6 @@ Error RenderGraph::compile()
     _final_barriers();
     cpu.zone_end();
 
-    _count_live();
     return transient_alloc_failed ? FAILED : OK;
 }
 

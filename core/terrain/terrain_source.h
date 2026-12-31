@@ -32,7 +32,6 @@ struct TerrainSource
     vec3 origin() const;
     float height_scale() const { return (header.height_max - header.height_min) / 65535.0f; }
     float height_meters(uint16_t p_value) const { return header.height_min + (float)p_value * height_scale(); }
-    float coarse_height(float p_sample_x, float p_sample_y) const;
 
     void node_range(uint32_t p_tile, uint32_t p_level, uint32_t p_i, uint32_t p_j, float& r_min, float& r_max) const;
     bool read_lod(uint32_t p_tile, uint32_t p_lod, uint16_t* r_samples) const;

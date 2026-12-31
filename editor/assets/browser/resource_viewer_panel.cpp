@@ -181,7 +181,6 @@ bool ResourceViewerPanel::open_document(EditorContext& ctx, ViewerKind p_kind, G
     doc->_created = true;
     doc->orbit.yaw = 0.0f;
     doc->orbit.update();
-    doc->viewport.camera = &doc->orbit.camera;
     doc->viewport.drag.left_rotate = false;
     doc->viewport.drag.keys = false;
     doc->viewport.drag.can_pan = p_kind == ViewerKind::MESH || p_kind == ViewerKind::HUMAN;

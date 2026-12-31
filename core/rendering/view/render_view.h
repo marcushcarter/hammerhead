@@ -71,7 +71,6 @@ struct RenderView
     drivers::DeviceDriverVulkan::Buffer skin_verts;
 
     drivers::DeviceDriverVulkan::Image hiz_pyramid;
-    std::vector<std::pair<uint64_t, drivers::DeviceDriverVulkan::Image>> hiz_retired;
 
     const Scene* _last_scene = nullptr;
     std::chrono::steady_clock::time_point last_time{};

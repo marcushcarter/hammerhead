@@ -172,9 +172,9 @@ struct GeometryPool
         uint32_t skin, skin_count;
     };
 
-    struct RetiredBuffer {
-        uint64_t frame;
-        drivers::DeviceDriverVulkan::Buffer buffer;
+    struct RetiredBytes {
+        uint64_t frame = 0;
+        VkDeviceSize bytes = 0;
     };
 
     enum class PageState : uint8_t { ABSENT, LOADING, RESIDENT, FAILED };
@@ -281,7 +281,7 @@ struct GeometryPool
     std::vector<uint32_t> free_meshes;
     std::vector<RetiredMesh> _retired_meshes;
     std::vector<RetiredPage> _retired_pages;
-    std::vector<RetiredBuffer> _retired_buffers;
+    std::vector<RetiredBytes> _retired_bytes;
     std::unordered_map<Guid, uint32_t> by_guid;
 
     uint64_t stream_budget = STREAM_DEFAULT_BUDGET;

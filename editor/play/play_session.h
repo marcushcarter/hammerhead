@@ -35,7 +35,6 @@ struct PlaySession
     void stop();
     void poll();
 
-    bool is_running() const { return running; }
     bool is_running_for(const std::filesystem::path& p_project_root) const;
 };
 

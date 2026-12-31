@@ -28,33 +28,6 @@ void str_appendf(std::string& r_out, const char* p_fmt, ...)
     if (n > 0) r_out.append(buf, (size_t)std::min(n, (int)sizeof(buf) - 1));
 }
 
-int str_natural_compare(const char* p_a, const char* p_b)
-{
-    auto is_digit = [](char c) { return c >= '0' && c <= '9'; };
-    const char* a = p_a;
-    const char* b = p_b;
-    while (*a && *b) {
-        if (is_digit(*a) && is_digit(*b)) {
-            while (*a == '0') a++;
-            while (*b == '0') b++;
-            const char* ea = a;
-            const char* eb = b;
-            while (is_digit(*ea)) ea++;
-            while (is_digit(*eb)) eb++;
-            if (ea - a != eb - b) return (ea - a) < (eb - b) ? -1 : 1;
-            for (; a < ea; a++, b++) {
-                if (*a != *b) return *a < *b ? -1 : 1;
-            }
-            continue;
-        }
-        const int d = std::toupper((unsigned char)*a) - std::toupper((unsigned char)*b);
-        if (d) return d;
-        a++;
-        b++;
-    }
-    return (unsigned char)*a - (unsigned char)*b;
-}
-
 const char* fmt_bytes(uint64_t p_bytes)
 {
     thread_local char pool[8][24];

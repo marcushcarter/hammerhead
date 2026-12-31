@@ -300,22 +300,4 @@ void DeviceDriverVulkan::command_copy_image_to_buffer(VkCommandBuffer p_cmd, con
     vkCmdCopyImageToBuffer(p_cmd, p_image.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, p_buffer.buffer, 1, &region);
 }
 
-DeviceDriverVulkan::BufferRing DeviceDriverVulkan::buffer_ring_create(const BufferCreateInfo& p_ci, uint32_t p_frame_count)
-{
-    using enum Error;
-    BufferRing ring;
-    for (uint32_t i = 0; i < p_frame_count; i++) {
-        ring.buffers.push_back(buffer_create(p_ci));
-    }
-    return ring;
-}
-
-void DeviceDriverVulkan::buffer_ring_free(BufferRing& r_buffer_ring)
-{
-    for (Buffer& b : r_buffer_ring.buffers) {
-        buffer_free(b);
-    }
-    r_buffer_ring.buffers.clear();
-}
-
 }

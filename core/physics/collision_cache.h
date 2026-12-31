@@ -23,7 +23,6 @@ struct CollisionCache
     void unload(Guid p_guid);
     void clear();
     bool has(Guid p_guid) const;
-    bool find_type(Guid p_guid, CollisionType& r_type) const;
 };
 
 }

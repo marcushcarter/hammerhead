@@ -18,7 +18,7 @@ Error RenderResources::initialize(drivers::DeviceDriverVulkan& r_dd, uint32_t p_
     ERR_FAIL_COND_V(err != OK, err);
     err = materials.initialize(r_dd, p_frame_count);
     ERR_FAIL_COND_V(err != OK, err);
-    particle_programs.initialize(r_dd, p_frame_count);
+    particle_programs.initialize(r_dd);
     err = terrain.initialize(r_dd, p_frame_count);
     ERR_FAIL_COND_V(err != OK, err);
     err = wind_noise.initialize(r_dd);

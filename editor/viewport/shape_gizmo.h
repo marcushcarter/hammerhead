@@ -18,8 +18,6 @@ struct ShapeFields
 };
 
 ShapeFields shape_fields(CollisionShapeType p_kind);
-CollisionShapeType shape_kind(CollisionType p_type);
-CollisionType shape_collision_type(CollisionShapeType p_kind);
 
 struct ShapeEdit
 {

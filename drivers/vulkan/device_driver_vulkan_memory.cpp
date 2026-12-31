@@ -18,34 +18,6 @@ uint32_t DeviceDriverVulkan::_pool_memory_type(VmaPool p_pool) const
     return UINT32_MAX;
 }
 
-uint32_t DeviceDriverVulkan::_find_memory_type(VkMemoryPropertyFlags p_properties)
-{
-    VkPhysicalDeviceMemoryProperties memory_properties{};
-    vkGetPhysicalDeviceMemoryProperties(
-        physical_device,
-        &memory_properties
-    );
-
-    for (uint32_t i = 0; i < memory_properties.memoryTypeCount; i++)
-    {
-        VkMemoryPropertyFlags flags =
-            memory_properties.memoryTypes[i].propertyFlags;
-
-        if ((flags & p_properties) == p_properties)
-            return i;
-    }
-
-    return UINT32_MAX;
-}
-
-VkDeviceSize DeviceDriverVulkan::_heap_size_for_type(uint32_t p_type_index) const
-{
-    VkPhysicalDeviceMemoryProperties mem{};
-    vkGetPhysicalDeviceMemoryProperties(physical_device, &mem);
-    if (p_type_index >= mem.memoryTypeCount) return 0;
-    return mem.memoryHeaps[mem.memoryTypes[p_type_index].heapIndex].size;
-}
-
 Error DeviceDriverVulkan::_allocator_pools_create()
 {
     using enum Error;
@@ -210,6 +182,65 @@ void DeviceDriverVulkan::allocator_free()
         vmaDestroyAllocator(allocator);
         allocator = nullptr;
     }
+}
+
+/*****************/
+/**** RETIRED ****/
+/*****************/
+
+void DeviceDriverVulkan::retire(Image& r_image)
+{
+    if (r_image.image) _retired.push_back({ .frame = _retire_frame, .image = r_image });
+    r_image = {};
+}
+
+void DeviceDriverVulkan::retire(Buffer& r_buffer)
+{
+    if (r_buffer.buffer) _retired.push_back({ .frame = _retire_frame, .buffer = r_buffer });
+    r_buffer = {};
+}
+
+void DeviceDriverVulkan::retire(Pipeline& r_pipeline)
+{
+    if (r_pipeline.pipeline) _retired.push_back({ .frame = _retire_frame, .pipeline = r_pipeline });
+    r_pipeline = {};
+}
+
+void DeviceDriverVulkan::retire(VkImageView& r_view)
+{
+    if (r_view) _retired.push_back({ .frame = _retire_frame, .view = r_view });
+    r_view = {};
+}
+
+void DeviceDriverVulkan::retire(VkFramebuffer& r_framebuffer)
+{
+    if (r_framebuffer) _retired.push_back({ .frame = _retire_frame, .framebuffer = r_framebuffer });
+    r_framebuffer = {};
+}
+
+void DeviceDriverVulkan::_retired_free(Retired& r_retired)
+{
+    framebuffer_free(r_retired.framebuffer);
+    if (r_retired.view) vkDestroyImageView(device, r_retired.view, nullptr);
+    image_free(r_retired.image);
+    buffer_free(r_retired.buffer);
+    pipeline_free(r_retired.pipeline);
+}
+
+void DeviceDriverVulkan::retired_collect(uint64_t p_frame)
+{
+    _retire_frame = p_frame;
+    std::erase_if(_retired, [&](Retired& r) {
+        if (p_frame < r.frame + frame_count) return false;
+        _retired_free(r);
+        return true;
+    });
+}
+
+void DeviceDriverVulkan::retired_flush()
+{
+    for (Retired& r : _retired) _retired_free(r);
+    _retired.clear();
 }
 
 }

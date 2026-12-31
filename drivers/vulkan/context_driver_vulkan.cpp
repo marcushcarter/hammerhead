@@ -510,11 +510,6 @@ const DriverDevice& ContextDriverVulkan::device_get(uint32_t p_device_index) con
     return driver_devices[p_device_index];
 }
 
-uint32_t ContextDriverVulkan::device_get_count()
-{
-    return static_cast<uint32_t>(driver_devices.size());
-}
-
 VkPhysicalDevice ContextDriverVulkan::physical_device_get(uint32_t p_device_index) const
 {
     return physical_devices[p_device_index];
@@ -528,11 +523,6 @@ VkQueueFamilyProperties ContextDriverVulkan::queue_family_get(uint32_t p_device_
 uint32_t ContextDriverVulkan::queue_family_get_count(uint32_t p_device_index) const
 {
     return static_cast<uint32_t>(device_queue_families[p_device_index].properties.size());
-}
-
-const ContextDriverVulkan::Functions& ContextDriverVulkan::functions_get() const
-{
-    return functions;
 }
 
 }

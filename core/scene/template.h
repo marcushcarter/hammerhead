@@ -64,7 +64,6 @@ void template_refresh(Scene& r_world, Guid p_template, Template* p_old, Template
 Entity template_spawn(Scene& r_world, Template& r_template, Entity p_parent, const TransformComponent& p_transform);
 
 uint64_t template_overrides(Scene& r_world, Entity p_entity, Template& r_template);
-bool template_instance_overridden(Scene& r_world, Entity p_root, Template& r_template);
 void template_overridden_fields(Scene& r_world, Entity p_entity, Template& r_template, uint32_t p_component, std::vector<std::string>& r_fields);
 void template_revert_component(Scene& r_world, Entity p_entity, Template& r_template, uint32_t p_component);
 void template_revert_entity(Scene& r_world, Entity p_entity, Template& r_template);

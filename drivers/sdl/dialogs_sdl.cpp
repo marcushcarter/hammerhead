@@ -74,12 +74,6 @@ static int _show_message(const wchar_t* p_title, const wchar_t* p_heading, const
 /**** FILES ****/
 /***************/
 
-std::filesystem::path SDLDialogs::save_file(const std::vector<Filter>& p_filters)
-{
-    const std::vector<std::filesystem::path> paths = _show_files(SDL_FILEDIALOG_SAVEFILE, p_filters, nullptr, nullptr, false);
-    return paths.empty() ? std::filesystem::path{} : paths.front();
-}
-
 std::filesystem::path SDLDialogs::open_file(const std::vector<Filter>& p_filters)
 {
     const std::vector<std::filesystem::path> paths = _show_files(SDL_FILEDIALOG_OPENFILE, p_filters, nullptr, nullptr, false);

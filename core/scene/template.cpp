@@ -468,19 +468,6 @@ uint64_t template_overrides(Scene& r_world, Entity p_entity, Template& r_templat
     return mask;
 }
 
-bool template_instance_overridden(Scene& r_world, Entity p_root, Template& r_template)
-{
-    if (template_overrides(r_world, p_root, r_template)) return true;
-    const Guid instance = _guid(r_world, p_root);
-    std::vector<Entity> parts;
-    _instance_parts(r_world, instance, parts);
-    if (parts.size() + 1 != r_template.entities.size()) return true;
-    for (const Entity e : parts) {
-        if (template_overrides(r_world, e, r_template)) return true;
-    }
-    return false;
-}
-
 void template_overridden_fields(Scene& r_world, Entity p_entity, Template& r_template, uint32_t p_component, std::vector<std::string>& r_fields)
 {
     r_fields.clear();

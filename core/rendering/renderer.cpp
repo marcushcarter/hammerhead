@@ -134,7 +134,6 @@ void Renderer::shutdown()
     while (!views.empty()) view_destroy(*views.back());
 
     main_view.graph.shutdown();
-    _view_collect_hiz(main_view, true);
 
     _view_destroy_buffers(main_view);
     _view_destroy_hiz(main_view);
@@ -197,19 +196,6 @@ void Renderer::_view_destroy_hiz(RenderView& r_view)
     r_view.hiz_pyramid = {};
 }
 
-void Renderer::_view_collect_hiz(RenderView& r_view, bool p_all)
-{
-    for (size_t i = 0; i < r_view.hiz_retired.size();) {
-        if (p_all || frame_number >= r_view.hiz_retired[i].first + frame_count) {
-            dd->image_free(r_view.hiz_retired[i].second);
-            r_view.hiz_retired[i] = std::move(r_view.hiz_retired.back());
-            r_view.hiz_retired.pop_back();
-        } else {
-            ++i;
-        }
-    }
-}
-
 static void _internal_size(const drivers::UpscalerSdks& p_upscalers, const RenderView& p_view, uint32_t p_width, uint32_t p_height, uint32_t& r_width, uint32_t& r_height)
 {
     if (p_view.upscaler != drivers::Upscaler::OFF && p_upscalers.render_size(p_view.upscaler, p_view.upscale_quality, p_width, p_height, r_width, r_height)) return;
@@ -243,8 +229,7 @@ Error Renderer::_view_set_size(RenderView& r_view, uint32_t p_width, uint32_t p_
     Error err = r_view.graph.set_size(w, h);
     ERR_FAIL_COND_V(err != OK, err);
 
-    if (r_view.hiz_pyramid.image) r_view.hiz_retired.emplace_back(frame_number, std::move(r_view.hiz_pyramid));
-    r_view.hiz_pyramid = {};
+    dd->retire(r_view.hiz_pyramid);
     _view_create_hiz(r_view);
 
     return OK;
@@ -705,6 +690,7 @@ Error Renderer::acquire_frame()
     cpu.zone_end();
     if (err != OK) main_view.graph.breadcrumb_report();
     ERR_FAIL_COND_V(err != OK, err);
+    dd->retired_collect(frame_number);
     main_view.graph.gpu_profiler.frame_submitted(current_frame, submit_ticks[current_frame]);
     for (RenderView* v : views) v->graph.gpu_profiler.frame_submitted(current_frame, submit_ticks[current_frame]);
     _gpu_time_read();
@@ -757,8 +743,6 @@ Error Renderer::begin_frame(const Scene& p_world, bool p_scene)
     resources.textures.begin_frame(frame_number, current_frame);
     cpu.zone_end();
     cpu.zone_begin("Materials");
-    resources.particle_programs.begin_frame(frame_number);
-    resources.materials.begin_frame(frame_number);
     resources.materials.resolve(resources.textures);
     resources.materials.upload(current_frame);
     cpu.zone_end();
@@ -789,8 +773,6 @@ Error Renderer::begin_frame(const Scene& p_world, bool p_scene)
 void Renderer::_view_begin(RenderView& r_view, const Scene& p_world)
 {
     CpuProfiler& cpu = cpu_profiler();
-    _view_collect_hiz(r_view, false);
-
     if (&p_world != r_view._last_scene) {
         _view_reset(r_view);
         r_view._last_scene = &p_world;
@@ -850,7 +832,6 @@ void Renderer::view_destroy(RenderView& r_view)
 
     dd->device_wait_idle();
     r_view.graph.shutdown();
-    _view_collect_hiz(r_view, true);
     _view_destroy_buffers(r_view);
     _view_destroy_hiz(r_view);
     r_view.width = 0;

@@ -188,12 +188,6 @@ void JobSystem::_background_thread(uint32_t p_index)
     }
 }
 
-uint32_t JobSystem::thread_index() const
-{
-    const Worker* w = _worker();
-    return w ? w->index : ANY_THREAD;
-}
-
 void JobSystem::_counter_add(JobCounter* r_counter, uint32_t p_count)
 {
     if (r_counter) r_counter->value.fetch_add(p_count, std::memory_order_acq_rel);

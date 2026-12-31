@@ -67,20 +67,6 @@ vec3 TerrainSource::origin() const
     return vec3(-0.5f * (float)(header.samples_x - 1) * header.spacing, 0.0f, -0.5f * (float)(header.samples_y - 1) * header.spacing);
 }
 
-float TerrainSource::coarse_height(float p_sample_x, float p_sample_y) const
-{
-    if (coarse.empty()) return 0.0f;
-    const float fx = std::clamp(p_sample_x / (float)header.coarse_step, 0.0f, (float)(header.coarse_w - 1));
-    const float fy = std::clamp(p_sample_y / (float)header.coarse_step, 0.0f, (float)(header.coarse_h - 1));
-    const uint32_t x0 = std::min((uint32_t)fx, header.coarse_w - 2);
-    const uint32_t y0 = std::min((uint32_t)fy, header.coarse_h - 2);
-    const float tx = fx - (float)x0;
-    const float ty = fy - (float)y0;
-    const auto at = [&](uint32_t x, uint32_t y) { return (float)coarse[(size_t)y * header.coarse_w + x]; };
-    const float h = (at(x0, y0) * (1.0f - tx) + at(x0 + 1, y0) * tx) * (1.0f - ty) + (at(x0, y0 + 1) * (1.0f - tx) + at(x0 + 1, y0 + 1) * tx) * ty;
-    return header.height_min + h * height_scale();
-}
-
 void TerrainSource::node_range(uint32_t p_tile, uint32_t p_level, uint32_t p_i, uint32_t p_j, float& r_min, float& r_max) const
 {
     const uint16_t* node = bounds.data() + 2 * ((size_t)p_tile * header.bounds_nodes + bounds_level_base[p_level] + p_j * (1u << p_level) + p_i);

@@ -309,32 +309,10 @@ void UiStyle::_build_components()
     asset_browser.list_icon_scale = 0.62f;
 
     profiler.lane_gap = space.xs;
-    profiler.section_height = 18.0f;
-    profiler.pass_height = 22.0f;
-    profiler.barrier_height = space.lg;
-    profiler.draw_height = 14.0f;
-    profiler.bar_inset = stroke.hairline;
-    profiler.bar_rounding = radius.sm;
     profiler.label_pad = space.sm;
     profiler.label_min_width = space.md;
-    profiler.ruler_text_pad = space.xs;
-    profiler.status_pad = ImVec2(space.xxs, stroke.hairline);
-    profiler.cursor_stroke = stroke.hairline;
-    profiler.side_panel_ratio = 0.2f;
-    profiler.plot_aspect = 2.0f / 3.0f;
     profiler.lane_header_height = 16.0f;
     profiler.zone_height = 18.0f;
-    profiler.section_gap = space.lg;
-    profiler.marker_stroke = stroke.hairline;
-
-    data_table.column_xs = 50.0f;
-    data_table.column_sm = 60.0f;
-    data_table.column_md = 70.0f;
-    data_table.column_lg = 90.0f;
-    data_table.button_width = 70.0f;
-    data_table.bar_rounding = radius.sm;
-    data_table.block_gap = space.sm;
-
 
     gizmo.arrow_ratio = 0.22f;
     gizmo.ring_scale = 0.63f;
@@ -422,7 +400,6 @@ void UiStyle::_build_colors()
     color.danger_strong = ui_hex(0xc42b1cff);
     color.danger_soft = ImGui::GetColorU32(ui_hex4_over(0xe6000066, p.BACK));
     color.danger_soft_active = ImGui::GetColorU32(ui_hex4_over(0xe60000a0, p.BACK));
-    color.notice = ui_hex(0xcc7529ff);
     color.favorite = ui_hex(0xffb400ff);
     color.folder = ui_hex(p.ICON_FOLDER);
     color.asset_mesh = IM_COL32(64, 196, 196, 255);
@@ -471,14 +448,8 @@ void UiStyle::_build_colors()
 
     color.viz_neutral = IM_COL32(179, 179, 179, 255);
     color.viz_barrier = IM_COL32(90, 130, 180, 220);
-    color.viz_hovered = color.danger;
     color.viz_cursor = IM_COL32(255, 255, 255, 120);
-    color.viz_stripe_even = ui_hex_over(p.ROW_ALTERNATE, p.BACK);
-    color.viz_stripe_odd = ui_hex(p.BACK);
     color.viz_label = IM_COL32(220, 220, 220, 180);
-    color.viz_ok = IM_COL32(88, 180, 120, 255);
-    color.viz_warn = color.warning;
-    color.viz_full = color.danger;
     color.viz_wait = IM_COL32(110, 110, 110, 90);
     color.viz_frame_marker = IM_COL32(120, 150, 255, 200);
     color.viz_submit = color.warning;

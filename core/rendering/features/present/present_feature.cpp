@@ -68,25 +68,13 @@ void PresentFeature::destroy_resources()
 {
     ctx->dd->pipeline_free(blit_pipe);
     blit_pipe = {};
-    for (auto& r : retired) ctx->dd->pipeline_free(r.second);
-    retired.clear();
 }
 
 void PresentFeature::build(RenderGraph& g)
 {
-    for (size_t i = 0; i < retired.size();) {
-        if (g.epoch >= retired[i].first + g.frame_count) {
-            ctx->dd->pipeline_free(retired[i].second);
-            retired[i] = retired.back();
-            retired.pop_back();
-        } else {
-            ++i;
-        }
-    }
     if (!enabled) return;
     if (blit_format != ctx->dd->swapchain.format) {
-        retired.emplace_back(g.epoch, blit_pipe);
-        blit_pipe = {};
+        ctx->dd->retire(blit_pipe);
         _create_blit_pipeline();
     }
     g.add(&present_pass);

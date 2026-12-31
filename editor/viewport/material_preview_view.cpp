@@ -37,7 +37,7 @@ Error MaterialPreviewView::set_mesh(EditorContext& ctx, PreviewShape p_shape, co
         return FAILED;
     }
     const size_t i = (size_t)p_shape;
-    if (meshes[i].buffer) _retired.push_back({ {}, meshes[i], ctx.renderer->frame_number });
+    dd.retire(meshes[i]);
     meshes[i] = buffer;
     _node_counts[i] = (uint32_t)p_mesh.nodes.size();
     _triangle_counts[i] = (uint32_t)p_mesh.triangles.size();
@@ -74,18 +74,7 @@ void MaterialPreviewView::_retire_image(EditorContext& ctx)
 {
     if (!image.image) return;
     ctx.imgui->texture_cache.retire(image.image_view, ctx.renderer->frame_number, ctx.renderer->frame_count);
-    _retired.push_back({ std::move(image), {}, ctx.renderer->frame_number });
-    image = {};
-}
-
-void MaterialPreviewView::_collect(EditorContext& ctx, bool p_all)
-{
-    std::erase_if(_retired, [&](Retired& r_retired) {
-        if (!p_all && ctx.renderer->frame_number < r_retired.frame + ctx.renderer->frame_count) return false;
-        if (r_retired.image.image) ctx.renderer->dd->image_free(r_retired.image);
-        if (r_retired.buffer.buffer) ctx.renderer->dd->buffer_free(r_retired.buffer);
-        return true;
-    });
+    ctx.renderer->dd->retire(image);
 }
 
 Error MaterialPreviewView::_resize(EditorContext& ctx, uint32_t p_width, uint32_t p_height)
@@ -126,7 +115,6 @@ void MaterialPreviewView::draw(EditorContext& ctx, Guid p_material, PreviewShape
     dl->AddRectFilled(p_min, p_max, ui.color.viewport_back, ui.radius.md);
     const ImVec2 size(p_max.x - p_min.x, p_max.y - p_min.y);
     if (size.x < 2.0f || size.y < 2.0f || !ctx.renderer || !has_mesh(p_shape)) return;
-    _collect(ctx, false);
     if (_ensure(ctx) != Error::OK) return;
 
     Renderer& r = *ctx.renderer;
@@ -169,12 +157,7 @@ void MaterialPreviewView::destroy(EditorContext& ctx)
     _latest = {};
     if (!ctx.renderer) return;
     _retire_image(ctx);
-    for (drivers::DeviceDriverVulkan::Buffer& b : meshes) {
-        if (b.buffer) _retired.push_back({ {}, b, 0 });
-        b = {};
-    }
-    ctx.renderer->dd->device_wait_idle();
-    _collect(ctx, true);
+    for (drivers::DeviceDriverVulkan::Buffer& b : meshes) ctx.renderer->dd->retire(b);
 }
 
 }

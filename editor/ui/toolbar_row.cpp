@@ -205,12 +205,6 @@ bool ToolbarRow::menu(const char* p_label, bool p_enabled)
     return true;
 }
 
-void ToolbarRow::end_menu()
-{
-    ImGui::EndPopup();
-    ui_menu_pop_style();
-}
-
 bool ToolbarRow::dropdown(const char* p_id, const char* p_preview, float p_width)
 {
     const UiStyle& ui = ui_style();

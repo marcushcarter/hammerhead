@@ -211,7 +211,6 @@ struct UiStyle
         ImU32 danger_strong;
         ImU32 danger_soft;
         ImU32 danger_soft_active;
-        ImU32 notice;
         ImU32 favorite;
         ImU32 folder;
         ImU32 asset_mesh;
@@ -260,14 +259,8 @@ struct UiStyle
 
         ImU32 viz_neutral;
         ImU32 viz_barrier;
-        ImU32 viz_hovered;
         ImU32 viz_cursor;
-        ImU32 viz_stripe_even;
-        ImU32 viz_stripe_odd;
         ImU32 viz_label;
-        ImU32 viz_ok;
-        ImU32 viz_warn;
-        ImU32 viz_full;
         ImU32 viz_wait;
         ImU32 viz_frame_marker;
         ImU32 viz_submit;
@@ -551,33 +544,10 @@ struct UiStyle
 
     struct Profiler {
         float lane_gap;
-        float section_height;
-        float pass_height;
-        float barrier_height;
-        float draw_height;
-        float bar_inset;
-        float bar_rounding;
         float label_pad;
         float label_min_width;
-        float ruler_text_pad;
-        ImVec2 status_pad;
-        float cursor_stroke;
-        float side_panel_ratio;
-        float plot_aspect;
         float lane_header_height;
         float zone_height;
-        float section_gap;
-        float marker_stroke;
-    };
-
-    struct DataTable {
-        float column_xs;
-        float column_sm;
-        float column_md;
-        float column_lg;
-        float button_width;
-        float bar_rounding;
-        float block_gap;
     };
 
     struct Gizmo {
@@ -631,7 +601,6 @@ struct UiStyle
     ImportDialog import_dialog;
     AssetBrowser asset_browser;
     Profiler profiler;
-    DataTable data_table;
     Gizmo gizmo;
 
     void build();

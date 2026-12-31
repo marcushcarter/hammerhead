@@ -421,8 +421,8 @@ void GeometryPool::_release(const MeshRanges& p_r)
 void GeometryPool::_retire_buffer(Buffer& r_buffer)
 {
     if (!r_buffer.buffer) return;
-    _retired_buffers.push_back({ frame_number, r_buffer });
-    r_buffer = {};
+    _retired_bytes.push_back({ frame_number, r_buffer.capacity });
+    dd->retire(r_buffer);
 }
 
 void GeometryPool::_collect(uint64_t p_frame_number)
@@ -444,19 +444,14 @@ void GeometryPool::_collect(uint64_t p_frame_number)
         _retired_pages[i] = _retired_pages.back();
         _retired_pages.pop_back();
     }
-    for (size_t i = 0; i < _retired_buffers.size();) {
-        if (_retired_buffers[i].frame + frame_count > p_frame_number) { i++; continue; }
-        dd->buffer_free(_retired_buffers[i].buffer);
-        _retired_buffers[i] = _retired_buffers.back();
-        _retired_buffers.pop_back();
-    }
+    std::erase_if(_retired_bytes, [&](const RetiredBytes& r) { return p_frame_number >= r.frame + frame_count; });
 }
 
 VkDeviceSize GeometryPool::_resident_bytes() const
 {
     VkDeviceSize total = 0;
     for (const Arena& a : arenas) total += a.buffer.capacity;
-    for (const RetiredBuffer& r : _retired_buffers) total += r.buffer.capacity;
+    for (const RetiredBytes& r : _retired_bytes) total += r.bytes;
     return total;
 }
 
@@ -469,8 +464,7 @@ void GeometryPool::free()
         a.buffer = {};
         a.capacity = 0;
     }
-    for (RetiredBuffer& r : _retired_buffers) dd->buffer_free(r.buffer);
-    _retired_buffers.clear();
+    _retired_bytes.clear();
     clear();
 }
 

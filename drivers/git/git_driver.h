@@ -136,7 +136,6 @@ struct GitDriver
     bool branch_rename(const std::string& p_old, const std::string& p_new);
     bool branch_delete(const std::string& p_name);
 
-    bool commit_now(const std::string& p_message);
     bool go_to_now(const std::string& p_hash);
     bool discard_now();
     bool download_now();

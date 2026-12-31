@@ -146,13 +146,6 @@ void DebugDraw::box(const mat4& p_transform, const vec3& p_half_extents, const S
     for (const auto& e : EDGES) _push(c[e[0]], c[e[1]], p_style.color, flags, p_style.duration);
 }
 
-void DebugDraw::aabb(const vec3& p_min, const vec3& p_max, const Style& p_style)
-{
-    mat4 xf(1.0f);
-    xf[3] = vec4((p_min + p_max) * 0.5f, 1.0f);
-    box(xf, (p_max - p_min) * 0.5f, p_style);
-}
-
 void DebugDraw::circle(const vec3& p_center, const vec3& p_normal, float p_radius, const Style& p_style)
 {
     vec3 u, v;
@@ -212,26 +205,6 @@ void DebugDraw::arrow(const vec3& p_from, const vec3& p_to, const Style& p_style
     _push(p_to, base - u * spread, p_style.color, flags, p_style.duration);
     _push(p_to, base + v * spread, p_style.color, flags, p_style.duration);
     _push(p_to, base - v * spread, p_style.color, flags, p_style.duration);
-}
-
-void DebugDraw::arrow_facing(const vec3& p_from, const vec3& p_to, const vec3& p_eye, const Style& p_style)
-{
-    const vec3 axis = p_to - p_from;
-    const float len = length(axis);
-    const uint32_t flags = _flags(p_style);
-    std::lock_guard lock(mutex);
-    _push(p_from, p_to, p_style.color, flags, p_style.duration);
-    if (len < 1e-6f) return;
-    const vec3 d = axis / len;
-    vec3 side = cross(d, p_to - p_eye);
-    const float side_len = length(side);
-    if (side_len < 1e-6f) return;
-    side /= side_len;
-    const float head = len * 0.2f;
-    const vec3 base = p_to - d * head;
-    const float spread = head * 0.4f;
-    _push(p_to, base + side * spread, p_style.color, flags, p_style.duration);
-    _push(p_to, base - side * spread, p_style.color, flags, p_style.duration);
 }
 
 void DebugDraw::axes(const mat4& p_transform, float p_size, const Style& p_style)

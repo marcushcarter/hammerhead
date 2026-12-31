@@ -113,7 +113,6 @@ struct WindowDriverSDL
     void window_loading_end(Window& r_window);
     void window_hide(Window& r_window);
     void window_set_cloaked(Window& r_window, bool p_cloaked);
-    void window_focus(Window& r_window);
     void window_request_close(Window& r_window);
     void window_cancel_close(Window& r_window);
 
@@ -122,8 +121,6 @@ struct WindowDriverSDL
     Error window_set_title(Window& r_window, std::string_view p_title);
     Error window_set_titlebar_color(Window& r_window, uint32_t p_color);
     void window_set_size(Window& r_window, int w, int h);
-    void window_set_minimum_size(Window& r_window, int w, int h);
-    void window_minimize(Window& r_window);
     void window_set_grab_cursor(Window& r_window, bool p_enabled);
     static void window_toggle_maximize(Window& r_window);
     void window_set_fullscreen(Window& r_window, Fullscreen p_mode, SDL_DisplayID p_monitor = 0);
@@ -134,7 +131,6 @@ struct WindowDriverSDL
     bool window_is_minimized(const Window& p_window) const;
     bool window_is_focused(const Window& p_window) const;
     bool window_is_visible(const Window& p_window) const;
-    bool window_has_custom_titlebar(const Window& p_window) const;
     uint32_t window_refresh_rate(const Window& p_window) const;
     bool window_consume_focus_gained(Window& r_window);
     bool window_consume_resized(Window& r_window);

@@ -145,13 +145,6 @@ void TerrainCache::_compute_ranges()
     for (uint32_t l = 0; l < TERRAIN_LEVELS; l++) ranges[l] = base * (float)(1u << l);
 }
 
-void TerrainCache::set_lod_range_scale(float p_scale)
-{
-    if (p_scale == lod_range_scale) return;
-    lod_range_scale = p_scale;
-    if (source.valid()) _compute_ranges();
-}
-
 void TerrainCache::_deactivate()
 {
     frozen = false;

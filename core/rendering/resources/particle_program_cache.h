@@ -18,21 +18,12 @@ struct ParticleProgramCache
         bool built = false;
     };
 
-    struct Retired {
-        uint64_t frame = 0;
-        drivers::DeviceDriverVulkan::Pipeline pipeline;
-    };
-
     drivers::DeviceDriverVulkan* dd = nullptr;
-    uint32_t frame_count = 1;
-    uint64_t frame = 0;
     std::unordered_map<Guid, Entry> entries;
-    std::vector<Retired> retired;
 
-    void initialize(drivers::DeviceDriverVulkan& r_dd, uint32_t p_frame_count);
+    void initialize(drivers::DeviceDriverVulkan& r_dd);
     void shutdown();
     void clear();
-    void begin_frame(uint64_t p_frame);
 
     void load(Guid p_guid, const std::filesystem::path& p_path);
     void set(Guid p_guid, ParticleProgram p_program);

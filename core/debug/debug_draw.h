@@ -76,12 +76,10 @@ struct DebugDraw
     void point(const vec3& p_position, float p_radius_px, const Style& p_style = {});
     void square(const vec3& p_position, float p_size_px, const Style& p_style = {});
     void box(const mat4& p_transform, const vec3& p_half_extents, const Style& p_style = {});
-    void aabb(const vec3& p_min, const vec3& p_max, const Style& p_style = {});
     void circle(const vec3& p_center, const vec3& p_normal, float p_radius, const Style& p_style = {});
     void sphere(const vec3& p_center, float p_radius, const Style& p_style = {});
     void capsule(const vec3& p_a, const vec3& p_b, float p_radius, const Style& p_style = {});
     void arrow(const vec3& p_from, const vec3& p_to, const Style& p_style = {});
-    void arrow_facing(const vec3& p_from, const vec3& p_to, const vec3& p_eye, const Style& p_style = {});
     void axes(const mat4& p_transform, float p_size, const Style& p_style = {});
 
     void consume(std::vector<DebugLine>& r_out, float p_dt);

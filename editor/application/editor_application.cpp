@@ -338,7 +338,6 @@ void EditorApplication::on_update(float p_dt)
         cpu.zone_end();
         settings_detect_support(dd);
         _apply_game_settings();
-        texture_viewer.collect(ctx.renderer->frame_number, ctx.renderer->frame_count);
         cpu.zone_begin("Dialogs");
         import_dialog.draw(ctx);
         references_dialog.draw(ctx);
@@ -579,8 +578,6 @@ static const char* _document_kind_name(DocumentKind p_kind)
         case DocumentKind::MESH: return "mesh";
         case DocumentKind::ANIMATION: return "animation";
         case DocumentKind::VERSION_CONTROL: return "version_control";
-        case DocumentKind::GPU_PROFILER: return "gpu_profiler";
-        case DocumentKind::MEMORY: return "memory";
         case DocumentKind::PARTICLE: return "particle";
         case DocumentKind::HUMAN: return "human";
     }
@@ -589,7 +586,7 @@ static const char* _document_kind_name(DocumentKind p_kind)
 
 static bool _document_kind_from_string(const std::string& p_name, DocumentKind& r_kind)
 {
-    static constexpr DocumentKind ALL[] = { DocumentKind::EDITOR_SETTINGS, DocumentKind::PROJECT_SETTINGS, DocumentKind::MATERIAL, DocumentKind::MESH, DocumentKind::ANIMATION, DocumentKind::VERSION_CONTROL, DocumentKind::GPU_PROFILER, DocumentKind::MEMORY, DocumentKind::PARTICLE, DocumentKind::HUMAN };
+    static constexpr DocumentKind ALL[] = { DocumentKind::EDITOR_SETTINGS, DocumentKind::PROJECT_SETTINGS, DocumentKind::MATERIAL, DocumentKind::MESH, DocumentKind::ANIMATION, DocumentKind::VERSION_CONTROL, DocumentKind::PARTICLE, DocumentKind::HUMAN };
     for (DocumentKind k : ALL) {
         if (p_name != _document_kind_name(k)) continue;
         r_kind = k;

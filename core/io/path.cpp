@@ -25,7 +25,6 @@ static std::filesystem::path _known_folder(const KNOWNFOLDERID& p_id, std::wstri
 }
 
 std::filesystem::path Paths::local_data(std::wstring_view p_subpath) { return _known_folder(FOLDERID_LocalAppData, p_subpath); }
-std::filesystem::path Paths::local_low_data(std::wstring_view p_subpath) { return _known_folder(FOLDERID_LocalAppDataLow, p_subpath); }
 std::filesystem::path Paths::roaming_data(std::wstring_view p_subpath) { return _known_folder(FOLDERID_RoamingAppData, p_subpath); }
 
 std::filesystem::path Paths::pipeline_cache() { return local_data(L"pipeline_cache"); }
@@ -38,16 +37,6 @@ std::filesystem::path Paths::executable_dir()
     DWORD n = GetModuleFileNameW(nullptr, buf, MAX_PATH);
     if (n == 0 || n == MAX_PATH) return {};
     return std::filesystem::path(buf).parent_path();
-}
-
-Error Paths::set_hidden(const std::filesystem::path& p_path, bool p_hidden)
-{
-    using enum Error;
-    DWORD attrs = GetFileAttributesW(p_path.c_str());
-    if (attrs == INVALID_FILE_ATTRIBUTES) return FAILED;
-    DWORD next = p_hidden ? (attrs | FILE_ATTRIBUTE_HIDDEN) : (attrs & ~FILE_ATTRIBUTE_HIDDEN);
-    if (next == attrs) return OK;
-    return SetFileAttributesW(p_path.c_str(), next) ? OK : FAILED;
 }
 
 static bool _select_in_open_explorer(const std::filesystem::path& p_dir, const std::filesystem::path& p_file)
@@ -191,20 +180,6 @@ bool Paths::is_under(const std::filesystem::path& p_path, const std::filesystem:
     auto bb = p_base.begin();
     for (; bb != p_base.end(); ++bb, ++pb) if (pb == p_path.end() || *pb != *bb) return false;
     return true;
-}
-
-bool Paths::has_subdir(const std::filesystem::path& p_path)
-{
-    std::error_code ec;
-    for (const auto& e : std::filesystem::directory_iterator(p_path, ec)) if (e.is_directory(ec)) return true;
-    return false;
-}
-
-void Paths::gather_subdirs(const std::filesystem::path& p_path, std::vector<std::filesystem::path>& p_out)
-{
-    std::error_code ec;
-    for (const auto& e : std::filesystem::directory_iterator(p_path, ec)) if (e.is_directory(ec)) p_out.push_back(e.path());
-    std::sort(p_out.begin(), p_out.end());
 }
 
 }

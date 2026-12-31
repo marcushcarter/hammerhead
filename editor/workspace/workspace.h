@@ -12,9 +12,7 @@
 #include <editor/modes/editor_mode.h>
 #include <editor/workspace/editor_tab.h>
 #include <editor/workspace/viewport_panel.h>
-#include <editor/tools/gpu_profiler_panel.h>
 #include <editor/tools/graph_view_panel.h>
-#include <editor/tools/memory_panel.h>
 #include <editor/tools/script_editor/script_editor_panel.h>
 #include <editor/tools/tool_panel.h>
 #include <memory>
@@ -43,8 +41,6 @@ struct Workspace
     ScriptEditorPanel script_editor;
     EditorTab editor_tab{ *this };
     ParticleScriptCompiler particle_scripts;
-    GpuProfilerPanel gpu_profiler;
-    MemoryPanel memory;
     std::unique_ptr<ToolPanel> version_control;
     std::unique_ptr<ToolPanel> editor_settings;
     std::unique_ptr<ToolPanel> project_settings;

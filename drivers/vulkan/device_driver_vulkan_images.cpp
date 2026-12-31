@@ -189,46 +189,6 @@ void DeviceDriverVulkan::image_free(Image& r_image)
     r_image.state = {};
 }
 
-void DeviceDriverVulkan::image_clear(Image& r_image, const VkClearColorValue& p_color)
-{
-    CommandPool pool = command_pool_create(cd->graphics_queue_family, VK_COMMAND_BUFFER_LEVEL_PRIMARY);
-    VkCommandBuffer cmd = command_buffer_create(pool);
-    command_buffer_begin(cmd, VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT);
-
-    VkImageSubresourceRange range{};
-    range.aspectMask = (VkImageAspectFlags)r_image.aspect;
-    range.baseMipLevel = 0;
-    range.levelCount = r_image.mip_levels;
-    range.baseArrayLayer = 0;
-    range.layerCount = r_image.layers;
-
-    VkImageMemoryBarrier2 to_dst{ VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2 };
-    to_dst.srcStageMask = VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT;
-    to_dst.srcAccessMask = 0;
-    to_dst.dstStageMask = VK_PIPELINE_STAGE_2_CLEAR_BIT;
-    to_dst.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-    to_dst.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-    to_dst.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    to_dst.image = r_image.image;
-    to_dst.subresourceRange = range;
-
-    VkDependencyInfo dep{ VK_STRUCTURE_TYPE_DEPENDENCY_INFO };
-    dep.imageMemoryBarrierCount = 1;
-    dep.pImageMemoryBarriers = &to_dst;
-    vkCmdPipelineBarrier2(cmd, &dep);
-
-    vkCmdClearColorImage(cmd, r_image.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &p_color, 1, &range);
-
-    command_buffer_end(cmd);
-
-    upload_submit(cmd);
-    command_pool_free(pool);
-
-    r_image.state.layout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
-    r_image.state.stage = VK_PIPELINE_STAGE_2_CLEAR_BIT;
-    r_image.state.access = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-}
-
 DeviceDriverVulkan::Image DeviceDriverVulkan::image_create_texture(const void* p_rgba, uint32_t p_width, uint32_t p_height, const char* p_name)
 {
     return image_create_volume(p_rgba, VK_FORMAT_R8G8B8A8_UNORM, 4, p_width, p_height, 1, p_name);

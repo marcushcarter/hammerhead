@@ -131,12 +131,11 @@ void UpscaleFeature::_create_taa_pass()
     };
 }
 
-void UpscaleFeature::_history_fit(RenderGraph& g, uint32_t p_width, uint32_t p_height)
+void UpscaleFeature::_history_fit(uint32_t p_width, uint32_t p_height)
 {
     if (history[0].image && history[0].extent.width == p_width && history[0].extent.height == p_height) return;
     for (drivers::DeviceDriverVulkan::Image& img : history) {
-        if (img.image) retired.emplace_back(g.epoch, std::move(img));
-        img = {};
+        ctx->dd->retire(img);
         drivers::DeviceDriverVulkan::ImageCreateInfo ci{};
         ci.name = "taa_history";
         ci.format = VK_FORMAT_R16G16B16A16_SFLOAT;
@@ -148,19 +147,6 @@ void UpscaleFeature::_history_fit(RenderGraph& g, uint32_t p_width, uint32_t p_h
         img = ctx->dd->image_create_dedicated(ci, { p_width, p_height });
     }
     history_written = false;
-}
-
-void UpscaleFeature::_collect(uint64_t p_epoch, bool p_all)
-{
-    for (size_t i = 0; i < retired.size();) {
-        if (p_all || p_epoch >= retired[i].first + ctx->view->graph.frame_count) {
-            ctx->dd->image_free(retired[i].second);
-            retired[i] = std::move(retired.back());
-            retired.pop_back();
-        } else {
-            ++i;
-        }
-    }
 }
 
 Error UpscaleFeature::create_resources()
@@ -189,7 +175,6 @@ void UpscaleFeature::destroy_resources()
     taa_pipe = {};
     ctx->dd->pipeline_free(taa_native_pipe);
     taa_native_pipe = {};
-    _collect(0, true);
     for (drivers::DeviceDriverVulkan::Image& img : history) {
         if (img.image) ctx->dd->image_free(img);
         img = {};
@@ -213,8 +198,7 @@ void UpscaleFeature::build(RenderGraph& g)
         return;
     }
 
-    _collect(g.epoch, false);
-    _history_fit(g, f.output_width, f.output_height);
+    _history_fit(f.output_width, f.output_height);
     if (!history[0].image || !history[1].image || !taa_pipe.pipeline || !taa_native_pipe.pipeline) {
         history_written = false;
         return;

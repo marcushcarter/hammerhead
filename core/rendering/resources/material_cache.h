@@ -22,14 +22,7 @@ struct MaterialCache
         uint32_t index = MATERIAL_DEFAULT;
     };
 
-    struct Retired {
-        uint64_t frame = 0;
-        drivers::DeviceDriverVulkan::Buffer buffer;
-    };
-
     drivers::DeviceDriverVulkan* dd = nullptr;
-    uint32_t frame_count = 1;
-    uint64_t frame_number = 0;
     uint64_t version = 0;
     uint64_t layout_version = 0;
     uint64_t content_version = 0;
@@ -43,12 +36,10 @@ struct MaterialCache
     std::vector<GPUMaterial> materials;
     std::vector<uint8_t> bins;
     std::vector<uint32_t> free_slots;
-    std::vector<Retired> _retired;
     std::unordered_map<Guid, Entry> by_guid;
 
     Error initialize(drivers::DeviceDriverVulkan& r_dd, uint32_t p_frame_count);
     void shutdown();
-    void begin_frame(uint64_t p_frame_number);
 
     void unload(Guid p_guid);
     Error set(const MaterialAsset& p_material);

@@ -18,32 +18,6 @@ ShapeFields shape_fields(CollisionShapeType p_kind)
     }
 }
 
-CollisionShapeType shape_kind(CollisionType p_type)
-{
-    switch (p_type) {
-        case CollisionType::SPHERE: return CollisionShapeType::SPHERE;
-        case CollisionType::CAPSULE: return CollisionShapeType::CAPSULE;
-        case CollisionType::CYLINDER: return CollisionShapeType::CYLINDER;
-        case CollisionType::TAPERED_CYLINDER: return CollisionShapeType::TAPERED_CYLINDER;
-        case CollisionType::TAPERED_CAPSULE: return CollisionShapeType::TAPERED_CAPSULE;
-        case CollisionType::WEDGE: return CollisionShapeType::WEDGE;
-        default: return CollisionShapeType::BOX;
-    }
-}
-
-CollisionType shape_collision_type(CollisionShapeType p_kind)
-{
-    switch (p_kind) {
-        case CollisionShapeType::SPHERE: return CollisionType::SPHERE;
-        case CollisionShapeType::CAPSULE: return CollisionType::CAPSULE;
-        case CollisionShapeType::CYLINDER: return CollisionType::CYLINDER;
-        case CollisionShapeType::TAPERED_CYLINDER: return CollisionType::TAPERED_CYLINDER;
-        case CollisionShapeType::TAPERED_CAPSULE: return CollisionType::TAPERED_CAPSULE;
-        case CollisionShapeType::WEDGE: return CollisionType::WEDGE;
-        default: return CollisionType::BOX;
-    }
-}
-
 TransformGizmo::Frame ShapeGizmo::frame(const Camera& p_camera, ImVec2 p_pos, ImVec2 p_size)
 {
     const mat4 proj = p_camera.proj(p_size.x / std::max(p_size.y, 1.0f));

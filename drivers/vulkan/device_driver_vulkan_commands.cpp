@@ -114,19 +114,9 @@ void DeviceDriverVulkan::command_render_draw(VkCommandBuffer p_cmd, uint32_t p_v
     vkCmdDraw(p_cmd, p_vertex_count, p_instance_count, p_base_vertex, p_first_instance);
 }
 
-void DeviceDriverVulkan::command_render_draw_indexed(VkCommandBuffer p_cmd, uint32_t p_index_count, uint32_t p_instance_count, uint32_t p_first_index, int32_t p_vertex_offset, uint32_t p_first_instance)
-{
-    vkCmdDrawIndexed(p_cmd, p_index_count, p_instance_count, p_first_index, p_vertex_offset, p_first_instance);
-}
-
 void DeviceDriverVulkan::command_render_draw_indexed_indirect(VkCommandBuffer p_cmd, const Buffer& p_indirect_buffer, uint64_t p_offset, uint32_t p_draw_count, uint32_t p_stride)
 {
     vkCmdDrawIndexedIndirect(p_cmd, p_indirect_buffer.buffer, p_offset, p_draw_count, p_stride);
-}
-
-void DeviceDriverVulkan::command_render_draw_indexed_indirect_count(VkCommandBuffer p_cmd, const Buffer& p_indirect_buffer, uint64_t p_offset, const Buffer& p_count_buffer, uint64_t p_count_buffer_offset, uint32_t p_max_draw_count, uint32_t p_stride)
-{
-    vkCmdDrawIndexedIndirectCount(p_cmd, p_indirect_buffer.buffer, p_offset, p_count_buffer.buffer, p_count_buffer_offset, p_max_draw_count, p_stride);
 }
 
 void DeviceDriverVulkan::command_render_draw_indirect(VkCommandBuffer p_cmd, const Buffer& p_indirect_buffer, uint64_t p_offset, uint32_t p_draw_count, uint32_t p_stride)
@@ -137,21 +127,6 @@ void DeviceDriverVulkan::command_render_draw_indirect(VkCommandBuffer p_cmd, con
 void DeviceDriverVulkan::command_render_draw_indirect_count(VkCommandBuffer p_cmd, const Buffer& p_indirect_buffer, uint64_t p_offset, const Buffer& p_count_buffer, uint64_t p_count_buffer_offset, uint32_t p_max_draw_count, uint32_t p_stride)
 {
     vkCmdDrawIndirectCount(p_cmd, p_indirect_buffer.buffer, p_offset, p_count_buffer.buffer, p_count_buffer_offset, p_max_draw_count, p_stride);
-}
-
-void DeviceDriverVulkan::command_render_draw_mesh_tasks(VkCommandBuffer p_cmd, uint32_t p_x_groups, uint32_t p_y_groups, uint32_t p_z_groups)
-{
-    functions.CmdDrawMeshTasksEXT(p_cmd, p_x_groups, p_y_groups, p_z_groups);
-}
-
-void DeviceDriverVulkan::command_render_draw_mesh_tasks_indirect(VkCommandBuffer p_cmd, const Buffer& p_indirect_buffer, uint64_t p_offset, uint32_t p_draw_count, uint32_t p_stride)
-{
-    functions.CmdDrawMeshTasksIndirectEXT(p_cmd, p_indirect_buffer.buffer, p_offset, p_draw_count, p_stride);
-}
-
-void DeviceDriverVulkan::command_render_draw_mesh_tasks_indirect_count(VkCommandBuffer p_cmd, const Buffer& p_indirect_buffer, uint64_t p_offset, const Buffer& p_count_buffer, uint64_t p_count_buffer_offset, uint32_t p_max_draw_count, uint32_t p_stride)
-{
-    functions.CmdDrawMeshTasksIndirectCountEXT(p_cmd, p_indirect_buffer.buffer, p_offset, p_count_buffer.buffer, p_count_buffer_offset, p_max_draw_count, p_stride);
 }
 
 /*********************/

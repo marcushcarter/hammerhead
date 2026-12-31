@@ -92,10 +92,8 @@ struct ThumbnailCache
     struct ParsedMaterial { uint64_t stamp = 0; MaterialAsset material; };
     struct ParsedMesh { uint64_t stamp = 0; Guid guid; std::vector<Guid> materials; };
     struct ParsedAnimation { uint64_t stamp = 0; AnimationAsset clip; Guid mesh; };
-    struct Retired { drivers::DeviceDriverVulkan::Image image; uint64_t frame = 0; };
     struct PendingWrite { JobCounter counter; bool ok = false; };
     struct TextureView { VkImage image = VK_NULL_HANDLE; VkImageView view = VK_NULL_HANDLE; };
-    struct RetiredView { VkImageView view = VK_NULL_HANDLE; uint64_t frame = 0; };
 
     drivers::DeviceDriverVulkan* dd = nullptr;
 
@@ -124,10 +122,8 @@ struct ThumbnailCache
     Guid preview_human;
     RigPreview rig;
 
-    std::vector<Retired> retired;
     std::vector<std::unique_ptr<PendingWrite>> writes;
     std::unordered_map<Guid, TextureView> texture_views;
-    std::vector<RetiredView> retired_views;
 
     Error initialize(drivers::DeviceDriverVulkan& r_dd);
     void shutdown(EditorContext& ctx);
@@ -164,7 +160,6 @@ struct ThumbnailCache
     const ParsedAnimation* _parsed_animation(EditorContext& ctx, Guid p_guid, uint64_t& r_stamp);
     void _pose_animation(Guid p_guid);
     bool _pose_human(Camera& r_camera, bool p_eye);
-    Guid _clip_preview_mesh(EditorContext& ctx, Guid p_clip);
     std::filesystem::path _asset_file(EditorContext& ctx, Guid p_guid) const;
     std::filesystem::path _content_file(EditorContext& ctx, Guid p_guid) const;
 };

@@ -1,14 +1,18 @@
 #include <editor/tools/graph_view_panel.h>
-#include <editor/tools/gpu_profiler_panel.h>
 #include <editor/ui/ui_style.h>
 #include <editor/ui/ui_widgets.h>
 #include <core/base/hash.h>
+#include <core/base/strings.h>
+#include <core/rendering/features/editor/debug_view_list.h>
+#include <core/rendering/render_path/editor_render_path.h>
 #include <core/rendering/renderer.h>
 #include <imgui.h>
+#include <vulkan/vk_enum_string_helper.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <string>
 
 namespace hh {
 
@@ -295,11 +299,138 @@ void GraphViewPanel::_capture_graph(const GpuProfiler::FrameResults& p_results, 
     flush();
 }
 
+static const char* _kind_name(GpuProfiler::MarkKind p_kind)
+{
+    switch (p_kind) {
+        case GpuProfiler::MarkKind::PASS: return "PASS";
+        case GpuProfiler::MarkKind::DRAW: return "DRAW";
+        case GpuProfiler::MarkKind::BARRIER: return "SYNC";
+        case GpuProfiler::MarkKind::DISPATCH: return "DISPATCH";
+        case GpuProfiler::MarkKind::TRANSFER: return "TRANSFER";
+    }
+    return "?";
+}
+
+void GraphViewPanel::_copy_report(EditorContext& ctx)
+{
+    const Renderer& r = *ctx.renderer;
+    const RenderView& v = r.main_view;
+    const drivers::DeviceDriverVulkan& dd = *r.dd;
+    const GpuProfiler& prof = v.graph.gpu_profiler;
+    const std::vector<GpuProfiler::Timing>& results = prof.results;
+
+    std::string out;
+    out.reserve(16 * 1024);
+
+    const VkPhysicalDeviceProperties& p = dd.physical_device_properties;
+    str_appendf(out, "=== Hammerhead GPU Profile ===\n");
+    str_appendf(out, "GPU: %s (vendor 0x%04x, %s)\n", p.deviceName, p.vendorID, string_VkPhysicalDeviceType(p.deviceType));
+    str_appendf(out, "Vulkan: %u.%u.%u, driver 0x%08x\n", VK_API_VERSION_MAJOR(p.apiVersion), VK_API_VERSION_MINOR(p.apiVersion), VK_API_VERSION_PATCH(p.apiVersion), p.driverVersion);
+    str_appendf(out, "Mesh shaders: %s, task shaders: %s\n", dd.capabilities.mesh.mesh_shader ? "yes" : "no", dd.capabilities.mesh.task_shader ? "yes" : "no");
+
+    str_appendf(out, "\n--- Output ---\n");
+    const drivers::DeviceDriverVulkan::Swapchain& sc = dd.swapchain;
+    if (!sc.images.empty()) str_appendf(out, "Swapchain: %ux%u, %zu images, %s\n", sc.images[0].extent.width, sc.images[0].extent.height, sc.images.size(), string_VkFormat(sc.format));
+    if (sc.surface) str_appendf(out, "Present mode: %s (vsync mode %d)\n", string_VkPresentModeKHR(sc.surface->present_mode), (int)sc.surface->vsync_mode);
+    str_appendf(out, "Render resolution: %ux%u (%.2f MPix)\n", v.width, v.height, (double)v.width * v.height / 1e6);
+    str_appendf(out, "Frames in flight: %u, frame #%llu\n", r.frame_count, (unsigned long long)r.frame_number);
+
+    str_appendf(out, "\n--- Settings ---\n");
+    str_appendf(out, "Draw stats: %s, breadcrumbs: %s, frozen: %s\n", prof.stats_active ? "on" : "off", v.graph.breadcrumbs ? "on" : "off", prof.frozen ? "yes" : "no");
+    str_appendf(out, "LOD bias: %.2f\n", v.lod_bias);
+    if (ctx.render_path) {
+        const VisibilityFeature& geo = ctx.render_path->visibility;
+        str_appendf(out, "Occlusion: HiZ ok %s, phase-1 history %s, contribution culling: %s (%.2f px)\n", geo.hiz_ok ? "yes" : "no", geo.hiz_use_prev ? "yes" : "no", geo.contribution_culling ? "on" : "off", geo.contribution_px);
+        const uint32_t view = ctx.render_path->debug.view;
+        str_appendf(out, "Debug view: %s\n", view < (uint32_t)DEBUG_VIEW_COUNT ? DEBUG_VIEWS[view].name : "?");
+    }
+
+    str_appendf(out, "\n--- Scene ---\n");
+    str_appendf(out, "Instances: %u (static %u), meshlet ref capacity: %u\n", v.frame.instance_count, (uint32_t)v.static_instances.instances.size(), v.frame.meshlet_ref_capacity);
+    str_appendf(out, "Meshes loaded: %zu, meshlet pool extent: %u\n", r.resources.geometry.mesh_guids.size() - r.resources.geometry.free_meshes.size(), r.resources.geometry.meshlet_extent);
+    {
+        const GeometryPool::StreamStats& st = r.resources.geometry.stream_stats;
+        str_appendf(out, "Streaming: %.1f / %.1f MB, pages %u / %u, in flight %u, failed %u\n", (double)st.resident_bytes / (1024.0 * 1024.0), (double)st.budget_bytes / (1024.0 * 1024.0), st.resident_pages, st.streamed_pages, st.in_flight, st.failed_pages);
+        str_appendf(out, "Streaming frame: requests %u, loads %u, evictions %u, uploaded %.1f KB\n", st.requests, st.loads, st.evictions, (double)st.uploaded_bytes / 1024.0);
+    }
+    if (ctx.render_path && v.frame.profiling) {
+        const VisibilityFeature::CullStats& s = ctx.render_path->visibility.stats;
+        str_appendf(out, "Cull: refs %u, phase1 visible %u, retest %u, phase2 visible %u, instances visible %u / occluded %u / recovered %u\n", s.refs, s.phase1_visible, s.retest, s.phase2_visible, s.instances_visible, s.instances_occluded, s.instances_recovered);
+    } else {
+        str_appendf(out, "Cull stats: off\n");
+    }
+    if (ctx.render_path && ctx.render_path->visibility.compact_raster_frame) {
+        const VisibilityFeature& geo = ctx.render_path->visibility;
+        str_appendf(out, "Compact raster: capacity %u tris (%.1f MB), demand %u tris, spilled meshlets %u, resizes %u\n", geo.compact_capacity, (double)geo.compact_capacity * 16.0 / (1024.0 * 1024.0), geo.compact_demand, geo.compact_spilled, geo.compact_resizes);
+        str_appendf(out, "Raster bins (capacity/demand tris): opaque %u/%u, two-sided %u/%u, masked %u/%u, masked two-sided %u/%u\n", geo.compact_bin_capacity[0], geo.compact_bin_demand[0], geo.compact_bin_capacity[1], geo.compact_bin_demand[1], geo.compact_bin_capacity[2], geo.compact_bin_demand[2], geo.compact_bin_capacity[3], geo.compact_bin_demand[3]);
+    }
+
+    str_appendf(out, "\n--- CPU ---\n");
+    const CpuProfiler& cpu = cpu_profiler();
+    double cpu_frame_ms = 0.0;
+    if (const CpuProfiler::Frame* f = cpu.last_complete_frame()) {
+        cpu_frame_ms = (double)(f->end - f->begin) * cpu.ticks_to_ms;
+        str_appendf(out, "Frame: %.3f ms (%.1f fps)\n", cpu_frame_ms, cpu_frame_ms > 0.0 ? 1000.0 / cpu_frame_ms : 0.0);
+        std::vector<const CpuProfiler::Zone*> zones;
+        for (const CpuProfiler::Zone& z : cpu.zones) {
+            if (z.lane != cpu.main_lane || z.depth > 2 || z.begin < f->begin || z.end > f->end) continue;
+            zones.push_back(&z);
+        }
+        std::sort(zones.begin(), zones.end(), [](const CpuProfiler::Zone* a, const CpuProfiler::Zone* b) { return a->begin != b->begin ? a->begin < b->begin : a->depth < b->depth; });
+        for (const CpuProfiler::Zone* z : zones) {
+            char name[48];
+            std::snprintf(name, sizeof(name), "%*s%s", (int)(z->depth * 2), "", z->name);
+            str_appendf(out, "  %-30s %8.3f ms%s\n", name, (double)(z->end - z->begin) * cpu.ticks_to_ms, (z->flags & CpuProfiler::FLAG_WAIT) ? "  (wait)" : "");
+        }
+    } else {
+        str_appendf(out, "No complete CPU frame recorded.\n");
+    }
+
+    str_appendf(out, "\n--- GPU ---\n");
+    if (results.empty()) {
+        str_appendf(out, "No GPU timing.\n");
+    } else {
+        double pass_ms = 0.0, sync_ms = 0.0, gap_ms = 0.0;
+        uint32_t pass_count = 0, sync_count = 0;
+        std::vector<uint32_t> top;
+        for (uint32_t i = 0; i < (uint32_t)results.size(); i++) {
+            const GpuProfiler::Timing& t = results[i];
+            if (t.parent != GpuProfiler::INVALID) continue;
+            gap_ms += t.gap_ms;
+            if (t.kind == GpuProfiler::MarkKind::BARRIER) { sync_ms += t.gpu_ms; sync_count++; }
+            else { pass_ms += t.gpu_ms; pass_count++; top.push_back(i); }
+        }
+        str_appendf(out, "Total: %.3f ms, draws: %u%s\n", prof.total_ms, prof.total_draws, prof.truncated ? " (TRUNCATED)" : "");
+        str_appendf(out, "Passes: %u = %.3f ms, sync: %u = %.3f ms, idle gaps: %.3f ms\n", pass_count, pass_ms, sync_count, sync_ms, gap_ms);
+        if (cpu_frame_ms > 0.0) str_appendf(out, "Graph GPU time vs CPU frame: %.3f / %.3f ms (%.0f%% of the frame is outside measured GPU work)\n", prof.total_ms, cpu_frame_ms, std::max(0.0, 100.0 * (1.0 - prof.total_ms / cpu_frame_ms)));
+
+        std::sort(top.begin(), top.end(), [&](uint32_t a, uint32_t b) { return results[a].gpu_ms > results[b].gpu_ms; });
+        str_appendf(out, "\nTop passes:\n");
+        for (uint32_t i = 0; i < (uint32_t)std::min<size_t>(top.size(), 10); i++) {
+            const GpuProfiler::Timing& t = results[top[i]];
+            str_appendf(out, "  %-28s %8.3f ms  %5.1f%%\n", t.name, t.gpu_ms, prof.total_ms > 0.0 ? 100.0 * t.gpu_ms / prof.total_ms : 0.0);
+        }
+
+        str_appendf(out, "\nTimeline (ms, gap before):\n");
+        str_appendf(out, "%-9s %-36s %-12s %9s %8s %6s %11s %11s %11s %7s\n", "kind", "name", "category", "gpu", "gap", "draws", "verts", "prims", "samples", "inst");
+        for (uint32_t i = 0; i < (uint32_t)results.size(); i++) {
+            const GpuProfiler::Timing& t = results[i];
+            uint32_t depth = 0;
+            for (uint32_t pi = t.parent; pi != GpuProfiler::INVALID && pi < results.size() && depth < 8; pi = results[pi].parent) depth++;
+            char name[64];
+            std::snprintf(name, sizeof(name), "%*s%s", (int)(depth * 2), "", t.name);
+            str_appendf(out, "%-9s %-36s %-12s %9.3f %8.3f %6u %11llu %11llu %11llu %7u\n", _kind_name(t.kind), name, t.kind == GpuProfiler::MarkKind::PASS || t.kind == GpuProfiler::MarkKind::BARRIER ? t.category : t.type, t.gpu_ms, t.gap_ms, t.draw_count, (unsigned long long)t.vertices, (unsigned long long)t.primitives, (unsigned long long)t.samples, t.instances);
+        }
+    }
+
+    ImGui::SetClipboardText(out.c_str());
+}
+
 void GraphViewPanel::_draw_toolbar(EditorContext& ctx)
 {
     if (ImGui::Button(paused ? ICON_FA_PLAY "  Resume" : ICON_FA_PAUSE "  Pause")) paused = !paused;
     ImGui::SameLine();
-    if (ImGui::Button(ICON_FA_COPY "  Copy Report")) GpuProfilerPanel::copy_report(ctx);
+    if (ImGui::Button(ICON_FA_COPY "  Copy Report")) _copy_report(ctx);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Copy passes, timings, counts, resolution and settings to the clipboard.");
     ImGui::SameLine();
 //     ImGui::Checkbox("Workers", &show_workers);

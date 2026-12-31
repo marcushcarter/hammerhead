@@ -83,11 +83,4 @@ uint32_t RangeAllocator::tail_free() const
     return b.offset + b.size == capacity ? b.size : 0;
 }
 
-uint32_t RangeAllocator::largest_free() const
-{
-    uint32_t m = 0;
-    for (const Block& b : free_blocks) m = std::max(m, b.size);
-    return m;
-}
-
 }

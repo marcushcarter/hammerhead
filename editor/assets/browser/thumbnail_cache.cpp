@@ -264,23 +264,11 @@ void ThumbnailCache::_retire(EditorContext& ctx, drivers::DeviceDriverVulkan::Im
 {
     if (!r_image.image) return;
     ctx.imgui->texture_cache.retire(r_image.image_view, ctx.renderer->frame_number, ctx.renderer->frame_count);
-    retired.push_back({ r_image, ctx.renderer->frame_number });
-    r_image = {};
+    dd->retire(r_image);
 }
 
 void ThumbnailCache::_collect(EditorContext& ctx, bool p_all)
 {
-    const uint64_t frame = ctx.renderer ? ctx.renderer->frame_number : 0;
-    const uint32_t frames = ctx.renderer ? ctx.renderer->frame_count : 0;
-    for (size_t i = 0; i < retired.size();) {
-        if (p_all || frame >= retired[i].frame + frames) {
-            dd->image_free(retired[i].image);
-            retired[i] = std::move(retired.back());
-            retired.pop_back();
-        } else {
-            ++i;
-        }
-    }
     if (ctx.renderer && !p_all) {
         for (auto it = texture_views.begin(); it != texture_views.end();) {
             const Texture* tex = ctx.renderer->resources.textures.get(it->first);
@@ -290,15 +278,6 @@ void ThumbnailCache::_collect(EditorContext& ctx, bool p_all)
             }
             _retire_view(ctx, it->second.view);
             it = texture_views.erase(it);
-        }
-    }
-    for (size_t i = 0; i < retired_views.size();) {
-        if (p_all || frame >= retired_views[i].frame + frames) {
-            vkDestroyImageView(dd->device, retired_views[i].view, nullptr);
-            retired_views[i] = retired_views.back();
-            retired_views.pop_back();
-        } else {
-            ++i;
         }
     }
     for (size_t i = 0; i < writes.size();) {
@@ -319,7 +298,7 @@ void ThumbnailCache::_collect(EditorContext& ctx, bool p_all)
 void ThumbnailCache::_retire_view(EditorContext& ctx, VkImageView p_view)
 {
     ctx.imgui->texture_cache.retire(p_view, ctx.renderer->frame_number, ctx.renderer->frame_count);
-    retired_views.push_back({ p_view, ctx.renderer->frame_number });
+    dd->retire(p_view);
 }
 
 VkImageView ThumbnailCache::_texture_view(EditorContext& ctx, Guid p_guid)
@@ -432,16 +411,6 @@ bool ThumbnailCache::_pose_human(Camera& r_camera, bool p_eye)
     }
     rig.pose(local.data());
     return true;
-}
-
-Guid ThumbnailCache::_clip_preview_mesh(EditorContext& ctx, Guid p_clip)
-{
-    const std::filesystem::path file = _asset_file(ctx, p_clip);
-    if (file.empty()) return {};
-    toml::table tbl;
-    try { tbl = toml::parse_file(file.string()); }
-    catch (const toml::parse_error&) { return {}; }
-    return RigPreview::find_mesh(ctx, Guid::from_string(tbl[asset_type_section(AssetType::ANIMATION)]["skeleton"].value_or(std::string())));
 }
 
 const ThumbnailCache::ParsedMesh* ThumbnailCache::_parsed_mesh(EditorContext& ctx, Guid p_guid, uint64_t& r_stamp)

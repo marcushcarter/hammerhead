@@ -4,33 +4,20 @@
 
 namespace hh {
 
-void ParticleProgramCache::initialize(drivers::DeviceDriverVulkan& r_dd, uint32_t p_frame_count)
+void ParticleProgramCache::initialize(drivers::DeviceDriverVulkan& r_dd)
 {
     dd = &r_dd;
-    frame_count = p_frame_count;
 }
 
 void ParticleProgramCache::shutdown()
 {
     clear();
-    for (Retired& r : retired) dd->pipeline_free(r.pipeline);
-    retired.clear();
 }
 
 void ParticleProgramCache::clear()
 {
     for (auto& [guid, entry] : entries) _retire(entry);
     entries.clear();
-}
-
-void ParticleProgramCache::begin_frame(uint64_t p_frame)
-{
-    frame = p_frame;
-    std::erase_if(retired, [&](Retired& r) {
-        if (frame <= r.frame + frame_count) return false;
-        dd->pipeline_free(r.pipeline);
-        return true;
-    });
 }
 
 void ParticleProgramCache::load(Guid p_guid, const std::filesystem::path& p_path)
@@ -76,10 +63,8 @@ const ParticleProgramCache::Entry* ParticleProgramCache::get(Guid p_guid)
 
 void ParticleProgramCache::_retire(Entry& r_entry)
 {
-    if (r_entry.spawn.pipeline) retired.push_back({ frame, r_entry.spawn });
-    if (r_entry.update.pipeline) retired.push_back({ frame, r_entry.update });
-    r_entry.spawn = {};
-    r_entry.update = {};
+    dd->retire(r_entry.spawn);
+    dd->retire(r_entry.update);
     r_entry.built = false;
 }
 

@@ -19,21 +19,13 @@ struct RenderGraph
     /**** SETUP ****/
     /***************/
 
-    struct RetiredResources {
-        uint64_t epoch = 0;
-        std::vector<drivers::DeviceDriverVulkan::Image> images;
-        std::vector<VkFramebuffer> framebuffers;
-    };
-
     drivers::DeviceDriverVulkan* dd = nullptr;
     uint32_t frame_count = 1;
     uint32_t current_frame = 0;
     uint32_t width = 0, height = 0;
     uint64_t epoch = 0;
-    std::vector<RetiredResources> _retired;
     GpuProfiler gpu_profiler;
 
-    void _collect_retired(bool p_all);
     Error initialize(drivers::DeviceDriverVulkan& r_dd, uint32_t frame_count);
     void shutdown();
     Error set_size(uint32_t p_width, uint32_t p_height);
@@ -112,9 +104,6 @@ struct RenderGraph
     std::vector<ImageTransientPool> image_transient_pools;
     IdMap _declared_image_formats;
 
-    uint32_t image_peak_live = 0;
-    uint32_t image_reuse_hits = 0;
-    uint32_t image_reuse_misses = 0;
 
     uint64_t _image_transient_key(const drivers::DeviceDriverVulkan::ImageCreateInfo& p_create_info, VkExtent2D p_extent);
     void _image_resolve_extent(const drivers::DeviceDriverVulkan::ImageCreateInfo& p_create_info, uint32_t& r_width, uint32_t& r_height);
@@ -122,10 +111,8 @@ struct RenderGraph
     void _image_release_transients();
     drivers::DeviceDriverVulkan::Image* image(std::string_view p_name);
     ImageResource* image_resource(std::string_view p_name);
-    ImageResource* image_resource_by_id(uint64_t p_name_id);
     void import_image(std::string_view p_name, drivers::DeviceDriverVulkan::Image* p_image, VkImageLayout p_final_layout, VkPipelineStageFlags2 p_final_stage, VkAccessFlags2 p_final_access, bool p_preserve = false, bool p_output = false);
     void create_image(std::string_view p_name, const drivers::DeviceDriverVulkan::ImageCreateInfo& p_create_info);
-    void export_image(std::string_view p_name);
     void declare_image_format(std::string_view p_name, VkFormat p_format);
 
     // ----- BUFFER -----
@@ -181,9 +168,6 @@ struct RenderGraph
     std::vector<BufferTransientPool> buffer_transient_pools;
 
     static constexpr uint64_t BUFFER_KEEP_EPOCHS = 120;
-    uint32_t buffer_peak_live = 0;
-    uint32_t buffer_reuse_hits = 0;
-    uint32_t buffer_reuse_misses = 0;
 
     uint64_t _buffer_transient_key(VkBufferUsageFlags p_usage, bool p_device_local, bool p_host_visible, bool p_cpu_read, VkDeviceSize p_capacity);
     void _buffer_materialize_transient(BufferResource& r);
@@ -191,7 +175,6 @@ struct RenderGraph
     void _buffer_trim_transients();
     drivers::DeviceDriverVulkan::Buffer* buffer(std::string_view p_name);
     BufferResource* buffer_resource(std::string_view p_name);
-    BufferResource* buffer_resource_by_id(uint64_t p_name_id);
     void import_buffer(std::string_view p_name, drivers::DeviceDriverVulkan::Buffer* p_buffer, VkPipelineStageFlags2 p_final_stage, VkAccessFlags2 p_final_access, bool p_output = false);
     void create_buffer(std::string_view p_name, const drivers::DeviceDriverVulkan::BufferCreateInfo& p_create_info, bool p_optional = false);
 
@@ -207,15 +190,9 @@ struct RenderGraph
         uint32_t draw_count = 0;
 
         void draw(std::string_view p_name, uint32_t p_vertex_count, uint32_t p_instance_count = 1, uint32_t p_base_vertex = 0, uint32_t p_first_instance = 0);
-        void draw_indexed(std::string_view p_name, uint32_t p_index_count, uint32_t p_instance_count = 1, uint32_t p_first_index = 0, int32_t p_vertex_offset = 0, uint32_t p_first_instance = 0);
         void draw_indirect(std::string_view p_name, const drivers::DeviceDriverVulkan::Buffer& p_indirect, uint64_t p_offset, uint32_t p_draw_count, uint32_t p_stride);
         void draw_indirect_count(std::string_view p_name, const drivers::DeviceDriverVulkan::Buffer& p_indirect, uint64_t p_offset, const drivers::DeviceDriverVulkan::Buffer& p_count, uint64_t p_count_offset, uint32_t p_max_draws, uint32_t p_stride);
         void draw_indexed_indirect(std::string_view p_name, const drivers::DeviceDriverVulkan::Buffer& p_indirect, uint64_t p_offset, uint32_t p_draw_count, uint32_t p_stride);
-        void draw_indexed_indirect_count(std::string_view p_name, const drivers::DeviceDriverVulkan::Buffer& p_indirect, uint64_t p_offset, const drivers::DeviceDriverVulkan::Buffer& p_count, uint64_t p_count_offset, uint32_t p_max_draws, uint32_t p_stride);
-
-        void draw_mesh_tasks(std::string_view p_name, uint32_t p_x, uint32_t p_y = 1, uint32_t p_z = 1);
-        void draw_mesh_tasks_indirect(std::string_view p_name, const drivers::DeviceDriverVulkan::Buffer& p_indirect, uint64_t p_offset, uint32_t p_draw_count, uint32_t p_stride);
-        void draw_mesh_tasks_indirect_count(std::string_view p_name, const drivers::DeviceDriverVulkan::Buffer& p_indirect, uint64_t p_offset, const drivers::DeviceDriverVulkan::Buffer& p_count, uint64_t p_count_offset, uint32_t p_max_draws, uint32_t p_stride);
 
         void dispatch(std::string_view p_name, uint32_t p_x, uint32_t p_y = 1, uint32_t p_z = 1);
         void breadcrumb(std::string_view p_name);
@@ -238,10 +215,8 @@ struct RenderGraph
 
         void create_image(std::string_view p_name, const drivers::DeviceDriverVulkan::ImageCreateInfo& p_create_info);
         void read_image(std::string_view p_name, VkImageLayout p_layout, VkPipelineStageFlags2 p_stage, VkAccessFlags2 p_access);
-        void read_all_images(VkPipelineStageFlags2 p_stage = VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT);
         void write_image(std::string_view p_name, VkImageLayout p_layout, VkPipelineStageFlags2 p_stage, VkAccessFlags2 p_access);
         void color_attachment(std::string_view p_name, VkAttachmentLoadOp p_load, VkClearValue p_clear = {});
-        void depth_attachment_read(std::string_view p_name, VkAttachmentLoadOp p_load);
         void depth_attachment(std::string_view p_name, VkAttachmentLoadOp p_load, VkClearValue p_clear = {});
 
         void create_buffer(std::string_view p_name, const drivers::DeviceDriverVulkan::BufferCreateInfo& p_create_info, bool p_optional = false);
@@ -342,7 +317,6 @@ struct RenderGraph
     void _attachments_bind(Node& node);
     void _transients_release(const Node& node, int p_index);
     void _final_barriers();
-    void _count_live();
     void execute(VkCommandBuffer p_cmd);
 };
 

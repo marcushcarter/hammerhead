@@ -112,8 +112,6 @@ struct TerrainCache
     bool active() const { return frame_active && patch_count > 0; }
     bool loaded() const { return source.valid(); }
 
-    void set_lod_range_scale(float p_scale);
-
     void _compute_ranges();
     void _activate(Guid p_terrain);
     void _deactivate();

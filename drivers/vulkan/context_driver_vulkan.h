@@ -50,7 +50,6 @@ struct ContextDriverVulkan
     Error full_initialize(SDL_Window* p_window);
     void shutdown();
     VkInstance instance_get() const;
-    const Functions& functions_get() const;
 
     /*****************/
     /**** DEVICES ****/
@@ -72,7 +71,6 @@ struct ContextDriverVulkan
     Error _initialize_devices();
     Error physical_device_select(int p_override_index = -1);
     const DriverDevice& device_get(uint32_t p_device_index) const;
-    uint32_t device_get_count();
     VkPhysicalDevice physical_device_get(uint32_t p_device_index) const;
     VkQueueFamilyProperties queue_family_get(uint32_t p_device_index, uint32_t p_queue_family_index) const;
     uint32_t queue_family_get_count(uint32_t p_device_index) const;

@@ -137,8 +137,6 @@ Error ImGuiFeature::create_resources()
 void ImGuiFeature::destroy_resources()
 {
     VkDevice device = ctx->dd->device;
-    for (auto& r : retired) vkDestroyPipeline(device, r.second, nullptr);
-    retired.clear();
     if (hdr_pipe) vkDestroyPipeline(device, hdr_pipe, nullptr);
     if (hdr_layout) vkDestroyPipelineLayout(device, hdr_layout, nullptr);
     if (hdr_set_layout) vkDestroyDescriptorSetLayout(device, hdr_set_layout, nullptr);
@@ -150,18 +148,10 @@ void ImGuiFeature::destroy_resources()
 
 void ImGuiFeature::build(RenderGraph& g)
 {
-    for (size_t i = 0; i < retired.size();) {
-        if (g.epoch >= retired[i].first + g.frame_count) {
-            vkDestroyPipeline(ctx->dd->device, retired[i].second, nullptr);
-            retired[i] = retired.back();
-            retired.pop_back();
-        } else {
-            ++i;
-        }
-    }
     if (!enabled) return;
     if (_hdr_swapchain(ctx->dd) && hdr_format != ctx->dd->swapchain.format) {
-        if (hdr_pipe) retired.emplace_back(g.epoch, hdr_pipe);
+        drivers::DeviceDriverVulkan::Pipeline old{ .pipeline = hdr_pipe };
+        ctx->dd->retire(old);
         hdr_pipe = VK_NULL_HANDLE;
         _create_hdr_pipeline();
     }

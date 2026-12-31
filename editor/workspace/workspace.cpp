@@ -110,8 +110,6 @@ void Workspace::shutdown(EditorContext& ctx)
     _release_tools(ctx);
     scene.shutdown(ctx);
     content.shutdown();
-    gpu_profiler.shutdown();
-    memory.shutdown();
 }
 
 void Workspace::reset(EditorContext& ctx)

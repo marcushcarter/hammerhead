@@ -33,18 +33,11 @@ struct MaterialPreviewView
         bool operator==(const Input& p_other) const;
     };
 
-    struct Retired {
-        drivers::DeviceDriverVulkan::Image image;
-        drivers::DeviceDriverVulkan::Buffer buffer;
-        uint64_t frame = 0;
-    };
-
     RenderView view;
     MaterialPreviewRenderPath* path = nullptr;
     Scene scene;
     std::array<drivers::DeviceDriverVulkan::Buffer, (size_t)PreviewShape::COUNT> meshes;
     drivers::DeviceDriverVulkan::Image image;
-    std::vector<Retired> _retired;
     std::array<uint32_t, (size_t)PreviewShape::COUNT> _node_counts = {};
     std::array<uint32_t, (size_t)PreviewShape::COUNT> _triangle_counts = {};
     Guid _material;
@@ -61,7 +54,6 @@ struct MaterialPreviewView
     Error _resize(EditorContext& ctx, uint32_t p_width, uint32_t p_height);
     Error _render(EditorContext& ctx, const Input& p_input);
     void _retire_image(EditorContext& ctx);
-    void _collect(EditorContext& ctx, bool p_all);
 };
 
 }

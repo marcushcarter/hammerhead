@@ -9,13 +9,10 @@ namespace hh {
 
 struct PersistentImages
 {
-    std::vector<std::pair<uint64_t, drivers::DeviceDriverVulkan::Image>> retired;
-
-    bool fit(const RenderContext* p_ctx, uint64_t p_epoch, drivers::DeviceDriverVulkan::Image& r_img, const char* p_name, uint32_t p_w, uint32_t p_h, VkFormat p_format, VkImageUsageFlags p_extra = 0)
+    static bool fit(const RenderContext* p_ctx, drivers::DeviceDriverVulkan::Image& r_img, const char* p_name, uint32_t p_w, uint32_t p_h, VkFormat p_format, VkImageUsageFlags p_extra = 0)
     {
         if (r_img.image && r_img.extent.width == p_w && r_img.extent.height == p_h) return false;
-        if (r_img.image) retired.emplace_back(p_epoch, std::move(r_img));
-        r_img = {};
+        p_ctx->dd->retire(r_img);
         drivers::DeviceDriverVulkan::ImageCreateInfo ci{};
         ci.name = p_name;
         ci.format = p_format;
@@ -26,19 +23,6 @@ struct PersistentImages
         ci.pool = p_ctx->dd->image_persistent_pool;
         r_img = p_ctx->dd->image_create_dedicated(ci, { p_w, p_h });
         return true;
-    }
-
-    void collect(const RenderContext* p_ctx, uint64_t p_epoch, bool p_all)
-    {
-        for (size_t i = 0; i < retired.size();) {
-            if (p_all || p_epoch >= retired[i].first + p_ctx->view->graph.frame_count) {
-                p_ctx->dd->image_free(retired[i].second);
-                retired[i] = std::move(retired.back());
-                retired.pop_back();
-            } else {
-                ++i;
-            }
-        }
     }
 
     static void release(const RenderContext* p_ctx, drivers::DeviceDriverVulkan::Image& r_img)
@@ -56,7 +40,6 @@ struct DiffuseGIFeature : Feature
     drivers::DeviceDriverVulkan::Image light[2];
     drivers::DeviceDriverVulkan::Image guide[2];
     drivers::DeviceDriverVulkan::Image color[2];
-    PersistentImages persistent;
     uint32_t parity = 0;
     bool written = false;
     bool history_valid = false;

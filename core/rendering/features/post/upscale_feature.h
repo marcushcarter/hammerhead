@@ -14,7 +14,6 @@ struct UpscaleFeature : Feature
     drivers::DeviceDriverVulkan::Pipeline taa_pipe;
     drivers::DeviceDriverVulkan::Pipeline taa_native_pipe;
     drivers::DeviceDriverVulkan::Image history[2];
-    std::vector<std::pair<uint64_t, drivers::DeviceDriverVulkan::Image>> retired;
     uint32_t parity = 0;
     bool history_written = false;
     bool history_valid = false;
@@ -22,8 +21,7 @@ struct UpscaleFeature : Feature
 
     void _create_sdk_pass();
     void _create_taa_pass();
-    void _history_fit(RenderGraph& g, uint32_t p_width, uint32_t p_height);
-    void _collect(uint64_t p_epoch, bool p_all);
+    void _history_fit(uint32_t p_width, uint32_t p_height);
 
     Error create_resources() override;
     Error create_pipelines() override;

@@ -172,14 +172,6 @@ bool CollisionCache::has(Guid p_guid) const
     return impl->entries.contains(p_guid);
 }
 
-bool CollisionCache::find_type(Guid p_guid, CollisionType& r_type) const
-{
-    auto it = impl->entries.find(p_guid);
-    if (it == impl->entries.end()) return false;
-    r_type = it->second.type;
-    return true;
-}
-
 namespace jolt {
 
 const JPH::Shape* collision_shape(const CollisionCache& p_cache, Guid p_guid, CollisionType& r_type)

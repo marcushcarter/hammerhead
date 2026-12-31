@@ -160,8 +160,6 @@ struct JobSystem
     bool main_adopt();
     void main_release();
     uint32_t thread_count() const { return (uint32_t)workers.size(); }
-    uint32_t thread_index() const;
-    bool on_main_thread() const { return thread_index() == MAIN_THREAD; }
 
     /**************/
     /**** JOBS ****/
@@ -207,12 +205,6 @@ struct JobSystem
     void _wake_all();
     void run(const JobDecl* p_jobs, uint32_t p_count, JobPriority p_priority = JobPriority::NORMAL, JobCounter* r_counter = nullptr);
     void run_repeat(const JobDecl& p_job, uint32_t p_count, JobPriority p_priority = JobPriority::NORMAL, JobCounter* r_counter = nullptr);
-
-    template <typename Fn>
-    void run_owned(Fn&& p_fn, JobPriority p_priority = JobPriority::NORMAL, JobCounter* r_counter = nullptr, const char* p_name = "Job") {
-        const JobDecl decl = _owned_decl(std::forward<Fn>(p_fn), p_name);
-        run(&decl, 1, p_priority, r_counter);
-    }
 
     template <typename Fn>
     void parallel_for(uint32_t p_count, uint32_t p_batch, Fn&& p_fn, JobPriority p_priority = JobPriority::HIGH, const char* p_name = "Parallel For") {

@@ -28,16 +28,6 @@ void CursorLockSDL::begin()
     _lock();
 }
 
-void CursorLockSDL::begin_at(float p_client_x, float p_client_y)
-{
-    window = SDL_GetKeyboardFocus();
-    anchor_x = p_client_x;
-    anchor_y = p_client_y;
-    if (window) SDL_WarpMouseInWindow(window, anchor_x, anchor_y);
-    ImGui::GetIO().AddMousePosEvent(anchor_x, anchor_y);
-    _lock();
-}
-
 void CursorLockSDL::end(float p_offset_x, float p_offset_y)
 {
     if (!active) return;

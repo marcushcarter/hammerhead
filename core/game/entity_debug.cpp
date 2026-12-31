@@ -72,12 +72,6 @@ void debug_draw_entity(DebugDraw& r_draw, const Scene& p_scene, Entity p_entity,
     if (p_kinds & ENTITY_DEBUG_BONES) debug_draw_entity_bones(r_draw, p_scene, p_source.assets, p_entity);
 }
 
-void debug_draw_entities(DebugDraw& r_draw, const Scene& p_scene, const std::vector<Entity>& p_entities, const EntityDebugSource& p_source, uint32_t p_kinds)
-{
-    if (p_kinds == 0) return;
-    for (const Entity e : p_entities) debug_draw_entity(r_draw, p_scene, e, p_source, p_kinds);
-}
-
 void debug_draw_nearby(DebugDraw& r_draw, const Scene& p_scene, const EntityDebugSource& p_source, uint32_t p_kinds, const Camera& p_camera)
 {
     if (p_kinds == 0) return;
@@ -102,12 +96,6 @@ void debug_draw_nearby(DebugDraw& r_draw, const Scene& p_scene, const EntityDebu
         if ((p_kinds & ENTITY_DEBUG_BONES) && visible(pos, BONES_DEBUG_RANGE)) kinds |= ENTITY_DEBUG_BONES;
         if (kinds) debug_draw_entity(r_draw, p_scene, p_entity, p_source, kinds);
     });
-}
-
-void debug_draw_scene(DebugDraw& r_draw, const Scene& p_scene, const EntityDebugSource& p_source, uint32_t p_kinds)
-{
-    if (p_kinds == 0) return;
-    p_scene.view<TransformComponent>(Exclude<DisabledTag>{}, [&](Entity p_entity, const TransformComponent&) { debug_draw_entity(r_draw, p_scene, p_entity, p_source, p_kinds); });
 }
 
 }

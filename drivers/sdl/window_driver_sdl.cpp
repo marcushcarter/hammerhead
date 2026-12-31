@@ -384,13 +384,6 @@ void WindowDriverSDL::window_loading_end(Window& r_window)
     r_window.resized = true;
 }
 
-void WindowDriverSDL::window_focus(Window& r_window)
-{
-    if (!r_window.handle) return;
-    if (window_is_minimized(r_window)) SDL_RestoreWindow(r_window.handle);
-    SDL_RaiseWindow(r_window.handle);
-}
-
 void WindowDriverSDL::window_request_close(Window& r_window)
 {
     r_window.close_requested = true;
@@ -417,16 +410,6 @@ void WindowDriverSDL::window_set_size(Window& r_window, int w, int h)
     SDL_SetWindowSize(r_window.handle, w, h);
     SDL_SyncWindow(r_window.handle);
     _window_update_size(r_window);
-}
-
-void WindowDriverSDL::window_set_minimum_size(Window& r_window, int w, int h)
-{
-    if (r_window.handle) SDL_SetWindowMinimumSize(r_window.handle, w, h);
-}
-
-void WindowDriverSDL::window_minimize(Window& r_window)
-{
-    if (r_window.handle) SDL_MinimizeWindow(r_window.handle);
 }
 
 void WindowDriverSDL::window_toggle_maximize(Window& r_window)
@@ -497,11 +480,6 @@ bool WindowDriverSDL::window_is_visible(const Window& p_window) const
     if (!p_window.handle || (SDL_GetWindowFlags(p_window.handle) & (SDL_WINDOW_HIDDEN | SDL_WINDOW_MINIMIZED))) return false;
     if (_platform_is_cloaked(p_window)) return false;
     return p_window.width > 0 && p_window.height > 0;
-}
-
-bool WindowDriverSDL::window_has_custom_titlebar(const Window& p_window) const
-{
-    return p_window.frame == Frame::CUSTOM;
 }
 
 uint32_t WindowDriverSDL::window_refresh_rate(const Window& p_window) const

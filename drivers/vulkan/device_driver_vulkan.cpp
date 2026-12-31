@@ -10,11 +10,6 @@ namespace hh::drivers {
 /**** SETUP ****/
 /***************/
 
-bool DeviceDriverVulkan::memory_budget_enabled() const
-{
-    return enabled_device_extension_names.contains(VK_EXT_MEMORY_BUDGET_EXTENSION_NAME);
-}
-
 void DeviceDriverVulkan::_register_requested_device_extension(const std::string& p_extension_name, bool p_required)
 {
     requested_device_extensions[p_extension_name] = p_required;
@@ -754,6 +749,7 @@ void DeviceDriverVulkan::shutdown()
 {
     device_wait_idle();
     submission.shutdown();
+    retired_flush();
 
     sampler_free(default_sampler);
 
@@ -834,29 +830,6 @@ void DeviceDriverVulkan::set_object_name(VkObjectType p_type, uint64_t p_handle,
     info.objectHandle = p_handle;
     info.pObjectName = p_name;
     fn(device, &info);
-}
-
-DeviceDriverVulkan::GpuDescription DeviceDriverVulkan::gpu_describe() const
-{
-    GpuDescription d;
-
-    VkPhysicalDeviceDriverProperties driver_props{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES };
-    VkPhysicalDeviceProperties2 props2{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2 };
-    props2.pNext = &driver_props;
-    vkGetPhysicalDeviceProperties2(physical_device, &props2);
-
-    const VkPhysicalDeviceProperties& p = props2.properties;
-
-    d.name = p.deviceName;
-    d.type = vk::to_string(vk::PhysicalDeviceType(p.deviceType));
-    d.driver_id = vk::to_string(vk::DriverId(driver_props.driverID));
-    d.driver_name = driver_props.driverName;
-
-    char api[32];
-    std::snprintf(api, sizeof(api), "%u.%u.%u", VK_API_VERSION_MAJOR(p.apiVersion), VK_API_VERSION_MINOR(p.apiVersion), VK_API_VERSION_PATCH(p.apiVersion));
-    d.api_version = api;
-
-    return d;
 }
 
 }

@@ -53,11 +53,6 @@ struct VisibilityFeature : Feature
         uint32_t spill[2];
     };
 
-    struct FrozenRetired {
-        uint64_t epoch;
-        drivers::DeviceDriverVulkan::Buffer buffer;
-    };
-
     struct CullPush {
         VkDeviceAddress camera_addr;
         VkDeviceAddress geometry_addr;
@@ -87,7 +82,6 @@ struct VisibilityFeature : Feature
     drivers::DeviceDriverVulkan::Buffer frozen_visible2;
     drivers::DeviceDriverVulkan::Buffer frozen_retest;
     drivers::DeviceDriverVulkan::Buffer frozen_terrain;
-    std::vector<FrozenRetired> frozen_retired;
     uint32_t frozen_terrain_patches = 0;
     bool terrain_replay = false;
     bool contribution_culling = true;
@@ -176,8 +170,6 @@ struct VisibilityFeature : Feature
     void _compact_update(bool p_feedback, const uint64_t* p_demand);
     void _compact_resize(const uint32_t* p_bin_tris);
     void _compact_create(RenderGraph::Builder& b);
-    void _frozen_retire(drivers::DeviceDriverVulkan::Buffer& r_buffer);
-    void _frozen_collect(bool p_all);
 
     void _create_clear_visible_pass();
     void _create_instance_cull_pass(RenderGraph::Pass& r_pass, bool p_late);

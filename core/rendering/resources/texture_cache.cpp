@@ -126,31 +126,15 @@ void TextureCache::begin_frame(uint64_t p_frame_number, uint32_t p_slot)
     stream_stats.loads = 0;
     stream_stats.drops = 0;
     _read_requests();
-    _collect();
     _take_results();
     _schedule();
-}
-
-void TextureCache::_collect()
-{
-    for (size_t i = 0; i < _retired.size();) {
-        if (frame_number >= _retired[i].frame + frame_count) {
-            dd->image_free(_retired[i].image);
-            dd->buffer_free(_retired[i].staging);
-            _retired[i] = std::move(_retired.back());
-            _retired.pop_back();
-        } else {
-            ++i;
-        }
-    }
 }
 
 void TextureCache::_retire_image(Image& r_image)
 {
     if (!r_image.image) return;
     if (on_view_retired) on_view_retired(r_image.image_view);
-    _retired.push_back({ frame_number, std::move(r_image), {} });
-    r_image = {};
+    dd->retire(r_image);
 }
 
 /**************/
@@ -266,13 +250,8 @@ void TextureCache::clear()
     for (Load& l : _loads) dd->buffer_free(l.staging);
     for (Upload& u : _uploads) dd->buffer_free(u.staging);
     for (auto& kv : by_guid) dd->image_free(slots[kv.second].image);
-    for (Retired& r : _retired) {
-        dd->image_free(r.image);
-        dd->buffer_free(r.staging);
-    }
     _loads.clear();
     _uploads.clear();
-    _retired.clear();
     slots.clear();
     free_slots.clear();
     by_guid.clear();
@@ -581,7 +560,7 @@ void TextureCache::record_begin(VkCommandBuffer p_cmd)
     static constexpr VkPipelineStageFlags2 ALL = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
     static constexpr VkPipelineStageFlags2 COPY = VK_PIPELINE_STAGE_2_COPY_BIT;
 
-    for (const Upload& u : _uploads) {
+    for (Upload& u : _uploads) {
         _image_barrier(p_cmd, u.image, VK_IMAGE_LAYOUT_UNDEFINED, DST, VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT, 0, COPY, VK_ACCESS_2_TRANSFER_WRITE_BIT);
         if (u.source) {
             _image_barrier(p_cmd, u.source, READ, SRC, ALL, 0, COPY, VK_ACCESS_2_TRANSFER_READ_BIT);
@@ -601,7 +580,7 @@ void TextureCache::record_begin(VkCommandBuffer p_cmd)
                 regions[m].imageExtent = { std::max(u.extent.width >> m, 1u), std::max(u.extent.height >> m, 1u), 1 };
             }
             vkCmdCopyBufferToImage(p_cmd, u.staging.buffer, u.image, DST, u.mip_count, regions);
-            _retired.push_back({ frame_number, {}, u.staging });
+            dd->retire(u.staging);
         }
         _image_barrier(p_cmd, u.image, DST, READ, COPY, VK_ACCESS_2_TRANSFER_WRITE_BIT, ALL, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
     }

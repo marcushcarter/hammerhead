@@ -69,9 +69,7 @@ struct Project
     static constexpr const char* ASSET_PATH_ROOT = "Assets";
 
     static std::string asset_path_from(const std::filesystem::path& p_assets_dir, const std::filesystem::path& p_path);
-    static std::filesystem::path asset_path_resolve_from(const std::filesystem::path& p_assets_dir, std::string_view p_asset_path);
     std::string asset_path(const std::filesystem::path& p_path) const { return asset_path_from(assets_dir, p_path); }
-    std::filesystem::path asset_path_resolve(std::string_view p_asset_path) const { return asset_path_resolve_from(assets_dir, p_asset_path); }
 };
 
 }

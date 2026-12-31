@@ -56,12 +56,6 @@ struct TextureCache
     static constexpr uint64_t UPLOAD_BYTES_PER_FRAME = 24ull * 1024 * 1024;
     static constexpr uint64_t DEFAULT_BUDGET = 512ull * 1024 * 1024;
 
-    struct Retired {
-        uint64_t frame = 0;
-        drivers::DeviceDriverVulkan::Image image;
-        drivers::DeviceDriverVulkan::Buffer staging;
-    };
-
     struct Load {
         uint32_t id = 0;
         uint32_t slot = 0;
@@ -111,7 +105,6 @@ struct TextureCache
 
     std::vector<Texture> slots;
     std::vector<uint32_t> free_slots;
-    std::vector<Retired> _retired;
     std::unordered_map<Guid, uint32_t> by_guid;
     std::function<void(VkImageView)> on_view_retired;
 
@@ -157,7 +150,6 @@ struct TextureCache
     void _queue_upload(const Texture& p_texture, const drivers::DeviceDriverVulkan::Image& p_image, uint32_t p_mip, const drivers::DeviceDriverVulkan::Buffer& p_staging);
     void _swap(uint32_t p_slot, const drivers::DeviceDriverVulkan::Image& p_image, uint32_t p_mip);
     void _retire_image(drivers::DeviceDriverVulkan::Image& r_image);
-    void _collect();
     void _read_requests();
     void _take_results();
     void _schedule();

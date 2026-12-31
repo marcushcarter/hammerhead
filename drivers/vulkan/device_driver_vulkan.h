@@ -114,7 +114,6 @@ struct DeviceDriverVulkan
     void _load_mesh_functions();
     void _load_timestamp_calibration();
     Error _initialize_device(const std::vector<VkDeviceQueueCreateInfo> &p_queue_create_info);
-    Error _initialize_allocator();
 
     void _check_subgroup_capabilities();
     void _check_mesh_shading_capabilities();
@@ -123,7 +122,6 @@ struct DeviceDriverVulkan
     void shutdown();
     Error device_wait_idle();
     void device_fault_report();
-    bool memory_budget_enabled() const;
 
     /****************/
     /**** MEMORY ****/
@@ -148,8 +146,6 @@ struct DeviceDriverVulkan
     bool bar_available = false;
 
     uint32_t _pool_memory_type(VmaPool p_pool) const;
-    uint32_t _find_memory_type(VkMemoryPropertyFlags p_properties);
-    VkDeviceSize _heap_size_for_type(uint32_t p_type_index) const;
     Error _allocator_pools_create();
     void _allocator_pools_free();
     Error allocator_create();
@@ -206,7 +202,6 @@ struct DeviceDriverVulkan
     VkImageView _image_create_mip_view(const Image& p_image, uint32_t p_mip);
     Image image_create_dedicated(const ImageCreateInfo& p_ci, VkExtent2D p_extent);
     void image_free(Image& r_image);
-    void image_clear(Image& r_image, const VkClearColorValue& p_color);
     Image image_create_texture(const void* p_rgba, uint32_t p_width, uint32_t p_height, const char* p_name);
     Image image_create_volume(const void* p_data, VkFormat p_format, uint32_t p_texel_bytes, uint32_t p_width, uint32_t p_height, uint32_t p_depth, const char* p_name);
     static VkDeviceSize texture_mip_bytes(VkFormat p_format, uint32_t p_width, uint32_t p_height);
@@ -289,13 +284,6 @@ struct DeviceDriverVulkan
     void command_copy_image_to_buffer(VkCommandBuffer p_cmd, const Image& p_image, const Buffer& p_buffer, VkExtent2D p_extent);
 
     // ----- RING -----
-
-    struct BufferRing {
-        std::vector<Buffer> buffers;
-    };
-
-    BufferRing buffer_ring_create(const BufferCreateInfo& p_ci, uint32_t p_frame_count);
-    void buffer_ring_free(BufferRing& r_buffer_ring);
 
     /*****************/
     /**** SAMPLER ****/
@@ -386,14 +374,9 @@ struct DeviceDriverVulkan
     void command_bind_push_constants(const VkCommandBuffer& p_cmd, uint32_t p_size, void* r_data, uint32_t p_offset = 0);
 
     void command_render_draw(VkCommandBuffer p_cmd, uint32_t p_vertex_count, uint32_t p_instance_count = 1, uint32_t p_base_vertex = 0, uint32_t p_first_instance = 0);
-    void command_render_draw_indexed(VkCommandBuffer p_cmd, uint32_t p_index_count, uint32_t p_instance_count = 1, uint32_t p_first_index = 0, int32_t p_vertex_offset = 0, uint32_t p_first_instance = 0);
     void command_render_draw_indexed_indirect(VkCommandBuffer p_cmd, const Buffer& p_indirect_buffer, uint64_t p_offset, uint32_t p_draw_count, uint32_t p_stride);
-    void command_render_draw_indexed_indirect_count(VkCommandBuffer p_cmd, const Buffer& p_indirect_buffer, uint64_t p_offset, const Buffer& p_count_buffer, uint64_t p_count_buffer_offset, uint32_t p_max_draw_count, uint32_t p_stride);
     void command_render_draw_indirect(VkCommandBuffer p_cmd, const Buffer& p_indirect_buffer, uint64_t p_offset, uint32_t p_draw_count, uint32_t p_stride);
     void command_render_draw_indirect_count(VkCommandBuffer p_cmd, const Buffer& p_indirect_buffer, uint64_t p_offset, const Buffer& p_count_buffer, uint64_t p_count_buffer_offset, uint32_t p_max_draw_count, uint32_t p_stride);
-    void command_render_draw_mesh_tasks(VkCommandBuffer p_cmd, uint32_t p_x_groups, uint32_t p_y_groups, uint32_t p_z_groups);
-    void command_render_draw_mesh_tasks_indirect(VkCommandBuffer p_cmd, const Buffer& p_indirect_buffer, uint64_t p_offset, uint32_t p_draw_count, uint32_t p_stride);
-    void command_render_draw_mesh_tasks_indirect_count(VkCommandBuffer p_cmd, const Buffer& p_indirect_buffer, uint64_t p_offset, const Buffer& p_count_buffer, uint64_t p_count_buffer_offset, uint32_t p_max_draw_count, uint32_t p_stride);
 
     /*******************/
     /**** SWAPCHAIN ****/
@@ -588,21 +571,36 @@ struct DeviceDriverVulkan
     void command_begin_render_pass(VkCommandBuffer p_cmd, VkRenderPass p_render_pass, VkFramebuffer p_framebuffer, VkExtent2D p_extent, const std::vector<VkClearValue>& p_clear_values);
     void command_end_render_pass(VkCommandBuffer p_cmd);
 
+    /*****************/
+    /**** RETIRED ****/
+    /*****************/
+
+    struct Retired {
+        uint64_t frame = 0;
+        Image image = {};
+        Buffer buffer = {};
+        Pipeline pipeline = {};
+        VkImageView view = VK_NULL_HANDLE;
+        VkFramebuffer framebuffer = VK_NULL_HANDLE;
+    };
+
+    std::vector<Retired> _retired;
+    uint64_t _retire_frame = 0;
+
+    void retire(Image& r_image);
+    void retire(Buffer& r_buffer);
+    void retire(Pipeline& r_pipeline);
+    void retire(VkImageView& r_view);
+    void retire(VkFramebuffer& r_framebuffer);
+    void retired_collect(uint64_t p_frame);
+    void retired_flush();
+    void _retired_free(Retired& r_retired);
+
     /**************/
     /**** MISC ****/
     /**************/
 
-    struct GpuDescription {
-        std::string name;
-        std::string type;
-        std::string driver_name;
-        std::string driver_id;
-        std::string api_version;
-        uint64_t vram_bytes = 0;
-    };
-
     void set_object_name(VkObjectType p_type, uint64_t p_handle, const char* p_name);
-    GpuDescription gpu_describe() const;
 };
 
 }

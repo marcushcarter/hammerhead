@@ -70,7 +70,6 @@ struct Renderer
     Error _view_set_size(RenderView& r_view, uint32_t p_width, uint32_t p_height);
     void _view_create_hiz(RenderView& r_view);
     void _view_destroy_hiz(RenderView& r_view);
-    void _view_collect_hiz(RenderView& r_view, bool p_all);
     void _view_reset(RenderView& r_view);
     void _view_begin(RenderView& r_view, const Scene& p_world);
     Error view_create(RenderView& r_view, uint32_t p_width, uint32_t p_height);

@@ -13,7 +13,6 @@ struct SDLDialogs
         const char* extensions = nullptr;
     };
 
-    static std::filesystem::path save_file(const std::vector<Filter>& p_filters);
     static std::filesystem::path open_file(const std::vector<Filter>& p_filters);
     static std::vector<std::filesystem::path> open_files(const std::vector<Filter>& p_filters);
 

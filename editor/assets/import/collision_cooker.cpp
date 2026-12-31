@@ -284,19 +284,6 @@ CollisionShape collision_shape_cook(const CollisionShapeSettings& p_shape)
     return s;
 }
 
-CollisionShapeSettings collision_shape_from(const Collision& p_collision)
-{
-    CollisionShapeSettings s;
-    s.name = collision_type_label(p_collision.type);
-    s.type = p_collision.type;
-    s.position = p_collision.center;
-    s.rotation = eulerAngles(p_collision.rotation) * DEG_PER_RAD;
-    s.half_extents = p_collision.half_extents;
-    s.radius = p_collision.radius;
-    s.half_height = p_collision.half_height;
-    return s;
-}
-
 static vec3 _read_vec3_const(const toml::node_view<const toml::node> p_node, vec3 p_fallback)
 {
     const toml::array* a = p_node.as_array();
@@ -307,15 +294,6 @@ static vec3 _read_vec3_const(const toml::node_view<const toml::node> p_node, vec
 static toml::array _vec3(vec3 p_v)
 {
     return toml::array{ (double)p_v.x, (double)p_v.y, (double)p_v.z };
-}
-
-CollisionShapeSettings collision_generated_shape(CollisionType p_type, int32_t p_slot)
-{
-    CollisionShapeSettings s;
-    s.type = p_type;
-    s.slot = p_slot;
-    s.name = collision_type_label(p_type);
-    return s;
 }
 
 bool collision_settings_empty(const CollisionSettings& p_settings)
@@ -458,11 +436,6 @@ static bool _build_shape_list(const aiScene* p_scene, const CollisionSettings& p
     return true;
 }
 
-static bool _build_shapes(const CollisionSettings& p_settings, Collision& r_collision)
-{
-    return _build_shape_list(nullptr, p_settings, mat4(1.0f), r_collision);
-}
-
 bool CollisionCooker::build(const aiScene* p_scene, const CollisionSettings& p_settings, const mat4& p_import, Collision& r_collision)
 {
     if (p_settings.type == CollisionType::SHAPES) return _build_shape_list(p_scene, p_settings, p_import, r_collision);
@@ -583,30 +556,6 @@ static Error _reimport_collision(const CollisionReimport& p_job, ImportStep p_st
     if (_write_record(p_job, p_job.staged_record) != OK) return FAILED;
     p_step.report(1.0f);
     return OK;
-}
-
-Error CollisionCooker::write_shapes(EditorContext& ctx, const std::filesystem::path& p_mesh_asset, const CollisionSettings& p_settings)
-{
-    using enum Error;
-    const AssetInfo info = read_asset_info(p_mesh_asset);
-    if (!info.valid() || info.type != AssetType::MESH || !ctx.project) return FAILED;
-    CollisionReimport job;
-    std::filesystem::path source;
-    MeshCooker::load_settings(p_mesh_asset, job.settings, source);
-    job.settings.collision = p_settings;
-    job.settings.collision.type = CollisionType::SHAPES;
-    job.mesh_asset = p_mesh_asset;
-    job.mesh = info.guid;
-    job.mesh_bin = ctx.project->content_path(info.guid);
-    if (!mesh_has_collision_slot(job.mesh_bin) || collision_settings_generated(job.settings.collision)) return reimport(ctx, p_mesh_asset, job.settings.collision);
-
-    Collision collision;
-    const bool none = !_build_shapes(job.settings.collision, collision);
-    if (mesh_write_collision(job.mesh_bin, job.mesh_bin, none ? std::vector<uint8_t>() : collision.to_payload()) != MeshCollisionWrite::OK) {
-        log_write("CollisionCooker: couldn't write collision into '%s'.", job.mesh_bin.string().c_str());
-        return FAILED;
-    }
-    return _write_record(job, p_mesh_asset);
 }
 
 Error CollisionCooker::reimport(EditorContext& ctx, const std::filesystem::path& p_mesh_asset, const CollisionSettings& p_settings)

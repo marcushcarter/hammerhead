@@ -137,13 +137,6 @@ void ui_pop_buttons()
     ImGui::PopStyleColor(4);
 }
 
-bool ui_icon_button(const char* p_icon, float p_size, const char* p_tooltip)
-{
-    const bool pressed = ImGui::Button(p_icon, ImVec2(p_size, p_size));
-    if (p_tooltip && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayNormal)) ImGui::SetTooltip("%s", p_tooltip);
-    return pressed;
-}
-
 UiRename ui_inline_rename(ImVec2 p_pos, float p_width, char* r_buf, size_t p_size, bool& r_focus)
 {
     const float pad = ui_style().outliner.rename_pad_x;
@@ -273,54 +266,6 @@ void ui_property_row(const char* p_name, const char* p_fmt, ...)
     va_end(args);
 }
 
-void ui_property_row_value_aligned(const char* p_name, const char* p_fmt, ...)
-{
-    ImGui::TextUnformatted(p_name);
-
-    char buffer[256];
-
-    va_list args;
-    va_start(args, p_fmt);
-    vsnprintf(buffer, sizeof(buffer), p_fmt, args);
-    va_end(args);
-
-    float value_width = ImGui::CalcTextSize(buffer).x;
-    float right_edge = ImGui::GetContentRegionMax().x;
-
-    ImGui::SameLine();
-    ImGui::SetCursorPosX(right_edge - value_width);
-    ImGui::TextUnformatted(buffer);
-}
-
-void ui_cell_right(const char* p_text)
-{
-    float w = ImGui::CalcTextSize(p_text).x;
-    float avail = ImGui::GetContentRegionAvail().x;
-    if (avail > w) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (avail - w));
-    ImGui::TextUnformatted(p_text);
-}
-
-void ui_cell_right_fmt(const char* p_fmt, ...)
-{
-    char buf[64];
-    va_list ap; va_start(ap, p_fmt);
-    vsnprintf(buf, sizeof(buf), p_fmt, ap);
-    va_end(ap);
-    ui_cell_right(buf);
-}
-
-void ui_tri_right(ImU32 p_color)
-{
-    ImVec2 c = ImGui::GetCursorScreenPos();
-    float h = ImGui::GetFontSize();
-    float s = h * 0.42f;
-    ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddTriangleFilled(ImVec2(c.x, c.y + h * 0.28f), ImVec2(c.x, c.y + h * 0.72f), ImVec2(c.x + s, c.y + h * 0.50f), p_color);
-    const float gap = ui_style().space.sm;
-    ImGui::Dummy(ImVec2(s + gap, h));
-    ImGui::SameLine(0, gap);
-}
-
 ImU32 ui_category_color(const char* p_category, float p_alpha)
 {
     ImVec4 c = ImGui::ColorConvertU32ToFloat4(ui_style().color.viz_neutral);
@@ -335,14 +280,6 @@ ImU32 ui_category_color(const char* p_category, float p_alpha)
         }
     }
     return ImGui::GetColorU32(c);
-}
-
-ImU32 ui_percent_color(float p_percent)
-{
-    const UiStyle& ui = ui_style();
-    if (p_percent < 0.75f) return ui.color.viz_ok;
-    if (p_percent < 0.90f) return ui.color.viz_warn;
-    return ui.color.viz_full;
 }
 
 SplitterState ui_edge_splitter(const char* p_id, SplitAxis p_axis, ImVec2 p_min, ImVec2 p_max)
@@ -453,37 +390,6 @@ void ui_chevron(ImDrawList* p_dl, ImVec2 p_center, float p_size, ImGuiDir p_dir,
     p_dl->AddPolyline(pts, 3, p_color, ImDrawFlags_None, p_thickness);
 }
 
-float ui_tree_box_half()
-{
-    return ImFloor(ImGui::GetFontSize() * 0.36f);
-}
-
-static void _line_v(ImDrawList* p_dl, float p_x, float p_y0, float p_y1, ImU32 p_color)
-{
-    const float x = ImFloor(p_x);
-    p_dl->AddRectFilled(ImVec2(x, ImFloor(p_y0)), ImVec2(x + 1.0f, ImFloor(p_y1)), p_color);
-}
-
-static void _line_h(ImDrawList* p_dl, float p_x0, float p_x1, float p_y, ImU32 p_color)
-{
-    const float y = ImFloor(p_y);
-    p_dl->AddRectFilled(ImVec2(ImFloor(p_x0), y), ImVec2(ImFloor(p_x1), y + 1.0f), p_color);
-}
-
-void ui_tree_lines(ImDrawList* p_dl, float p_x0, float p_indent, float p_y0, float p_y1, int p_depth, uint64_t p_lines, bool p_last, float p_stub_x1)
-{
-    if (p_depth <= 0) return;
-    const ImU32 col = ui_style().color.text_dim;
-    const auto center = [&](int p_level) { return p_x0 + (float)p_level * p_indent + ImFloor(p_indent * 0.5f); };
-    for (int k = 0; k < p_depth - 1 && k < 64; k++) {
-        if ((p_lines >> k) & 1ull) _line_v(p_dl, center(k), p_y0, p_y1, col);
-    }
-    const float cx = center(p_depth - 1);
-    const float mid = ImFloor((p_y0 + p_y1) * 0.5f);
-    _line_v(p_dl, cx, p_y0, p_last ? mid + 1.0f : p_y1, col);
-    _line_h(p_dl, cx, p_stub_x1, mid, col);
-}
-
 void ui_icon_folder(ImDrawList* p_dl, ImVec2 p_min, float p_size)
 {
     const float k = p_size / 16.0f;
@@ -509,21 +415,6 @@ void ui_icon_file(ImDrawList* p_dl, ImVec2 p_min, float p_size)
     const ImVec2 fold[3] = { at(9, 1), at(9, 5), at(13, 5) };
     p_dl->AddConvexPolyFilled(fold, 3, IM_COL32(222, 222, 222, 255));
     p_dl->AddPolyline(fold, 3, edge, ImDrawFlags_Closed, 1.0f);
-}
-
-void ui_tree_box(ImDrawList* p_dl, ImVec2 p_center, bool p_open, bool p_hovered)
-{
-    const UiStyle& ui = ui_style();
-    const float half = ui_tree_box_half();
-    const ImVec2 c(ImFloor(p_center.x), ImFloor(p_center.y));
-    const ImVec2 a(c.x - half, c.y - half);
-    const ImVec2 b(c.x + half + 1.0f, c.y + half + 1.0f);
-    p_dl->AddRectFilled(a, b, p_hovered ? ui.color.text_field_hover : ui.color.text_field);
-    p_dl->AddRect(a, b, p_hovered ? ui.color.accent : ui.color.outline);
-    const float arm = half - 2.0f;
-    const ImU32 sign = ui.color.text;
-    p_dl->AddRectFilled(ImVec2(c.x - arm, c.y), ImVec2(c.x + arm + 1.0f, c.y + 1.0f), sign);
-    if (!p_open) p_dl->AddRectFilled(ImVec2(c.x, c.y - arm), ImVec2(c.x + 1.0f, c.y + arm + 1.0f), sign);
 }
 
 float ui_category_inset()

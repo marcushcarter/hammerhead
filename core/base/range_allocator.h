@@ -24,7 +24,6 @@ struct RangeAllocator
 
     uint32_t extent() const;
     uint32_t tail_free() const;
-    uint32_t largest_free() const;
 };
 
 }

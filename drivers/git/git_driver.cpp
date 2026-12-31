@@ -416,13 +416,6 @@ bool GitDriver::branch_delete(const std::string& p_name)
     return _start(std::move(steps));
 }
 
-bool GitDriver::commit_now(const std::string& p_message)
-{
-    const std::string message = _trimmed(p_message);
-    if (message.empty()) return false;
-    return _run_now(_commit_steps(message));
-}
-
 bool GitDriver::go_to_now(const std::string& p_hash)
 {
     std::vector<Step> steps;

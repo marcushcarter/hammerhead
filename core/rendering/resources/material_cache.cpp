@@ -10,9 +10,8 @@ Error MaterialCache::initialize(drivers::DeviceDriverVulkan& r_dd, uint32_t p_fr
 {
     using enum Error;
     dd = &r_dd;
-    frame_count = p_frame_count ? p_frame_count : 1;
-    slot_buffers.resize(frame_count);
-    _uploaded_version.assign(frame_count, UINT64_MAX);
+    slot_buffers.resize(p_frame_count);
+    _uploaded_version.assign(p_frame_count, UINT64_MAX);
     materials.assign(1, default_material());
     bins.assign(1, (uint8_t)RASTER_BIN_OPAQUE);
     return _grow(INITIAL_CAPACITY);
@@ -21,29 +20,13 @@ Error MaterialCache::initialize(drivers::DeviceDriverVulkan& r_dd, uint32_t p_fr
 void MaterialCache::shutdown()
 {
     for (Buffer& b : slot_buffers) dd->buffer_free(b);
-    for (Retired& r : _retired) dd->buffer_free(r.buffer);
     slot_buffers.clear();
-    _retired.clear();
     _uploaded_version.clear();
     by_guid.clear();
     materials.clear();
     bins.clear();
     free_slots.clear();
     capacity = 0;
-}
-
-void MaterialCache::begin_frame(uint64_t p_frame_number)
-{
-    frame_number = p_frame_number;
-    for (size_t i = 0; i < _retired.size();) {
-        if (frame_number >= _retired[i].frame + frame_count) {
-            dd->buffer_free(_retired[i].buffer);
-            _retired[i] = std::move(_retired.back());
-            _retired.pop_back();
-        } else {
-            ++i;
-        }
-    }
 }
 
 void MaterialCache::unload(Guid p_guid)
@@ -177,7 +160,7 @@ Error MaterialCache::_grow(uint32_t p_capacity)
 {
     using enum Error;
     for (Buffer& b : slot_buffers) {
-        if (b.buffer) _retired.push_back({ frame_number, std::move(b) });
+        dd->retire(b);
         b = dd->buffer_create({ .size = (VkDeviceSize)p_capacity * sizeof(GPUMaterial), .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, .device_local = false, .host_visible = true, .pool = dd->bar_pool(), .name = "materials" });
         ERR_FAIL_COND_V_MSG(!b.buffer, FAILED, "MaterialCache: material buffer allocation failed.");
     }

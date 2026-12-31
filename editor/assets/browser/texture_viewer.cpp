@@ -100,8 +100,6 @@ Error TextureViewer::initialize(drivers::DeviceDriverVulkan& r_dd)
 void TextureViewer::shutdown()
 {
     if (!dd) return;
-    for (const Retired& r : _retired) vkDestroyImageView(dd->device, r.view, nullptr);
-    _retired.clear();
     dd->sampler_free(sampler_linear);
     dd->sampler_free(sampler_nearest);
     dd = nullptr;
@@ -123,20 +121,7 @@ VkImageView TextureViewer::create_view(const Image& p_image, int32_t p_mip, uint
 void TextureViewer::retire(EditorContext& ctx, VkImageView p_view)
 {
     ctx.imgui->texture_cache.retire(p_view, ctx.renderer->frame_number, ctx.renderer->frame_count);
-    _retired.push_back({ p_view, ctx.renderer->frame_number });
-}
-
-void TextureViewer::collect(uint64_t p_frame_number, uint32_t p_frame_count)
-{
-    for (size_t i = 0; i < _retired.size();) {
-        if (p_frame_number >= _retired[i].frame + p_frame_count) {
-            vkDestroyImageView(dd->device, _retired[i].view, nullptr);
-            _retired[i] = _retired.back();
-            _retired.pop_back();
-        } else {
-            ++i;
-        }
-    }
+    dd->retire(p_view);
 }
 
 }

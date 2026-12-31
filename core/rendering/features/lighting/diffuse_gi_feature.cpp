@@ -62,7 +62,6 @@ void DiffuseGIFeature::destroy_resources()
 {
     if (pipe.pipeline) ctx->dd->pipeline_free(pipe);
     pipe = {};
-    persistent.collect(ctx, 0, true);
     for (uint32_t i = 0; i < 2; i++) {
         PersistentImages::release(ctx, light[i]);
         PersistentImages::release(ctx, guide[i]);
@@ -77,9 +76,9 @@ bool DiffuseGIFeature::_fit(RenderGraph& g)
     const uint32_t h = (g.height + SSGI_BLOCK - 1) / SSGI_BLOCK;
     bool ready = true;
     for (uint32_t i = 0; i < 2; i++) {
-        bool fresh = persistent.fit(ctx, g.epoch, light[i], "ssgi_light", w, h, VK_FORMAT_R16G16B16A16_SFLOAT);
-        fresh |= persistent.fit(ctx, g.epoch, guide[i], "ssgi_guide", w, h, VK_FORMAT_R32_UINT);
-        fresh |= persistent.fit(ctx, g.epoch, color[i], "scene_color", g.width, g.height, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
+        bool fresh = PersistentImages::fit(ctx, light[i], "ssgi_light", w, h, VK_FORMAT_R16G16B16A16_SFLOAT);
+        fresh |= PersistentImages::fit(ctx, guide[i], "ssgi_guide", w, h, VK_FORMAT_R32_UINT);
+        fresh |= PersistentImages::fit(ctx, color[i], "scene_color", g.width, g.height, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
         if (fresh) written = false;
         ready &= light[i].image && guide[i].image && color[i].image;
     }
@@ -93,7 +92,6 @@ void DiffuseGIFeature::build(RenderGraph& g)
         written = false;
         return;
     }
-    persistent.collect(ctx, g.epoch, false);
     if (!_fit(g)) {
         written = false;
         return;

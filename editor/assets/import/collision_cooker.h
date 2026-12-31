@@ -53,11 +53,9 @@ struct CollisionSettings
 
 bool collision_settings_empty(const CollisionSettings& p_settings);
 bool collision_settings_generated(const CollisionSettings& p_settings);
-CollisionShapeSettings collision_generated_shape(CollisionType p_type, int32_t p_slot);
 void collision_settings_read(const toml::table& p_import, CollisionSettings& r_settings);
 void collision_settings_write(toml::table& r_import, const CollisionSettings& p_settings);
 CollisionShape collision_shape_cook(const CollisionShapeSettings& p_shape);
-CollisionShapeSettings collision_shape_from(const Collision& p_collision);
 
 struct CollisionCooker
 {
@@ -68,7 +66,6 @@ struct CollisionCooker
     static bool build(const aiScene* p_scene, const CollisionSettings& p_settings, const glm::mat4& p_import, Collision& r_collision);
     static bool has_collision(const std::filesystem::path& p_mesh_asset);
     static Error reimport(EditorContext& ctx, const std::filesystem::path& p_mesh_asset, const CollisionSettings& p_settings);
-    static Error write_shapes(EditorContext& ctx, const std::filesystem::path& p_mesh_asset, const CollisionSettings& p_settings);
 };
 
 }

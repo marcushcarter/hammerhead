@@ -12,7 +12,6 @@ struct PresentFeature : Feature
     RenderGraph::Pass present_pass;
     drivers::DeviceDriverVulkan::Pipeline blit_pipe;
     VkFormat blit_format = VK_FORMAT_UNDEFINED;
-    std::vector<std::pair<uint64_t, drivers::DeviceDriverVulkan::Pipeline>> retired;
 
     void _create_blit_pipeline();
 
