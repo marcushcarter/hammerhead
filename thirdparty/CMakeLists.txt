@@ -92,6 +92,16 @@ set_source_files_properties(ufbx/ufbx.c PROPERTIES LANGUAGE CXX)
 target_include_directories(ufbx PUBLIC ufbx)
 target_compile_options(ufbx PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/TP /W1>)
 
+add_library(miniaudio STATIC miniaudio/miniaudio.c)
+set_source_files_properties(miniaudio/miniaudio.c PROPERTIES LANGUAGE CXX)
+target_include_directories(miniaudio PUBLIC miniaudio)
+target_compile_definitions(miniaudio PUBLIC MA_NO_ENCODING MA_NO_GENERATION)
+target_compile_options(miniaudio PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/TP /W1>)
+if(NOT WIN32)
+    find_package(Threads REQUIRED)
+    target_link_libraries(miniaudio PUBLIC Threads::Threads ${CMAKE_DL_LIBS} m)
+endif()
+
 add_library(upscaler_sdks INTERFACE)
 target_include_directories(upscaler_sdks SYSTEM INTERFACE
     streamline/include
@@ -101,5 +111,5 @@ target_include_directories(upscaler_sdks SYSTEM INTERFACE
 )
 
 if(NOT MSVC)
-    set_target_properties(stb glm imgui IconFontCppHeaders toml bc7enc assimp meshoptimizer Jolt ufbx PROPERTIES SYSTEM ON)
+    set_target_properties(stb glm imgui IconFontCppHeaders toml bc7enc assimp meshoptimizer Jolt ufbx miniaudio PROPERTIES SYSTEM ON)
 endif()
