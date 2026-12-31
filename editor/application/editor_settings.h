@@ -1,6 +1,7 @@
 #pragma once
 #include <core/base/vsync_mode.h>
 #include <core/base/error.h>
+#include <core/settings/user_settings.h>
 #include <imgui.h>
 
 namespace hh {
@@ -21,5 +22,7 @@ struct EditorSettings
     bool reopen_last_project = true;
     bool dirty = false;
 };
+
+UserSettings& editor_game_settings();
 
 }

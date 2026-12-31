@@ -1,5 +1,5 @@
 #include <drivers/vulkan/submission_thread.h>
-#include <core/base/cpu_profiler.h>
+#include <core/debug/cpu_profiler.h>
 #include <core/base/error.h>
 #include <windows.h>
 

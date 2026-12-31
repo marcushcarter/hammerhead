@@ -1,6 +1,6 @@
 #include <core/application/application.h>
 #include <core/rendering/render_path/render_path.h>
-#include <core/base/debug_draw.h>
+#include <core/debug/debug_draw.h>
 #include <core/physics/physics_world.h>
 #include <core/io/path.h>
 #include <core/version.h>
@@ -18,8 +18,7 @@ Error Application::_initialize(const ApplicationCreateInfo& p_create_info)
     using enum Error;
 
     load_times.step("Window");
-    profiling.enabled = wants_profiling();
-    cpu_profiler().enabled = profiling.enabled;
+    cpu_profiler().enabled = false;
 
     Error err = sdl.initialize();
     ERR_FAIL_COND_V(err != OK, err);
@@ -60,8 +59,9 @@ Error Application::_load()
     }
 
     load_times.step("Renderer");
-    err = renderer.initialize(dd, profiling);
+    err = renderer.initialize(dd);
     ERR_FAIL_COND_V(err != OK, err);
+    asset_store.gpu = &renderer.resources;
     renderer.main_view.graph.breadcrumbs = debug;
 
     err = scene.initialize();
@@ -284,7 +284,7 @@ Error Application::_frame()
 
     if (draw_scene && &render_scene() == &simulated_scene()) {
         cpu.zone_begin("Poses");
-        poses.update(simulated_scene(), renderer);
+        poses.update(simulated_scene(), asset_store);
         cpu.zone_end();
     }
 
@@ -445,8 +445,8 @@ Error Application::project_load(const std::filesystem::path &p_root)
     Error err = project.load(p_root, authoring);
     ERR_FAIL_COND_V(err != OK, err);
     load_times.step("Content");
-    err = renderer.load(project.content_dir, authoring ? project.assets_dir : std::filesystem::path{});
-    ERR_FAIL_COND_V(err != OK, err);
+    renderer.load();
+    asset_store.load(project.content_dir, authoring ? project.assets_dir : std::filesystem::path{});
     poses.clear();
     err = scene.load();
     ERR_FAIL_COND_V(err != OK, err);
@@ -462,6 +462,7 @@ void Application::project_unload()
     dd.device_wait_idle();
     scene.unload();
     poses.clear();
+    asset_store.clear();
     renderer.unload();
     project.unload();
 }

@@ -51,21 +51,170 @@ void SunShadowFeature::_create_maps_pass()
     };
 }
 
-void SunShadowFeature::_create_cascade_passes(uint32_t p_cascade)
+void SunShadowFeature::_select_cascade(RenderGraph::CommandList& cl, uint32_t p_cascade)
 {
     const uint32_t c = p_cascade;
-    const std::string index = std::to_string(c);
-    cascade_names[c][NAME_LIST] = "SunCascadeList" + index;
-    cascade_names[c][NAME_WORK] = "SunCascadeWork" + index;
-    cascade_names[c][NAME_IMAGE] = "SunCascade" + index;
-    cascade_names[c][NAME_INDICES] = "SunCascadeIndices" + index;
-    cascade_names[c][NAME_MATERIALS] = "SunCascadeMaterials" + index;
-    cascade_names[c][NAME_SPILL] = "SunCascadeSpill" + index;
-    cascade_names[c][NAME_FEEDBACK] = "SunCascadeFeedback" + index;
-    cascade_names[c][NAME_PARTICLES] = "SunCascadeParticles" + index;
+
+    if (cascade_particles[c]) _cull_particles(cl, c);
+    auto* list = cl.graph->buffer(cascade_names[c][NAME_LIST]);
+    auto* work = cl.graph->buffer(cascade_names[c][NAME_WORK]);
+    if (!list || !work || cascade_work_count[c] == 0) return;
+    auto* receivers = cl.graph->buffer("SunReceivers");
+    struct Push {
+        VkDeviceAddress camera_addr;
+        VkDeviceAddress geometry_addr;
+        VkDeviceAddress instances_addr;
+        VkDeviceAddress transforms_addr;
+        VkDeviceAddress light_addr;
+        VkDeviceAddress work_addr;
+        VkDeviceAddress list_addr;
+        VkDeviceAddress receivers_addr;
+        uint32_t cascade;
+        uint32_t work_count;
+        float density;
+    } pc{};
+    static_assert(sizeof(Push) <= drivers::DeviceDriverVulkan::BindlessHeap::PUSH_CONSTANT_SIZE);
+    pc.camera_addr = cl.graph->buffer("Camera")->device_address;
+    pc.geometry_addr = cl.graph->buffer("Geometry")->device_address;
+    pc.instances_addr = cl.graph->buffer("Instances")->device_address;
+    pc.transforms_addr = cl.graph->buffer("Transforms")->device_address;
+    pc.light_addr = cl.graph->buffer("DirectLight")->device_address;
+    pc.work_addr = work->device_address;
+    pc.list_addr = list->device_address;
+    pc.receivers_addr = receivers && (c == SUN_DYNAMIC0 || c == SUN_DYNAMIC1) ? receivers->device_address : 0;
+    pc.cascade = c;
+    pc.work_count = cascade_work_count[c];
+    pc.density = ctx->view->frame.px_per_unit / ctx->view->frame.shadow.caster_lod_distance[c];
+
+    const uint32_t groups_x = std::min(pc.work_count, CASCADE_DISPATCH_MAX);
+    const uint32_t groups_y = (pc.work_count + CASCADE_DISPATCH_MAX - 1) / CASCADE_DISPATCH_MAX;
+    cl.dd->command_bind_pipeline(cl.cmd, cascade_select_pipe);
+    cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
+    cl.dispatch("Sun cascade select", groups_x, groups_y);
+}
+
+void SunShadowFeature::_compact_cascade(RenderGraph::CommandList& cl, uint32_t p_cascade)
+{
+    const uint32_t c = p_cascade;
+
+    auto* list = cl.graph->buffer(cascade_names[c][NAME_LIST]);
+    auto* indices = cl.graph->buffer(cascade_names[c][NAME_INDICES]);
+    auto* materials = cl.graph->buffer(cascade_names[c][NAME_MATERIALS]);
+    auto* spill = cl.graph->buffer(cascade_names[c][NAME_SPILL]);
+    if (!list || !indices || !materials || !spill) return;
+    struct Push {
+        VkDeviceAddress geometry_addr;
+        VkDeviceAddress instances_addr;
+        VkDeviceAddress list_addr;
+        VkDeviceAddress indices_addr;
+        VkDeviceAddress materials_addr;
+        VkDeviceAddress spill_addr;
+        uint32_t capacity[CASCADE_KINDS];
+        uint32_t base[CASCADE_KINDS];
+    } pc{};
+    static_assert(sizeof(Push) <= drivers::DeviceDriverVulkan::BindlessHeap::PUSH_CONSTANT_SIZE);
+    pc.geometry_addr = cl.graph->buffer("Geometry")->device_address;
+    pc.instances_addr = cl.graph->buffer("Instances")->device_address;
+    pc.list_addr = list->device_address;
+    pc.indices_addr = indices->device_address;
+    pc.materials_addr = materials->device_address;
+    pc.spill_addr = spill->device_address;
+    for (uint32_t k = 0; k < CASCADE_KINDS; k++) pc.capacity[k] = cascade_capacity[c][k];
+    _cascade_bases(c, pc.base);
+    cl.dd->command_bind_pipeline(cl.cmd, cascade_compact_pipe);
+    cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
+    cl.dispatch_indirect("Sun cascade compact", *list, CASCADE_COMPACT_DISPATCH_OFFSET);
+}
+
+void SunShadowFeature::_draw_cascade(RenderGraph::CommandList& cl, uint32_t p_cascade)
+{
+    const uint32_t c = p_cascade;
+
+    auto* image = cl.graph->image(cascade_names[c][NAME_IMAGE]);
+    auto* light = cl.graph->buffer("DirectLight");
+    if (!image || !light) return;
+    cl.dd->command_render_set_viewport(cl.cmd, {{ {0, 0}, image->extent }});
+    cl.dd->command_render_set_scissor(cl.cmd, {{ {0, 0}, image->extent }});
+
+    auto* terrain = cascade_terrain[c] ? cl.graph->buffer("Terrain") : nullptr;
+    if (terrain && cl.graph->buffer("TerrainHeights") && cascade_terrain_pipe.pipeline) {
+        struct TerrainPush {
+            mat4 inv_view_proj;
+            VkDeviceAddress light_addr;
+            VkDeviceAddress terrain_addr;
+            uint32_t cascade;
+            uint32_t size;
+        } tp{ inverse(ctx->view->frame.direct_light.cascade_view_proj[c]), light->device_address, terrain->device_address, c, image->extent.width };
+        static_assert(sizeof(TerrainPush) <= drivers::DeviceDriverVulkan::BindlessHeap::PUSH_CONSTANT_SIZE);
+        cl.dd->command_bind_pipeline(cl.cmd, cascade_terrain_pipe);
+        cl.dd->command_bind_push_constants(cl.cmd, sizeof(tp), &tp);
+        cl.draw("Sun cascade terrain", 3);
+    }
+    if (!cascade_meshlets[c]) return;
+    auto* list = cl.graph->buffer(cascade_names[c][NAME_LIST]);
+    auto* indices = cl.graph->buffer(cascade_names[c][NAME_INDICES]);
+    auto* materials = cl.graph->buffer(cascade_names[c][NAME_MATERIALS]);
+    auto* spill = cl.graph->buffer(cascade_names[c][NAME_SPILL]);
+    auto* camera = cl.graph->buffer("Camera");
+    auto* geometry = cl.graph->buffer("Geometry");
+    auto* instances = cl.graph->buffer("Instances");
+    auto* transforms = cl.graph->buffer("Transforms");
+    if (!list || !indices || !materials || !spill || !camera || !geometry || !instances || !transforms) return;
+
+    struct Push {
+        VkDeviceAddress camera_addr;
+        VkDeviceAddress geometry_addr;
+        VkDeviceAddress instances_addr;
+        VkDeviceAddress transforms_addr;
+        VkDeviceAddress list_addr;
+        VkDeviceAddress light_addr;
+        VkDeviceAddress materials_addr;
+        VkDeviceAddress spill_addr;
+        uint32_t cascade;
+        uint32_t sampler_index;
+        float mip_bias;
+        uint32_t kind;
+    } pc{};
+    static_assert(sizeof(Push) <= drivers::DeviceDriverVulkan::BindlessHeap::PUSH_CONSTANT_SIZE);
+    pc.camera_addr = camera->device_address;
+    pc.geometry_addr = geometry->device_address;
+    pc.instances_addr = instances->device_address;
+    pc.transforms_addr = transforms->device_address;
+    pc.list_addr = list->device_address;
+    pc.light_addr = light->device_address;
+    pc.materials_addr = materials->device_address;
+    pc.spill_addr = spill->device_address;
+    pc.cascade = c;
+    pc.sampler_index = ctx->resources->linear_sampler.bindless_sampler;
+    pc.mip_bias = CASCADE_MASK_MIP_BIAS[c];
+
+    cl.dd->command_bind_index_buffer(cl.cmd, indices->buffer, 0, VK_INDEX_TYPE_UINT32);
+    const drivers::DeviceDriverVulkan::Pipeline* pipes[CASCADE_KINDS] = { &cascade_opaque_pipe, &cascade_two_sided_pipe, &cascade_masked_pipe, &cascade_mixed_pipe };
+    static const char* NAMES[CASCADE_KINDS] = { "Sun cascade opaque", "Sun cascade two-sided", "Sun cascade masked", "Sun cascade masked mixed" };
+    for (uint32_t k = 0; k < CASCADE_KINDS; k++) {
+        pc.kind = k;
+        cl.dd->command_bind_pipeline(cl.cmd, *pipes[k]);
+        cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
+        cl.draw_indexed_indirect(NAMES[k], *list, (uint64_t)k * CASCADE_DRAW_STRIDE, 1, CASCADE_DRAW_STRIDE);
+    }
+
+    const drivers::DeviceDriverVulkan::Pipeline* spill_pipes[CASCADE_KINDS] = { &cascade_spill_opaque_pipe, &cascade_spill_two_sided_pipe, &cascade_spill_masked_pipe, &cascade_spill_masked_pipe };
+    static const char* SPILL_NAMES[CASCADE_KINDS] = { "Sun cascade spill opaque", "Sun cascade spill two-sided", "Sun cascade spill masked", "Sun cascade spill masked mixed" };
+    for (uint32_t k = 0; k < CASCADE_KINDS; k++) {
+        pc.kind = k;
+        cl.dd->command_bind_pipeline(cl.cmd, *spill_pipes[k]);
+        cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
+        cl.draw_indirect(SPILL_NAMES[k], *list, CASCADE_SPILL_DRAW_OFFSET + (uint64_t)k * CASCADE_SPILL_DRAW_STRIDE, 1, CASCADE_SPILL_DRAW_STRIDE);
+    }
+    if (cascade_particles[c]) _draw_particles(cl, c);
+}
+
+void SunShadowFeature::_create_reset_pass(uint32_t p_cascade)
+{
+    const uint32_t c = p_cascade;
 
     RenderGraph::Pass& reset = cascade_reset_pass[c];
-    reset.name = "SunCascadeReset" + index;
+    reset.name = "SunCascadeReset" + std::to_string(c);
     reset.category = PASS_CATEGORY_SHADOWS;
     reset.setup = [this, c](RenderGraph::Builder& b) {
         drivers::DeviceDriverVulkan::BufferCreateInfo list_ci{};
@@ -104,9 +253,14 @@ void SunShadowFeature::_create_cascade_passes(uint32_t p_cascade)
         const VkDrawIndirectCommand args{ (_particle_segments(c) + 1) * 2, 0, 0, 0 };
         cl.update_buffer("Sun particle reset", *particles, &args, sizeof(args));
     };
+}
+
+void SunShadowFeature::_create_select_pass(uint32_t p_cascade)
+{
+    const uint32_t c = p_cascade;
 
     RenderGraph::Pass& select = cascade_select_pass[c];
-    select.name = "SunCascadeSelect" + index;
+    select.name = "SunCascadeSelect" + std::to_string(c);
     select.category = PASS_CATEGORY_SHADOWS;
     select.setup = [this, c](RenderGraph::Builder& b) {
         b.read_buffer("Camera", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_UNIFORM_READ_BIT);
@@ -123,77 +277,15 @@ void SunShadowFeature::_create_cascade_passes(uint32_t p_cascade)
         b.read_buffer("ParticleStates", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
         b.write_buffer(cascade_names[c][NAME_PARTICLES], VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
     };
-    select.execute = [this, c](RenderGraph::CommandList& cl) {
-        if (cascade_particles[c]) _cull_particles(cl, c);
-        auto* list = cl.graph->buffer(cascade_names[c][NAME_LIST]);
-        auto* work = cl.graph->buffer(cascade_names[c][NAME_WORK]);
-        if (!list || !work || cascade_work_count[c] == 0) return;
-        auto* receivers = cl.graph->buffer("SunReceivers");
-        struct Push {
-            VkDeviceAddress camera_addr;
-            VkDeviceAddress geometry_addr;
-            VkDeviceAddress instances_addr;
-            VkDeviceAddress transforms_addr;
-            VkDeviceAddress light_addr;
-            VkDeviceAddress work_addr;
-            VkDeviceAddress list_addr;
-            VkDeviceAddress receivers_addr;
-            uint32_t cascade;
-            uint32_t work_count;
-            float density;
-        } pc{};
-        static_assert(sizeof(Push) <= drivers::DeviceDriverVulkan::BindlessHeap::PUSH_CONSTANT_SIZE);
-        pc.camera_addr = cl.graph->buffer("Camera")->device_address;
-        pc.geometry_addr = cl.graph->buffer("Geometry")->device_address;
-        pc.instances_addr = cl.graph->buffer("Instances")->device_address;
-        pc.transforms_addr = cl.graph->buffer("Transforms")->device_address;
-        pc.light_addr = cl.graph->buffer("DirectLight")->device_address;
-        pc.work_addr = work->device_address;
-        pc.list_addr = list->device_address;
-        pc.receivers_addr = receivers && (c == SUN_DYNAMIC0 || c == SUN_DYNAMIC1) ? receivers->device_address : 0;
-        pc.cascade = c;
-        pc.work_count = cascade_work_count[c];
-        pc.density = ctx->view->frame.px_per_unit / ctx->view->frame.shadow.caster_lod_distance[c];
+    select.execute = [this, c](RenderGraph::CommandList& cl) { _select_cascade(cl, c); };
+}
 
-        const uint32_t groups_x = std::min(pc.work_count, CASCADE_DISPATCH_MAX);
-        const uint32_t groups_y = (pc.work_count + CASCADE_DISPATCH_MAX - 1) / CASCADE_DISPATCH_MAX;
-        cl.dd->command_bind_pipeline(cl.cmd, cascade_select_pipe);
-        cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
-        cl.dispatch("Sun cascade select", groups_x, groups_y);
-    };
-
-    auto args_pass = [this, c, &index](RenderGraph::Pass& r_pass, const char* p_name, uint32_t p_mode) {
-        r_pass.name = std::string(p_name) + index;
-        r_pass.category = PASS_CATEGORY_SHADOWS;
-        r_pass.setup = [this, c](RenderGraph::Builder& b) {
-            b.write_buffer(cascade_names[c][NAME_LIST], VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-        };
-        r_pass.execute = [this, c, p_mode](RenderGraph::CommandList& cl) {
-            auto* list = cl.graph->buffer(cascade_names[c][NAME_LIST]);
-            if (!list) return;
-            struct Push {
-                VkDeviceAddress list_addr;
-                uint32_t mode;
-                uint32_t spill_vertices;
-                uint32_t capacity[CASCADE_KINDS];
-                uint32_t base[CASCADE_KINDS];
-            } pc{};
-            static_assert(sizeof(Push) <= drivers::DeviceDriverVulkan::BindlessHeap::PUSH_CONSTANT_SIZE);
-            pc.list_addr = list->device_address;
-            pc.mode = p_mode;
-            pc.spill_vertices = std::max(ctx->resources->geometry.max_meshlet_tris, 1u) * 3u;
-            for (uint32_t k = 0; k < CASCADE_KINDS; k++) pc.capacity[k] = cascade_capacity[c][k];
-            _cascade_bases(c, pc.base);
-            cl.dd->command_bind_pipeline(cl.cmd, cascade_args_pipe);
-            cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
-            cl.dispatch(p_mode == 0 ? "Sun cascade dispatch args" : "Sun cascade draw args", 1);
-        };
-    };
-    args_pass(cascade_dispatch_args_pass[c], "SunCascadeDispatchArgs", 0);
-    args_pass(cascade_draw_args_pass[c], "SunCascadeDrawArgs", 1);
+void SunShadowFeature::_create_compact_pass(uint32_t p_cascade)
+{
+    const uint32_t c = p_cascade;
 
     RenderGraph::Pass& compact = cascade_compact_pass[c];
-    compact.name = "SunCascadeCompact" + index;
+    compact.name = "SunCascadeCompact" + std::to_string(c);
     compact.category = PASS_CATEGORY_SHADOWS;
     compact.setup = [this, c](RenderGraph::Builder& b) {
         b.read_buffer("Geometry", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_UNIFORM_READ_BIT);
@@ -203,38 +295,15 @@ void SunShadowFeature::_create_cascade_passes(uint32_t p_cascade)
         b.write_buffer(cascade_names[c][NAME_MATERIALS], VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
         b.write_buffer(cascade_names[c][NAME_SPILL], VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
     };
-    compact.execute = [this, c](RenderGraph::CommandList& cl) {
-        auto* list = cl.graph->buffer(cascade_names[c][NAME_LIST]);
-        auto* indices = cl.graph->buffer(cascade_names[c][NAME_INDICES]);
-        auto* materials = cl.graph->buffer(cascade_names[c][NAME_MATERIALS]);
-        auto* spill = cl.graph->buffer(cascade_names[c][NAME_SPILL]);
-        if (!list || !indices || !materials || !spill) return;
-        struct Push {
-            VkDeviceAddress geometry_addr;
-            VkDeviceAddress instances_addr;
-            VkDeviceAddress list_addr;
-            VkDeviceAddress indices_addr;
-            VkDeviceAddress materials_addr;
-            VkDeviceAddress spill_addr;
-            uint32_t capacity[CASCADE_KINDS];
-            uint32_t base[CASCADE_KINDS];
-        } pc{};
-        static_assert(sizeof(Push) <= drivers::DeviceDriverVulkan::BindlessHeap::PUSH_CONSTANT_SIZE);
-        pc.geometry_addr = cl.graph->buffer("Geometry")->device_address;
-        pc.instances_addr = cl.graph->buffer("Instances")->device_address;
-        pc.list_addr = list->device_address;
-        pc.indices_addr = indices->device_address;
-        pc.materials_addr = materials->device_address;
-        pc.spill_addr = spill->device_address;
-        for (uint32_t k = 0; k < CASCADE_KINDS; k++) pc.capacity[k] = cascade_capacity[c][k];
-        _cascade_bases(c, pc.base);
-        cl.dd->command_bind_pipeline(cl.cmd, cascade_compact_pipe);
-        cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
-        cl.dispatch_indirect("Sun cascade compact", *list, CASCADE_COMPACT_DISPATCH_OFFSET);
-    };
+    compact.execute = [this, c](RenderGraph::CommandList& cl) { _compact_cascade(cl, c); };
+}
+
+void SunShadowFeature::_create_feedback_pass(uint32_t p_cascade)
+{
+    const uint32_t c = p_cascade;
 
     RenderGraph::Pass& feedback = cascade_feedback_pass[c];
-    feedback.name = "SunCascadeFeedback" + index;
+    feedback.name = "SunCascadeFeedback" + std::to_string(c);
     feedback.category = PASS_CATEGORY_SHADOWS;
     feedback.never_cull = true;
     feedback.setup = [this, c](RenderGraph::Builder& b) {
@@ -256,9 +325,14 @@ void SunShadowFeature::_create_cascade_passes(uint32_t p_cascade)
         dep.pMemoryBarriers = &mb;
         vkCmdPipelineBarrier2(cl.cmd, &dep);
     };
+}
+
+void SunShadowFeature::_create_draw_pass(uint32_t p_cascade)
+{
+    const uint32_t c = p_cascade;
 
     RenderGraph::Pass& draw = cascade_draw_pass[c];
-    draw.name = "SunCascade" + index;
+    draw.name = "SunCascade" + std::to_string(c);
     draw.category = PASS_CATEGORY_SHADOWS;
     draw.setup = [this, c](RenderGraph::Builder& b) {
         b.depth_attachment(cascade_names[c][NAME_IMAGE], VK_ATTACHMENT_LOAD_OP_CLEAR, [] { VkClearValue v{}; v.depthStencil = { 1.0f, 0 }; return v; }());
@@ -281,85 +355,60 @@ void SunShadowFeature::_create_cascade_passes(uint32_t p_cascade)
         b.read_buffer("Particles", VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
         b.read_buffer(cascade_names[c][NAME_PARTICLES], VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT, VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
     };
-    draw.execute = [this, c](RenderGraph::CommandList& cl) {
-        auto* image = cl.graph->image(cascade_names[c][NAME_IMAGE]);
-        auto* light = cl.graph->buffer("DirectLight");
-        if (!image || !light) return;
-        cl.dd->command_render_set_viewport(cl.cmd, {{ {0, 0}, image->extent }});
-        cl.dd->command_render_set_scissor(cl.cmd, {{ {0, 0}, image->extent }});
+    draw.execute = [this, c](RenderGraph::CommandList& cl) { _draw_cascade(cl, c); };
+}
 
-        auto* terrain = cascade_terrain[c] ? cl.graph->buffer("Terrain") : nullptr;
-        if (terrain && cl.graph->buffer("TerrainHeights") && cascade_terrain_pipe.pipeline) {
-            struct TerrainPush {
-                mat4 inv_view_proj;
-                VkDeviceAddress light_addr;
-                VkDeviceAddress terrain_addr;
-                uint32_t cascade;
-                uint32_t size;
-            } tp{ inverse(ctx->view->frame.direct_light.cascade_view_proj[c]), light->device_address, terrain->device_address, c, image->extent.width };
-            static_assert(sizeof(TerrainPush) <= drivers::DeviceDriverVulkan::BindlessHeap::PUSH_CONSTANT_SIZE);
-            cl.dd->command_bind_pipeline(cl.cmd, cascade_terrain_pipe);
-            cl.dd->command_bind_push_constants(cl.cmd, sizeof(tp), &tp);
-            cl.draw("Sun cascade terrain", 3);
-        }
-        if (!cascade_meshlets[c]) return;
+void SunShadowFeature::_create_args_pass(RenderGraph::Pass& r_pass, uint32_t p_cascade, const char* p_name, uint32_t p_mode)
+{
+    const uint32_t c = p_cascade;
+
+    r_pass.name = std::string(p_name) + std::to_string(c);
+    r_pass.category = PASS_CATEGORY_SHADOWS;
+    r_pass.setup = [this, c](RenderGraph::Builder& b) {
+        b.write_buffer(cascade_names[c][NAME_LIST], VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+    };
+    r_pass.execute = [this, c, p_mode](RenderGraph::CommandList& cl) {
         auto* list = cl.graph->buffer(cascade_names[c][NAME_LIST]);
-        auto* indices = cl.graph->buffer(cascade_names[c][NAME_INDICES]);
-        auto* materials = cl.graph->buffer(cascade_names[c][NAME_MATERIALS]);
-        auto* spill = cl.graph->buffer(cascade_names[c][NAME_SPILL]);
-        auto* camera = cl.graph->buffer("Camera");
-        auto* geometry = cl.graph->buffer("Geometry");
-        auto* instances = cl.graph->buffer("Instances");
-        auto* transforms = cl.graph->buffer("Transforms");
-        if (!list || !indices || !materials || !spill || !camera || !geometry || !instances || !transforms) return;
-
+        if (!list) return;
         struct Push {
-            VkDeviceAddress camera_addr;
-            VkDeviceAddress geometry_addr;
-            VkDeviceAddress instances_addr;
-            VkDeviceAddress transforms_addr;
             VkDeviceAddress list_addr;
-            VkDeviceAddress light_addr;
-            VkDeviceAddress materials_addr;
-            VkDeviceAddress spill_addr;
-            uint32_t cascade;
-            uint32_t sampler_index;
-            float mip_bias;
-            uint32_t kind;
+            uint32_t mode;
+            uint32_t spill_vertices;
+            uint32_t capacity[CASCADE_KINDS];
+            uint32_t base[CASCADE_KINDS];
         } pc{};
         static_assert(sizeof(Push) <= drivers::DeviceDriverVulkan::BindlessHeap::PUSH_CONSTANT_SIZE);
-        pc.camera_addr = camera->device_address;
-        pc.geometry_addr = geometry->device_address;
-        pc.instances_addr = instances->device_address;
-        pc.transforms_addr = transforms->device_address;
         pc.list_addr = list->device_address;
-        pc.light_addr = light->device_address;
-        pc.materials_addr = materials->device_address;
-        pc.spill_addr = spill->device_address;
-        pc.cascade = c;
-        pc.sampler_index = ctx->resources->linear_sampler.bindless_sampler;
-        pc.mip_bias = CASCADE_MASK_MIP_BIAS[c];
-
-        cl.dd->command_bind_index_buffer(cl.cmd, indices->buffer, 0, VK_INDEX_TYPE_UINT32);
-        const drivers::DeviceDriverVulkan::Pipeline* pipes[CASCADE_KINDS] = { &cascade_opaque_pipe, &cascade_two_sided_pipe, &cascade_masked_pipe, &cascade_mixed_pipe };
-        static const char* NAMES[CASCADE_KINDS] = { "Sun cascade opaque", "Sun cascade two-sided", "Sun cascade masked", "Sun cascade masked mixed" };
-        for (uint32_t k = 0; k < CASCADE_KINDS; k++) {
-            pc.kind = k;
-            cl.dd->command_bind_pipeline(cl.cmd, *pipes[k]);
-            cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
-            cl.draw_indexed_indirect(NAMES[k], *list, (uint64_t)k * CASCADE_DRAW_STRIDE, 1, CASCADE_DRAW_STRIDE);
-        }
-
-        const drivers::DeviceDriverVulkan::Pipeline* spill_pipes[CASCADE_KINDS] = { &cascade_spill_opaque_pipe, &cascade_spill_two_sided_pipe, &cascade_spill_masked_pipe, &cascade_spill_masked_pipe };
-        static const char* SPILL_NAMES[CASCADE_KINDS] = { "Sun cascade spill opaque", "Sun cascade spill two-sided", "Sun cascade spill masked", "Sun cascade spill masked mixed" };
-        for (uint32_t k = 0; k < CASCADE_KINDS; k++) {
-            pc.kind = k;
-            cl.dd->command_bind_pipeline(cl.cmd, *spill_pipes[k]);
-            cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
-            cl.draw_indirect(SPILL_NAMES[k], *list, CASCADE_SPILL_DRAW_OFFSET + (uint64_t)k * CASCADE_SPILL_DRAW_STRIDE, 1, CASCADE_SPILL_DRAW_STRIDE);
-        }
-        if (cascade_particles[c]) _draw_particles(cl, c);
+        pc.mode = p_mode;
+        pc.spill_vertices = std::max(ctx->resources->geometry.max_meshlet_tris, 1u) * 3u;
+        for (uint32_t k = 0; k < CASCADE_KINDS; k++) pc.capacity[k] = cascade_capacity[c][k];
+        _cascade_bases(c, pc.base);
+        cl.dd->command_bind_pipeline(cl.cmd, cascade_args_pipe);
+        cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
+        cl.dispatch(p_mode == 0 ? "Sun cascade dispatch args" : "Sun cascade draw args", 1);
     };
+}
+
+void SunShadowFeature::_create_cascade_passes(uint32_t p_cascade)
+{
+    const uint32_t c = p_cascade;
+    const std::string index = std::to_string(c);
+    cascade_names[c][NAME_LIST] = "SunCascadeList" + index;
+    cascade_names[c][NAME_WORK] = "SunCascadeWork" + index;
+    cascade_names[c][NAME_IMAGE] = "SunCascade" + index;
+    cascade_names[c][NAME_INDICES] = "SunCascadeIndices" + index;
+    cascade_names[c][NAME_MATERIALS] = "SunCascadeMaterials" + index;
+    cascade_names[c][NAME_SPILL] = "SunCascadeSpill" + index;
+    cascade_names[c][NAME_FEEDBACK] = "SunCascadeFeedback" + index;
+    cascade_names[c][NAME_PARTICLES] = "SunCascadeParticles" + index;
+
+    _create_reset_pass(c);
+    _create_select_pass(c);
+    _create_args_pass(cascade_dispatch_args_pass[c], c, "SunCascadeDispatchArgs", 0);
+    _create_args_pass(cascade_draw_args_pass[c], c, "SunCascadeDrawArgs", 1);
+    _create_compact_pass(c);
+    _create_feedback_pass(c);
+    _create_draw_pass(c);
 }
 
 float SunShadowFeature::_cascade_texel(uint32_t p_cascade) const
@@ -772,7 +821,6 @@ void SunShadowFeature::_cascade_casters(uint32_t p_cascade)
     const uint32_t plane_count = f.direct_light.cascade_plane_count[c];
     const float texel = 2.0f * f.sun_cascade_sphere[c].w / (float)std::max(f.shadow.cascade_size[c], 1u);
     const float min_radius = c == SUN_NEAR_FIELD || c == SUN_DYNAMIC0 ? 0.0f : texel * f.shadow.min_caster_texels;
-    const bool statics = c != SUN_NEAR_FIELD || ctx->view->near_field_only;
     const bool dynamics = c == SUN_NEAR_FIELD || c == SUN_DYNAMIC0 || c == SUN_DYNAMIC1;
     work_scratch.clear();
 
@@ -783,13 +831,11 @@ void SunShadowFeature::_cascade_casters(uint32_t p_cascade)
     };
 
     const StaticInstanceCache& st = ctx->view->static_instances;
-    if (statics) {
-        cull_scratch.clear();
-        st.bvh.cull(planes, cull_scratch, plane_count);
-        for (uint32_t i : cull_scratch) {
-            if (length(st.bounds_max[i] - st.bounds_min[i]) * 0.5f < min_radius) continue;
-            add(i, st.instances[i].mesh_id);
-        }
+    cull_scratch.clear();
+    st.bvh.cull(planes, cull_scratch, plane_count);
+    for (uint32_t i : cull_scratch) {
+        if (length(st.bounds_max[i] - st.bounds_min[i]) * 0.5f < min_radius) continue;
+        add(i, st.instances[i].mesh_id);
     }
     if (!dynamics) return;
 
@@ -799,8 +845,6 @@ void SunShadowFeature::_cascade_casters(uint32_t p_cascade)
         const Mesh* mesh = ctx->resources->geometry.get(inst.mesh_id);
         if (!mesh) continue;
         const bool skinned = inst.skin_id != SKIN_NONE && inst.skin_id < f.skins_scratch.size();
-        if (c == SUN_NEAR_FIELD && !ctx->view->near_field_only && base + j != f.player_instance) continue;
-        if (c != SUN_NEAR_FIELD && base + j == f.player_instance && f.direct_light.cascade_params[SUN_NEAR_FIELD].z != 0.0f) continue;
         vec3 lo, hi;
         if (skinned) {
             const SkinInstance& skin = f.skins_scratch[inst.skin_id];

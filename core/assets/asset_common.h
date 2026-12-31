@@ -17,7 +17,6 @@ enum class AssetType : uint32_t {
     SCENE = 9,
     TERRAIN = 10,
     TEMPLATE = 11,
-    LOCOMOTION = 13,
     TERRAIN_SOURCE = 14,
     PARTICLE = 15,
     HUMAN = 16,
@@ -36,7 +35,6 @@ inline AssetType asset_type_from_u32(uint32_t p_v)
         case static_cast<uint32_t>(AssetType::SCENE): return AssetType::SCENE;
         case static_cast<uint32_t>(AssetType::TERRAIN): return AssetType::TERRAIN;
         case static_cast<uint32_t>(AssetType::TEMPLATE): return AssetType::TEMPLATE;
-        case static_cast<uint32_t>(AssetType::LOCOMOTION): return AssetType::LOCOMOTION;
         case static_cast<uint32_t>(AssetType::TERRAIN_SOURCE): return AssetType::TERRAIN_SOURCE;
         case static_cast<uint32_t>(AssetType::PARTICLE): return AssetType::PARTICLE;
         case static_cast<uint32_t>(AssetType::HUMAN): return AssetType::HUMAN;
@@ -70,7 +68,6 @@ inline std::string_view asset_type_section(AssetType p_type)
         case AssetType::SCENE: return "world";
         case AssetType::TERRAIN: return "terrain";
         case AssetType::TEMPLATE: return "template";
-        case AssetType::LOCOMOTION: return "locomotion";
         case AssetType::TERRAIN_SOURCE: return "terrain_source";
         case AssetType::PARTICLE: return "particle";
         case AssetType::HUMAN: return "human";

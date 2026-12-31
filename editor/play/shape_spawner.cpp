@@ -1,5 +1,5 @@
 #include <editor/play/shape_spawner.h>
-#include <editor/assets/builtin_shapes.h>
+#include <editor/assets/builtin/builtin_shapes.h>
 #include <core/scene/components.h>
 #include <glm/gtc/constants.hpp>
 #include <glm/gtc/quaternion.hpp>

@@ -3,8 +3,8 @@
 
 #include "common/constants.glsl"
 #include "lighting/shade_types.glsl"
-#include "shading/brdf.glsl"
-#include "shading/foliage.glsl"
+#include "lighting/brdf.glsl"
+#include "lighting/foliage.glsl"
 
 ShadeResult shade_lit(ShadePoint p_s, ShadeLight p_light, vec3 p_emissive, vec3 p_through, bool p_foliage) {
     const vec3 f0 = brdf_f0(p_s.albedo, p_s.metallic);

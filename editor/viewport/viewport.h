@@ -1,5 +1,5 @@
 #pragma once
-#include <core/physics/collision_preview.h>
+#include <core/physics/collision_mesh_cache.h>
 #include <core/game/entity_debug.h>
 #include <editor/viewport/transform_gizmo.h>
 #include <editor/viewport/shape_gizmo.h>
@@ -61,8 +61,6 @@ struct Viewport
     OrbitDrag camera_drag;
     OrbitCamera::Input camera_input;
     float camera_view_height = 0.0f;
-    bool game_captured = false;
-    ImVec2 game_look = ImVec2(0.0f, 0.0f);
 
     static constexpr uint32_t DROP_TIMEOUT_FRAMES = 8;
     static constexpr float GRAB_STIFFNESS = 12.0f;

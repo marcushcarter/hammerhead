@@ -484,7 +484,6 @@ void GeometryPool::clear()
     mesh_ranges.clear();
     mesh_guids.clear();
     mesh_joint_boxes.clear();
-    mesh_rigs.clear();
     free_meshes.clear();
     by_guid.clear();
     _retired_meshes.clear();
@@ -536,21 +535,19 @@ uint32_t GeometryPool::_claim_id()
     return id;
 }
 
-uint32_t GeometryPool::_commit_id(uint32_t p_id, Guid p_guid, const Mesh& p_mesh, const MeshRanges& p_ranges, std::vector<JointBox>&& r_boxes, MeshRig&& r_rig)
+uint32_t GeometryPool::_commit_id(uint32_t p_id, Guid p_guid, const Mesh& p_mesh, const MeshRanges& p_ranges, std::vector<JointBox>&& r_boxes)
 {
     if (p_id == meshes.size()) {
         meshes.push_back(p_mesh);
         mesh_ranges.push_back(p_ranges);
         mesh_guids.push_back(p_guid);
         mesh_joint_boxes.push_back(std::move(r_boxes));
-        mesh_rigs.push_back(std::move(r_rig));
     } else {
         free_meshes.pop_back();
         meshes[p_id] = p_mesh;
         mesh_ranges[p_id] = p_ranges;
         mesh_guids[p_id] = p_guid;
         mesh_joint_boxes[p_id] = std::move(r_boxes);
-        mesh_rigs[p_id] = std::move(r_rig);
     }
     if (streams.size() < meshes.size()) streams.resize(meshes.size());
     if (page_owner.size() < page_alloc.capacity) page_owner.resize(page_alloc.capacity, INVALID_MESH);
@@ -727,7 +724,7 @@ uint32_t GeometryPool::_load_resident(Guid p_guid, const std::string& p_name, Me
         return fail("upload failed");
     }
 
-    _commit_id(p_id, p_guid, m, r, std::move(joint_boxes), std::move(r_data.rig));
+    _commit_id(p_id, p_guid, m, r, std::move(joint_boxes));
     streams[p_id] = StreamMesh{};
     max_meshlet_tris = std::max(max_meshlet_tris, mesh_max_tris);
 
@@ -886,7 +883,6 @@ uint32_t GeometryPool::_load_streamed(Guid p_guid, const std::filesystem::path& 
     const uint32_t root_count = h.root_page_count;
     const uint32_t tri_count = h.tri_count;
     const uint32_t meshlet_count = h.meshlet_count;
-    MeshRig rig = std::move(r_tables.rig);
     r_tables.sdf = {};
     r_tables.morphs = {};
     std::vector<JointBox> joint_boxes = _joint_boxes(r_tables.joint_boxes);
@@ -895,7 +891,7 @@ uint32_t GeometryPool::_load_streamed(Guid p_guid, const std::filesystem::path& 
 
     _stream_total_pages += page_count;
     _stream_resident_pages += s.resident_pages;
-    _commit_id(p_id, p_guid, m, r, std::move(joint_boxes), std::move(rig));
+    _commit_id(p_id, p_guid, m, r, std::move(joint_boxes));
     streams[p_id] = std::move(s);
     max_meshlet_tris = std::max(max_meshlet_tris, mesh_max_tris);
 
@@ -951,7 +947,6 @@ void GeometryPool::unload(Guid p_guid)
     mesh_ranges[id] = MeshRanges{};
     mesh_guids[id] = Guid{};
     mesh_joint_boxes[id].clear();
-    mesh_rigs[id] = {};
 }
 
 VkDeviceSize GeometryPool::_staging_free() const

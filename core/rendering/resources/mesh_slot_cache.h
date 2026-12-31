@@ -26,7 +26,6 @@ struct MeshSlotCache
         uint32_t slot_base = 0;
         uint32_t slot_count = 0;
         std::vector<Guid> materials;
-        std::vector<std::string> slot_names;
     };
 
     drivers::DeviceDriverVulkan* dd = nullptr;
@@ -48,7 +47,6 @@ struct MeshSlotCache
     Error initialize(drivers::DeviceDriverVulkan& r_dd, uint32_t p_frame_count);
     void shutdown();
 
-    Error load(const std::filesystem::path& p_mesh_asset);
     void unload(Guid p_guid);
     void set(Guid p_guid, Guid p_mesh, const std::vector<Guid>& p_materials);
     void clear();

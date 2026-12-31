@@ -1,5 +1,5 @@
 #include <editor/tools/settings/project_settings_tool.h>
-#include <editor/assets/asset_field.h>
+#include <editor/assets/browser/asset_field.h>
 #include <editor/assets/import/icon_cooker.h>
 #include <editor/ui/ui_widgets.h>
 #include <core/project/project.h>

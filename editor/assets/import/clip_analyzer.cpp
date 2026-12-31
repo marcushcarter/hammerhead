@@ -293,7 +293,7 @@ static void _phase(const ClipMeta& p_meta, uint32_t p_frames, std::vector<float>
     }
 }
 
-void clip_analyze(Animation& r_clip, const Skeleton* p_skeleton, std::string_view p_name)
+void clip_analyze(AnimationAsset& r_clip, const Skeleton* p_skeleton, std::string_view p_name)
 {
     ClipMeta meta;
     clip_name_tags(p_name, meta);

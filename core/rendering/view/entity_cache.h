@@ -20,7 +20,6 @@ struct EntityCache
         Guid model;
         uint64_t model_version = UINT64_MAX;
         std::vector<mat4> prev_skin;
-        std::vector<mat4> prev_view_skin;
         std::vector<float> prev_morphs;
         std::vector<vec4> prev_hair;
         vec3 prev_box_min = vec3(0.0f);

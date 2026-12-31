@@ -1,7 +1,7 @@
 #pragma once
 #include <editor/application/editor_context.h>
 #include <core/base/error.h>
-#include <core/base/jobs.h>
+#include <core/threading/jobs.h>
 #include <filesystem>
 #include <memory>
 #include <string>

@@ -1,9 +1,9 @@
 #pragma once
-#include <core/assets/human.h>
+#include <core/assets/human_asset.h>
 #include <core/assets/mesh.h>
-#include <editor/assets/human_library.h>
-#include <editor/assets/human_shapes.h>
-#include <editor/assets/rig_preview.h>
+#include <editor/assets/human/human_library.h>
+#include <editor/assets/human/human_shapes.h>
+#include <editor/assets/preview/rig_preview.h>
 #include <editor/documents/asset_document.h>
 #include <editor/documents/mesh/character_idle.h>
 #include <IconsFontAwesome6.h>

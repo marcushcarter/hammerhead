@@ -1,6 +1,6 @@
 #pragma once
 #include <core/assets/guid.h>
-#include <core/assets/particle.h>
+#include <core/assets/particle_asset.h>
 #include <core/assets/particle_program.h>
 #include <cstdint>
 #include <filesystem>

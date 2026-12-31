@@ -1,9 +1,9 @@
 #include <core/animation/pose_system.h>
-#include <core/base/cpu_profiler.h>
+#include <core/debug/cpu_profiler.h>
 #include <core/animation/skinning.h>
 #include <core/base/hash.h>
-#include <core/base/jobs.h>
-#include <core/rendering/renderer.h>
+#include <core/threading/jobs.h>
+#include <core/assets/asset_store.h>
 #include <core/scene/components.h>
 #include <core/scene/scene.h>
 
@@ -12,34 +12,26 @@ namespace hh {
 void PoseSystem::clear()
 {
     bindings.clear();
-    geometry_version = UINT64_MAX;
+    mesh_version = UINT64_MAX;
     skeleton_version = UINT64_MAX;
 }
 
-const PoseSystem::Binding* PoseSystem::_binding(const Renderer& p_renderer, uint32_t p_mesh_index)
+const PoseSystem::Binding* PoseSystem::_binding(Guid p_mesh, const MeshRig& p_rig, const SkeletonAsset& p_skeleton)
 {
-    const MeshRig* rig = p_renderer.resources.geometry.rig(p_mesh_index);
-    if (!rig) return nullptr;
-    const SkeletonCache::Entry* skeleton = p_renderer.resources.skeletons.get(rig->skeleton);
-    if (!skeleton) return nullptr;
-
-    const uint64_t key = hash_combine(p_renderer.resources.geometry.mesh_guids[p_mesh_index].value, rig->skeleton.value);
-    auto [it, added] = bindings.try_emplace(key);
+    auto [it, added] = bindings.try_emplace(hash_combine(p_mesh.value, p_rig.skeleton.value));
     if (added) {
-        rig_joint_map(skeleton->skeleton, *rig, it->second.map);
-        rig_skin(skeleton->rest_global, *rig, it->second.map, it->second.rest_skin);
+        rig_joint_map(p_skeleton.skeleton, p_rig, it->second.map);
+        rig_skin(p_skeleton.rest_global, p_rig, it->second.map, it->second.rest_skin);
     }
     return &it->second;
 }
 
-void PoseSystem::update(Scene& r_world, const Renderer& p_renderer)
+void PoseSystem::update(Scene& r_world, const AssetStore& p_assets)
 {
-    bool rebuilt = false;
-    if (geometry_version != p_renderer.resources.geometry.version || skeleton_version != p_renderer.resources.skeletons.version) {
+    if (mesh_version != p_assets.mesh_version || skeleton_version != p_assets.skeleton_version) {
         bindings.clear();
-        geometry_version = p_renderer.resources.geometry.version;
-        skeleton_version = p_renderer.resources.skeletons.version;
-        rebuilt = true;
+        mesh_version = p_assets.mesh_version;
+        skeleton_version = p_assets.skeleton_version;
     }
 
     CpuProfiler& cpu = cpu_profiler();
@@ -47,19 +39,18 @@ void PoseSystem::update(Scene& r_world, const Renderer& p_renderer)
     std::vector<Entity> posed;
     r_world.view<MeshInstanceComponent>(Exclude<PoseComponent, DisabledTag>{}, [&](Entity p_entity, const MeshInstanceComponent& p_model) {
         if (p_model.is_static) return;
-        if (p_renderer.resources.geometry.rig(p_renderer.resources.mesh_slots.mesh_index(p_model.mesh))) posed.push_back(p_entity);
+        if (p_assets.model_rig(p_model.mesh)) posed.push_back(p_entity);
     });
     for (Entity e : posed) r_world.add<PoseComponent>(e);
 
     _work.clear();
     r_world.view<MeshInstanceComponent, PoseComponent>(Exclude<DisabledTag>{}, [&](Entity, const MeshInstanceComponent& p_model, PoseComponent& r_pose) {
         if (p_model.is_static) return;
-        const uint32_t mesh_index = p_renderer.resources.mesh_slots.mesh_index(p_model.mesh);
         Work& w = _work.emplace_back();
         w.pose = &r_pose;
-        w.binding = _binding(p_renderer, mesh_index);
-        w.rig = p_renderer.resources.geometry.rig(mesh_index);
-        const SkeletonCache::Entry* entry = w.rig ? p_renderer.resources.skeletons.get(w.rig->skeleton) : nullptr;
+        w.rig = p_assets.model_rig(p_model.mesh);
+        const SkeletonAsset* entry = w.rig ? p_assets.skeleton(w.rig->skeleton) : nullptr;
+        w.binding = entry ? _binding(p_assets.model_mesh_guid(p_model.mesh), *w.rig, *entry) : nullptr;
         w.skeleton = entry ? &entry->skeleton : nullptr;
         w.skeleton_guid = w.rig ? w.rig->skeleton : Guid{};
     });
@@ -67,20 +58,15 @@ void PoseSystem::update(Scene& r_world, const Renderer& p_renderer)
     cpu.zone_end();
 
     const CpuScope scope("Skin Poses");
-    job_system().parallel_for((uint32_t)_work.size(), 4, [&](uint32_t p_index) { _skin(_work[p_index], rebuilt); }, JobPriority::HIGH, "Poses");
+    job_system().parallel_for((uint32_t)_work.size(), 4, [this](uint32_t p_index) { _skin(_work[p_index]); }, JobPriority::HIGH, "Poses");
 }
 
-void PoseSystem::_skin(const Work& p_work, bool p_rebuilt)
+void PoseSystem::_skin(const Work& p_work)
 {
     static thread_local std::vector<mat4> t_global;
-    static thread_local std::vector<JointTransform> t_hidden;
     PoseComponent& r_pose = *p_work.pose;
     const Binding* binding = p_work.binding;
-    const bool fresh = r_pose.joints_fresh;
-    r_pose.joints_fresh = false;
-    if (binding && r_pose.held && !p_rebuilt && r_pose.skin.size() == binding->rest_skin.size()) return;
     r_pose.skin_revision++;
-    r_pose.view_skin.clear();
     if (!binding) {
         r_pose.skin.clear();
         return;
@@ -91,19 +77,9 @@ void PoseSystem::_skin(const Work& p_work, bool p_rebuilt)
         r_pose.skin = binding->rest_skin;
         return;
     }
-    if (fresh && r_pose.joints.size() == r_pose.local.size()) {
-        rig_skin(r_pose.joints, *rig, binding->map, r_pose.skin);
-    } else {
-        t_global.resize(r_pose.local.size());
-        skeleton->globals(r_pose.local.data(), t_global.data());
-        rig_skin(t_global, *rig, binding->map, r_pose.skin);
-    }
-    if (r_pose.hidden_joint < 0 || r_pose.hidden_joint >= (int32_t)r_pose.local.size()) return;
-    t_hidden = r_pose.local;
-    t_hidden[r_pose.hidden_joint].scale = vec3(0.001f);
-    t_global.resize(t_hidden.size());
-    skeleton->globals(t_hidden.data(), t_global.data());
-    rig_skin(t_global, *rig, binding->map, r_pose.view_skin);
+    t_global.resize(r_pose.local.size());
+    skeleton->globals(r_pose.local.data(), t_global.data());
+    rig_skin(t_global, *rig, binding->map, r_pose.skin);
 }
 
 }

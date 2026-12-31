@@ -1,7 +1,8 @@
 #include <editor/viewport/material_preview_view.h>
+#include <core/assets/asset_store.h>
 #include <core/rendering/renderer.h>
 #include <core/rendering/render_path/material_preview_render_path.h>
-#include <editor/assets/material_preview_mesh.h>
+#include <editor/assets/preview/material_preview_mesh.h>
 #include <drivers/imgui/imgui_driver.h>
 #include <editor/application/editor_context.h>
 #include <editor/ui/ui_style.h>
@@ -129,7 +130,7 @@ void MaterialPreviewView::draw(EditorContext& ctx, Guid p_material, PreviewShape
     if (_ensure(ctx) != Error::OK) return;
 
     Renderer& r = *ctx.renderer;
-    if (const auto it = r.resources.materials.by_guid.find(p_material); it != r.resources.materials.by_guid.end()) it->second.material.for_each_texture([&](Guid g) { r.resources.textures.require(g, TEXTURE_SIZE); });
+    if (const MaterialAsset* material = ctx.store->material(p_material)) material->for_each_texture([&](Guid g) { r.resources.textures.require(g, TEXTURE_SIZE); });
     const Input input{ r.resources.materials.materials[r.resources.materials.index_of(p_material)], p_shape, (uint32_t)ImMin(size.x, (float)MAX_SIZE), (uint32_t)ImMin(size.y, (float)MAX_SIZE), r.resources.textures.content_version };
     const double now = ImGui::GetTime();
     if (input != _latest) {

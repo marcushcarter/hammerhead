@@ -74,7 +74,7 @@ void main() {
         const MeshletStreams streams = meshlet_streams(pc.geometry, meshlet_id);
         const Meshlet meshlet = pc.geometry.meshlets.data[meshlet_id];
         const uint base = (shadow ? skin.shadow_base : skin.vertex_base) + meshlet.vertex_offset;
-        const uint joint_base = skin_view_base(skin);
+        const uint joint_base = skin.joint_base;
         const SkinQuant quant = skin_quant(skin);
         const uint vertex_count = meshlet_vertex_count(streams);
         StreamBuffer positions = pc.geometry.positions;

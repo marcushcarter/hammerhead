@@ -1,5 +1,5 @@
 #pragma once
-#include <core/assets/material.h>
+#include <core/assets/material_asset.h>
 #include <editor/documents/asset_document.h>
 #include <editor/ui/ui_style.h>
 #include <IconsFontAwesome6.h>
@@ -11,8 +11,8 @@ struct MaterialDocument : AssetDocument
     static constexpr DocumentKind KIND = DocumentKind::MATERIAL;
     static constexpr const char* ICON = ICON_FA_PALETTE;
 
-    Material material;
-    Material saved;
+    MaterialAsset material;
+    MaterialAsset saved;
 
     const char* _type_name() const override { return "Material"; }
 

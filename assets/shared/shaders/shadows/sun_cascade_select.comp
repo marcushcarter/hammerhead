@@ -86,7 +86,7 @@ void main() {
     if (inst.skin_id != SKIN_NONE) {
         const SkinInstance skin = pc.camera.skins.data[inst.skin_id];
         SkinCacheBuffer skin_cache = pc.camera.skin_cache;
-        const uint skinned_lod = skin_view_split(skin) ? SKIN_SLOT_NONE : skin_cached_lod(skin_cache, skin);
+        const uint skinned_lod = skin_cached_lod(skin_cache, skin);
         if (skinned_lod != SKIN_SLOT_NONE) {
             lod_index = skinned_lod;
             body_want = skinned_lod;
@@ -148,7 +148,7 @@ void main() {
             SkinCacheBuffer skin_cache = pc.camera.skin_cache;
             vec3 box_min, box_extent;
             const Meshlet meshlet = pc.geometry.meshlets.data[id];
-            if (!skin_view_split(skin) && (skin_cache_box(skin_cache, skin, meshlet, false, box_min, box_extent) || skin_shadow_box(skin_cache, skin, meshlet, box_min, box_extent))
+            if ((skin_cache_box(skin_cache, skin, meshlet, false, box_min, box_extent) || skin_shadow_box(skin_cache, skin, meshlet, box_min, box_extent))
                 && culled(vp, params, (model * vec4(box_min + box_extent * 0.5, 1.0)).xyz, length(box_extent) * 0.5 * scale, false)) continue;
         }
         if (sun_backfacing(inst, model, id, dir)) continue;

@@ -1,6 +1,6 @@
 #include <core/rendering/features/simulation/particle_batch.h>
 #include <core/rendering/gpu/instance.h>
-#include <core/assets/particle.h>
+#include <core/assets/particle_asset.h>
 #include <core/base/hash.h>
 #include <algorithm>
 #include <cmath>

@@ -24,12 +24,11 @@ layout(push_constant) uniform Push {
     uint skin_count;
     uint work_capacity;
     float px_per_unit;
-    float player_lod_density;
     float shadow_range;
 } pc;
 
 uint shadow_lod_pick(SkinInstance p_skin, Mesh p_mesh, mat4 p_model, float p_scale, uint p_lod) {
-    if (skin_view_split(p_skin) || p_skin.shadow_box_base <= p_skin.shadow_base || p_lod + 1u >= p_mesh.lod_count) return SKIN_SLOT_NONE;
+    if (p_skin.shadow_box_base <= p_skin.shadow_base || p_lod + 1u >= p_mesh.lod_count) return SKIN_SLOT_NONE;
     const vec3 center = (p_model * vec4(p_skin.box_min + p_skin.box_extent * 0.5, 1.0)).xyz;
     if (length(center - pc.camera.position.xyz) - length(p_skin.box_extent) * 0.5 * p_scale >= pc.shadow_range) return SKIN_SLOT_NONE;
     if ((pc.geometry.lods.data[p_mesh.lod_base + p_lod + 1u].flags & LOD_FLAG_PROXY) != 0u) return SKIN_SLOT_NONE;
@@ -57,8 +56,7 @@ void main() {
         const mat4 model = pc.transforms.data[instance.transform_id].curr_mtx;
         const float scale = transform_max_scale(model);
         if (!frustum_cull_box(pc.camera, model, skin.box_min, skin.box_extent)) {
-            const float density = (instance.flags & INSTANCE_FLAG_PLAYER) != 0u && pc.player_lod_density > 0.0 ? pc.player_lod_density : 0.0;
-            uint lod = lod_drawable(pc.geometry, mesh, lod_pick(pc.geometry, mesh, model, scale, pc.camera.position.xyz, pc.px_per_unit, density, LOD_THRESHOLD_PX));
+            uint lod = lod_drawable(pc.geometry, mesh, lod_pick(pc.geometry, mesh, model, scale, pc.camera.position.xyz, pc.px_per_unit, 0.0, LOD_THRESHOLD_PX));
             while (lod + 1u < mesh.lod_count && pc.geometry.lods.data[mesh.lod_base + lod].vertex_count > skin.vertex_capacity) lod++;
             if (pc.geometry.lods.data[mesh.lod_base + lod].vertex_count <= skin.vertex_capacity) {
                 const uint curr_index = skin.slot * 2u + cache.parity;

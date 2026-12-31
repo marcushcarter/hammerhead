@@ -1,13 +1,14 @@
 #include <editor/assets/asset_references.h>
+#include <core/assets/asset_store.h>
 #include <editor/application/editor_context.h>
 #include <editor/assets/asset_registry.h>
-#include <editor/assets/human_library.h>
+#include <editor/assets/human/human_library.h>
 #include <editor/assets/import/icon_cooker.h>
 #include <editor/documents/document_manager.h>
 #include <editor/documents/scene/scene_document.h>
-#include <core/assets/particle.h>
+#include <core/assets/particle_asset.h>
 #include <core/assets/particle_program.h>
-#include <core/assets/anim.h>
+#include <core/assets/animation_asset.h>
 #include <core/assets/mesh.h>
 #include <core/io/file_io.h>
 #include <core/io/path.h>
@@ -198,7 +199,7 @@ static void _update_binary(EditorContext& ctx, const AssetReference& p_ref, cons
     if (!ctx.project) return;
     const std::filesystem::path bin = ctx.project->content_path(p_ref.guid);
     if (p_ref.type == AssetType::ANIMATION && _record_guid(p_table, AssetType::ANIMATION, "skeleton") == p_to) {
-        Animation clip;
+        AnimationAsset clip;
         if (clip.load_cooked(bin) == Error::OK) {
             clip.skeleton = p_to;
             if (clip.save_cooked(bin) != Error::OK) log_write("References: couldn't update the skeleton inside '%s'.", p_ref.path.filename().string().c_str());
@@ -215,9 +216,7 @@ static void _update_binary(EditorContext& ctx, const AssetReference& p_ref, cons
 
 static void _reload(EditorContext& ctx, const AssetReference& p_ref)
 {
-    if (!ctx.renderer) return;
-    if (p_ref.type == AssetType::MESH) ctx.renderer->resources.mesh_slots.load(p_ref.path);
-    if (p_ref.type == AssetType::MATERIAL) ctx.renderer->resources.materials.load(p_ref.path);
+    if (ctx.store) ctx.store->load_source(p_ref.path);
 }
 
 ReplaceResult replace_asset_references(EditorContext& ctx, Guid p_from, Guid p_to, const std::vector<AssetReference>& p_refs)
@@ -284,14 +283,9 @@ bool delete_replaced_asset(EditorContext& ctx, Guid p_guid)
             if (t->guid == p_guid) ctx.documents->close(t->kind, t->guid, true);
         }
     }
-    if (ctx.renderer) {
-        switch (type) {
-            case AssetType::TEXTURE: ctx.renderer->resources.textures.unload(p_guid); break;
-            case AssetType::HUMAN: HumanLibrary::unload(ctx.renderer->resources, p_guid); break;
-            case AssetType::MESH: ctx.renderer->resources.geometry.unload(p_guid); ctx.renderer->resources.skeletons.unload(p_guid); ctx.renderer->resources.mesh_slots.unload(p_guid); break;
-            case AssetType::MATERIAL: ctx.renderer->resources.materials.unload(p_guid); break;
-            default: break;
-        }
+    if (ctx.store) {
+        if (type == AssetType::HUMAN) HumanLibrary::unload(*ctx.store, p_guid);
+        else ctx.store->unload(type, p_guid);
     }
     ctx.project->remove_content(p_guid);
     Paths::remove_to_recycle(path);

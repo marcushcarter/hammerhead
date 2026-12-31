@@ -101,6 +101,15 @@ struct SunShadowFeature : Feature
     static VkDeviceAddress address(RenderGraph::CommandList& cl);
 
     void _create_cascade_passes(uint32_t p_cascade);
+    void _select_cascade(RenderGraph::CommandList& cl, uint32_t p_cascade);
+    void _compact_cascade(RenderGraph::CommandList& cl, uint32_t p_cascade);
+    void _draw_cascade(RenderGraph::CommandList& cl, uint32_t p_cascade);
+    void _create_reset_pass(uint32_t p_cascade);
+    void _create_select_pass(uint32_t p_cascade);
+    void _create_compact_pass(uint32_t p_cascade);
+    void _create_feedback_pass(uint32_t p_cascade);
+    void _create_draw_pass(uint32_t p_cascade);
+    void _create_args_pass(RenderGraph::Pass& r_pass, uint32_t p_cascade, const char* p_name, uint32_t p_mode);
     void _create_stage_passes();
     void _create_receiver_passes();
     void _create_maps_pass();

@@ -1,5 +1,5 @@
 #include <core/animation/hair_sim.h>
-#include <core/base/jobs.h>
+#include <core/threading/jobs.h>
 #include <glm/gtc/constants.hpp>
 #include <algorithm>
 #include <cfloat>

@@ -3,7 +3,6 @@
 #include <editor/ui/ui_style.h>
 #include <editor/ui/ui_widgets.h>
 #include <core/base/hash.h>
-#include <core/base/profiling.h>
 #include <core/rendering/renderer.h>
 #include <imgui.h>
 #include <algorithm>
@@ -298,12 +297,7 @@ void GraphViewPanel::_capture_graph(const GpuProfiler::FrameResults& p_results, 
 
 void GraphViewPanel::_draw_toolbar(EditorContext& ctx)
 {
-    const GpuProfiler& gpu = ctx.renderer->main_view.graph.gpu_profiler;
     if (ImGui::Button(paused ? ICON_FA_PLAY "  Resume" : ICON_FA_PAUSE "  Pause")) paused = !paused;
-    ImGui::SameLine();
-    ImGui::BeginDisabled(!gpu.stats_supported);
-    ImGui::Checkbox("Draw Stats", &ctx.profiling->draw_stats);
-    ImGui::EndDisabled();
     ImGui::SameLine();
     if (ImGui::Button(ICON_FA_COPY "  Copy Report")) GpuProfilerPanel::copy_report(ctx);
     if (ImGui::IsItemHovered()) ImGui::SetTooltip("Copy passes, timings, counts, resolution and settings to the clipboard.");

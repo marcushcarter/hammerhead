@@ -1,5 +1,5 @@
 #include <editor/layout/panel.h>
-#include <core/base/cpu_profiler.h>
+#include <core/debug/cpu_profiler.h>
 #include <editor/ui/toolbar_row.h>
 #include <editor/ui/ui_widgets.h>
 #include <imgui_internal.h>

@@ -1,10 +1,11 @@
 #include <editor/documents/material/material_editor.h>
+#include <core/assets/asset_store.h>
 #include <core/rendering/renderer.h>
 #include <core/scene/components.h>
 #include <drivers/imgui/imgui_driver.h>
 #include <editor/assets/asset_registry.h>
-#include <editor/assets/resource_viewer_panel.h>
-#include <editor/assets/thumbnail_cache.h>
+#include <editor/assets/browser/resource_viewer_panel.h>
+#include <editor/assets/browser/thumbnail_cache.h>
 #include <editor/documents/document_manager.h>
 #include <editor/documents/material/material_document.h>
 #include <editor/documents/mesh/mesh_document.h>
@@ -106,11 +107,11 @@ void MaterialEditor::release(EditorContext& ctx)
 void MaterialEditor::refresh(EditorContext& ctx)
 {
     const auto reload = [&](MaterialDocument& r_document) {
-        Material disk;
+        MaterialAsset disk;
         if (disk.load(r_document.path) != Error::OK || disk.guid != r_document.guid) return;
         if (!r_document.dirty()) r_document.material = disk;
         r_document.saved = disk;
-        if (ctx.renderer) ctx.renderer->resources.materials.set(r_document.material);
+        if (ctx.store) ctx.store->material_set(r_document.material);
     };
     if (document) reload(*document);
     for (auto& d : parked) reload(*d);
@@ -146,7 +147,7 @@ void MaterialEditor::revert(EditorContext& ctx)
 {
     if (!dirty()) return;
     document->material = document->saved;
-    if (ctx.renderer) ctx.renderer->resources.materials.set(document->material);
+    if (ctx.store) ctx.store->material_set(document->material);
 }
 
 bool MaterialEditor::confirm_discard_all(EditorContext& ctx)
@@ -187,10 +188,10 @@ MaterialEditor::MeshContext MaterialEditor::_mesh_context(EditorContext& ctx) co
         out.in_viewer = true;
         return out;
     }
-    if (!ctx.scene || !ctx.selection || !ctx.renderer) return out;
+    if (!ctx.scene || !ctx.selection || !ctx.store) return out;
     const Entity selected = ctx.selection->primary();
     const MeshInstanceComponent* model = ctx.scene->valid(selected) ? ctx.scene->try_get<MeshInstanceComponent>(selected) : nullptr;
-    const MeshSlotCache::Entry* entry = model ? ctx.renderer->resources.mesh_slots.get(model->mesh) : nullptr;
+    const AssetStore::Model* entry = model ? ctx.store->model(model->mesh) : nullptr;
     if (!entry) return out;
     out.mesh = entry->mesh;
     out.materials = entry->materials;

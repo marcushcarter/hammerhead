@@ -1,4 +1,5 @@
 #include <editor/documents/scene/scene_document.h>
+#include <core/assets/asset_store.h>
 #include <core/rendering/render_path/editor_render_path.h>
 #include <core/scene/scene_file.h>
 #include <core/scene/components.h>
@@ -136,7 +137,7 @@ void SceneDocument::_migrate_terrain(EditorContext& ctx, Guid p_legacy)
         world.terrain.height_min = source.header.height_min;
         world.terrain.height_max = source.header.height_max;
     }
-    if (ctx.renderer) ctx.renderer->resources.terrain.reload(guid, bin);
+    if (ctx.store) ctx.store->reload_content(bin);
     world.terrain.revision++;
 }
 
@@ -144,23 +145,7 @@ void SceneDocument::_place_camera(EditorContext& ctx)
 {
     OrbitCamera* cam = ctx.editor_camera;
     if (!cam) return;
-    Scene& world = *ctx.main_scene;
-    Entity player = ENTITY_NULL;
-    world.view<MovementComponent, TransformComponent>([&](Entity p_entity, const MovementComponent& p_movement, const TransformComponent&) {
-        if (player == ENTITY_NULL && p_movement.player) player = p_entity;
-    });
-
-    vec3 target(0.0f);
-    vec3 position = DEFAULT_CAMERA;
-    if (player != ENTITY_NULL) {
-        const mat4 m = world.world_matrix(player);
-        target = vec3(m[3]) + vec3(0.0f, PLAYER_EYE_HEIGHT, 0.0f);
-        vec3 facing = vec3(m * vec4(0.0f, 0.0f, 1.0f, 0.0f));
-        facing.y = 0.0f;
-        facing = dot(facing, facing) > 1e-6f ? normalize(facing) : vec3(0.0f, 0.0f, 1.0f);
-        position = target - facing * PLAYER_DISTANCE + vec3(0.0f, PLAYER_RISE, 0.0f);
-    }
-    cam->look_from(position, target);
+    cam->look_from(DEFAULT_CAMERA, vec3(0.0f));
     scene_camera = *cam;
     if (ctx.renderer) ctx.renderer->camera_cut();
 }

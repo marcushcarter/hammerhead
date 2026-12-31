@@ -1,6 +1,6 @@
 #pragma once
-#include <core/assets/particle.h>
-#include <editor/assets/builtin_shapes.h>
+#include <core/assets/particle_asset.h>
+#include <editor/assets/builtin/builtin_shapes.h>
 #include <editor/documents/asset_document.h>
 #include <editor/documents/particle/particle_test.h>
 #include <IconsFontAwesome6.h>

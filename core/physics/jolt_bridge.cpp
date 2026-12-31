@@ -1,7 +1,7 @@
 #include <core/physics/jolt_bridge.h>
 #include <core/physics/physics_world.h>
-#include <core/base/debug_draw.h>
-#include <core/base/jobs.h>
+#include <core/debug/debug_draw.h>
+#include <core/threading/jobs.h>
 #include <core/base/error.h>
 #include <Jolt/Core/Factory.h>
 #include <Jolt/Core/Memory.h>
@@ -101,15 +101,10 @@ void Layers::setup()
     const auto enable = [this](PhysicsLayer p_a, PhysicsLayer p_b) { pairs.EnableCollision(to_jph(p_a), to_jph(p_b)); };
     enable(STATIC, DYNAMIC);
     enable(STATIC, KINEMATIC);
-    enable(STATIC, CHARACTER);
     enable(DYNAMIC, DYNAMIC);
     enable(DYNAMIC, KINEMATIC);
-    enable(DYNAMIC, CHARACTER);
     enable(DYNAMIC, TRIGGER);
-    enable(KINEMATIC, CHARACTER);
     enable(KINEMATIC, TRIGGER);
-    enable(CHARACTER, CHARACTER);
-    enable(CHARACTER, TRIGGER);
     enable(RAGDOLL, STATIC);
     enable(RAGDOLL, DYNAMIC);
     enable(RAGDOLL, KINEMATIC);

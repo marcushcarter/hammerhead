@@ -25,7 +25,7 @@ struct StaticInstanceCache
     uint64_t model_version = UINT64_MAX;
     std::vector<uint64_t> uploaded_version;
 
-    uint32_t count() { return (uint32_t)instances.size(); }
+    uint32_t count() const { return (uint32_t)instances.size(); }
 
     void clear() {
         instances.clear();

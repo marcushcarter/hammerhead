@@ -1,5 +1,6 @@
 #pragma once
 #include <drivers/sdl/window_driver_sdl.h>
+#include <core/assets/asset_store.h>
 #include <drivers/vulkan/device_driver_vulkan.h>
 #include <drivers/vulkan/context_driver_vulkan.h>
 #include <drivers/imgui/imgui_driver.h>
@@ -7,9 +8,8 @@
 #include <core/animation/pose_system.h>
 #include <core/project/project.h>
 #include <core/scene/scene.h>
-#include <core/base/jobs.h>
+#include <core/threading/jobs.h>
 #include <core/base/error.h>
-#include <core/base/profiling.h>
 #include <core/application/frame_stats.h>
 #include <core/application/frame_limiter.h>
 #include <core/application/load_times.h>
@@ -57,13 +57,13 @@ struct Application
     uint32_t redraw_frames = 0;
 
     Renderer renderer;
-    ProfilingSettings profiling;
     bool debug = false;
     RenderPath* render_path = nullptr;
     RenderPath* pending_render_path = nullptr;
     std::function<void()> pending_transition;
     bool screenshot_reveal = true;
 
+    AssetStore asset_store;
     Scene scene;
     PoseSystem poses;
     Project project;
@@ -105,7 +105,6 @@ struct Application
 
     virtual bool wants_splash() const { return true; }
     virtual bool wants_docking() const { return false; }
-    virtual bool wants_profiling() const { return false; }
     virtual bool wants_custom_titlebar() const { return false; }
     virtual bool should_tick_game() const { return !paused; }
     virtual bool loads_authoring_assets() const { return false; }

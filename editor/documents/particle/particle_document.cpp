@@ -1,5 +1,5 @@
 #include <editor/documents/particle/particle_document.h>
-#include <editor/documents/particle/panels/particle_details_panel.h>
+#include <editor/documents/particle/particle_details_panel.h>
 #include <core/scene/components.h>
 #include <editor/tools/script_editor/particle_script_compiler.h>
 #include <glm/gtc/constants.hpp>

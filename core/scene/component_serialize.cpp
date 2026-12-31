@@ -1,4 +1,5 @@
 #include <core/scene/component_serialize.h>
+#include <core/assets/asset_common.h>
 #include <string>
 #include <algorithm>
 
@@ -18,97 +19,11 @@ void serialize(Archive& a, TransformComponent& r_c)
 
 void serialize(Archive& a, MeshInstanceComponent& r_c)
 {
-    a.field("mesh", r_c.mesh);
-    a.field("tint", r_c.tint);
-    a.field("static", r_c.is_static);
-    a.field("terrain_mesh", r_c.terrain_mesh);
+    a.field("mesh", r_c.mesh, { .label = "Mesh", .asset = AssetType::MESH });
+    a.field("tint", r_c.tint, { .label = "Tint", .tip = "Multiplies the material colour. White leaves it unchanged.", .widget = FieldWidget::COLOR });
+    a.field("static", r_c.is_static, { .label = "Static", .tip = "Drawn from the cached static instance set. Only affects mesh drawing." });
+    a.field("terrain_mesh", r_c.terrain_mesh, { .label = "Terrain Mesh", .tip = "Marks the instance as terrain (INSTANCE_FLAG_TERRAIN_MESH)." });
 }
-
-void serialize(Archive& a, MovementComponent& r_c)
-{
-    a.field("player", r_c.player);
-    a.field("wander", r_c.wander);
-    a.field("strafe", r_c.strafe);
-    a.field("radius", r_c.radius);
-    a.field("height", r_c.height);
-    a.field("step_up", r_c.step_up);
-    a.field("max_slope", r_c.max_slope);
-    a.field("walk_speed", r_c.walk_speed);
-    a.field("run_speed", r_c.run_speed);
-    a.field("sprint_speed", r_c.sprint_speed);
-    a.field("crouch_speed", r_c.crouch_speed);
-    a.field("crouch_height", r_c.crouch_height);
-    a.field("acceleration", r_c.acceleration);
-    a.field("deceleration", r_c.deceleration);
-    a.field("turn_rate", r_c.turn_rate);
-    a.field("brake", r_c.brake);
-    a.field("redirect_rate", r_c.redirect_rate);
-    a.field("responsiveness", r_c.responsiveness);
-    a.field("jump_height", r_c.jump_height);
-    a.field("air_control", r_c.air_control);
-    a.field("mass", r_c.mass);
-    if (!a.loading) return;
-    r_c.mass = std::max(r_c.mass, 1.0f);
-    r_c.radius = std::max(r_c.radius, 0.05f);
-    r_c.height = std::max(r_c.height, r_c.radius * 2.0f + 0.01f);
-    r_c.step_up = std::max(r_c.step_up, 0.0f);
-    r_c.max_slope = std::clamp(r_c.max_slope, 0.0f, 89.0f);
-}
-
-void serialize(Archive& a, CameraComponent& r_c)
-{
-    uint32_t type = (uint32_t)r_c.type;
-    a.field("type", type);
-    a.field("distance", r_c.distance);
-    a.field("shoulder", r_c.shoulder);
-    a.field("pivot_height", r_c.pivot_height);
-    a.field("radius", r_c.radius);
-    a.field("pitch_min", r_c.pitch_min);
-    a.field("pitch_max", r_c.pitch_max);
-    a.field("head_bone", r_c.head_bone);
-    a.field("eye_offset", r_c.eye_offset);
-    a.field("fp_pitch_min", r_c.fp_pitch_min);
-    a.field("fp_pitch_max", r_c.fp_pitch_max);
-    a.field("hide_head", r_c.hide_head);
-    a.field("actions_third_person", r_c.actions_third_person);
-    if (!a.loading) return;
-    r_c.type = type < (uint32_t)CameraType::COUNT ? (CameraType)type : CameraType::ORBIT;
-}
-
-void serialize(Archive& a, CharacterComponent& r_c)
-{
-    a.field("set", r_c.set);
-}
-
-void serialize(Archive& a, LookAtComponent& r_c)
-{
-    a.field("yaw_max", r_c.yaw_max);
-    a.field("pitch_max", r_c.pitch_max);
-    a.field("speed", r_c.speed);
-    a.field("turn_speed", r_c.turn_speed);
-    a.field("camera_weight", r_c.camera_weight);
-    a.field("split", r_c.split);
-    if (!a.loading) return;
-    r_c.yaw_max = std::clamp(r_c.yaw_max, 0.0f, 180.0f);
-    r_c.pitch_max = std::clamp(r_c.pitch_max, 0.0f, 89.0f);
-    r_c.speed = std::max(r_c.speed, 0.1f);
-    r_c.turn_speed = std::clamp(r_c.turn_speed, 10.0f, 1000.0f);
-    r_c.camera_weight = std::clamp(r_c.camera_weight, 0.0f, 1.0f);
-    r_c.split = max(r_c.split, vec3(0.0f));
-}
-
-void serialize(Archive& a, AttentionPointComponent& r_c)
-{
-    a.field("enabled", r_c.enabled);
-    a.field("priority", r_c.priority);
-    a.field("radius", r_c.radius);
-    a.field("head", r_c.head);
-    a.field("offset", r_c.offset);
-    if (!a.loading) return;
-    r_c.priority = std::clamp(r_c.priority, 0.0f, 1.0f);
-    r_c.radius = std::max(r_c.radius, 0.0f);
-}
-
 
 void serialize(Archive& a, CollisionComponent& r_c)
 {
@@ -157,28 +72,33 @@ void serialize(Archive& a, TemplateInstanceComponent& r_c)
 
 void serialize(Archive& a, EnvironmentSettings& r_c)
 {
-    a.field("plain_materials", r_c.plain_materials);
+    a.group("Environment");
+    a.field("time_of_day", r_c.time_of_day, { .label = "Time of Day", .speed = 0.02f, .min = 0.0f, .max = 24.0f, .format = "%.2f h", .clamp = false });
+    a.field("latitude", r_c.latitude, { .label = "Latitude", .speed = 0.2f, .min = -89.0f, .max = 89.0f, .format = "%.1f deg", .clamp = false });
+    a.field("sun_heading", r_c.sun_heading, { .label = "Sun Heading", .speed = 0.5f, .min = -180.0f, .max = 180.0f, .format = "%.1f deg", .clamp = false });
+    a.field("sun_intensity", r_c.sun_intensity, { .label = "Sun Intensity", .speed = 0.05f, .min = 0.0f, .max = 100.0f, .format = "%.2f", .clamp = false });
+    a.field("haze", r_c.haze, { .label = "Haze", .speed = 0.02f, .min = 0.0f, .max = 20.0f, .format = "%.2f", .clamp = false });
+    a.field("day_cycle_speed", r_c.day_cycle_speed, { .label = "Day Cycle (hours / sec)", .tip = "How fast time of day advances while the game runs. 0 freezes it.", .speed = 0.005f, .min = 0.0f, .max = 10.0f, .format = "%.3f", .clamp = false });
+    a.field("moon_phase", r_c.moon_phase, { .label = "Moon Phase (0 new, 0.5 full)", .speed = 0.005f, .min = 0.0f, .max = 1.0f, .format = "%.3f", .clamp = false });
+    a.group("Wind");
+    a.field("wind_heading", r_c.wind_heading, { .label = "Heading", .tip = "Where the wind blows to. 0 is +Z, 90 is +X.", .speed = 0.5f, .min = -180.0f, .max = 180.0f, .format = "%.1f deg", .clamp = false });
+    a.field("wind_speed", r_c.wind_speed, { .label = "Speed", .tip = "Average wind speed. Gusts also travel at this speed.", .speed = 0.05f, .min = 0.0f, .max = 60.0f, .format = "%.2f m/s", .clamp = false });
+    a.field("gust_size", r_c.gust_size, { .label = "Gust Size", .speed = 0.1f, .min = WindScroll::MIN_GUST_SIZE, .max = 500.0f, .format = "%.1f m", .clamp = false });
+    a.field("gust_strength", r_c.gust_strength, { .label = "Gust Strength", .tip = "0 is steady wind. 1 swings between calm and double speed.", .speed = 0.005f, .min = 0.0f, .max = 1.0f, .format = "%.2f", .clamp = false });
+    a.group("Exposure");
+    a.field("exposure_compensation", r_c.exposure_compensation, { .label = "Compensation", .speed = 0.02f, .min = -8.0f, .max = 8.0f, .format = "%.2f EV", .clamp = false });
+    a.field("exposure_adapt_range", r_c.exposure_adapt_range, { .label = "Adapt Range", .tip = "How far the view can push exposure away from the sun/moon/sky lighting level.", .speed = 0.02f, .min = 0.0f, .max = 10.0f, .format = "+/- %.2f EV", .clamp = false });
+    a.field("night_exposure", r_c.night_exposure, { .label = "Night Exposure", .tip = "Brightness of night once the eye has adapted. 0 = as bright as day grey, negative = darker nights.", .speed = 0.02f, .min = -6.0f, .max = 4.0f, .format = "%.2f EV", .clamp = false });
+    a.field("exposure_speed", r_c.exposure_speed, { .label = "Adapt Speed", .speed = 0.02f, .min = 0.0f, .max = 20.0f, .format = "%.2f", .clamp = false });
+    a.group("Materials");
+    a.field("plain_materials", r_c.plain_materials, { .label = "Plain (white, no maps)" });
     a.field("reflections", r_c.reflections);
-    a.field("time_of_day", r_c.time_of_day);
-    a.field("latitude", r_c.latitude);
-    a.field("sun_heading", r_c.sun_heading);
-    a.field("sun_intensity", r_c.sun_intensity);
-    a.field("haze", r_c.haze);
-    a.field("moon_phase", r_c.moon_phase);
-    a.field("day_cycle_speed", r_c.day_cycle_speed);
-    a.field("wind_heading", r_c.wind_heading);
-    a.field("wind_speed", r_c.wind_speed);
-    a.field("gust_size", r_c.gust_size);
-    a.field("gust_strength", r_c.gust_strength);
-    a.field("exposure_compensation", r_c.exposure_compensation);
-    a.field("exposure_adapt_range", r_c.exposure_adapt_range);
-    a.field("night_exposure", r_c.night_exposure);
-    a.field("exposure_speed", r_c.exposure_speed);
 }
 
 void serialize(Archive& a, PhysicsSettings& r_c)
 {
-    a.field("gravity", r_c.gravity);
+    a.group("Physics");
+    a.field("gravity", r_c.gravity, { .label = "Gravity", .speed = 0.05f, .min = 0.0f, .max = 100.0f, .format = "%.2f m/s2", .clamp = false });
 }
 
 void serialize(Archive& a, TerrainSettings& r_c)

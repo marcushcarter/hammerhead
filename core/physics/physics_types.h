@@ -14,7 +14,6 @@ enum class PhysicsLayer : uint8_t
     STATIC,
     DYNAMIC,
     KINEMATIC,
-    CHARACTER,
     TRIGGER,
     RAGDOLL,
     COUNT
@@ -79,15 +78,6 @@ struct PhysicsBodyDesc
     uint64_t user_data = 0;
 };
 
-struct PhysicsCharacterId
-{
-    static constexpr uint32_t INVALID = 0xFFFFFFFFu;
-    uint32_t value = INVALID;
-
-    bool valid() const { return value != INVALID; }
-    bool operator==(const PhysicsCharacterId&) const = default;
-};
-
 struct PhysicsRagdollId
 {
     static constexpr uint32_t INVALID = 0xFFFFFFFFu;
@@ -129,22 +119,6 @@ struct PhysicsRagdollDesc
     float angular_damping = 0.3f;
     float self_collision_gap = 0.05f;
     uint64_t user_data = 0;
-};
-
-struct PhysicsCharacterMove
-{
-    vec3 velocity = vec3(0.0f);
-    float step_up = 0.45f;
-    float stick_down = 0.5f;
-};
-
-struct PhysicsCharacterResult
-{
-    vec3 position = vec3(0.0f);
-    vec3 velocity = vec3(0.0f);
-    vec3 ground_normal = vec3(0.0f, 1.0f, 0.0f);
-    bool on_ground = false;
-    bool on_steep_ground = false;
 };
 
 struct PhysicsQuery

@@ -1,7 +1,8 @@
 #include <editor/documents/material/material_document.h>
+#include <core/assets/asset_store.h>
 #include <core/base/error.h>
 #include <core/rendering/renderer.h>
-#include <editor/documents/material/panels/material_details_panel.h>
+#include <editor/documents/material/material_details_panel.h>
 
 namespace hh {
 
@@ -24,7 +25,7 @@ Error MaterialDocument::create(EditorContext& ctx)
 
 void MaterialDocument::destroy(EditorContext& ctx)
 {
-    if (ctx.renderer && dirty()) ctx.renderer->resources.materials.set(saved);
+    if (ctx.store && dirty()) ctx.store->material_set(saved);
     AssetDocument::destroy(ctx);
 }
 

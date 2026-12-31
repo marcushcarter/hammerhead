@@ -1,5 +1,5 @@
 #include <core/rendering/render_graph.h>
-#include <core/base/cpu_profiler.h>
+#include <core/debug/cpu_profiler.h>
 #include <algorithm>
 #include <cmath>
 
@@ -963,14 +963,11 @@ void RenderGraph::add(Pass* p_pass)
     }
 }
 
-Error RenderGraph::compile()
+void RenderGraph::_resolve_accesses()
 {
-    using enum Error;
-
     std::vector<int>& img_writer = _img_writer;
     std::vector<int>& buf_writer = _buf_writer;
-    CpuProfiler& cpu = cpu_profiler();
-    cpu.zone_begin("Resolve Accesses");
+
     img_writer.assign(image_resources.size(), -1);
     buf_writer.assign(buffer_resources.size(), -1);
 
@@ -1035,10 +1032,10 @@ Error RenderGraph::compile()
     for (ImageResource& r : image_resources) {
         if (r.read && !r.written && r.kind != ResourceKind::IMPORTED) log_write("RenderGraph: '%s' read before write.", debug_names[r.name_id].c_str());
     }
+}
 
-    cpu.zone_end();
-
-    cpu.zone_begin("Cull Passes");
+void RenderGraph::_cull_passes()
+{
     for (uint32_t n = 0; n < node_count; ++n) nodes[n].culled = true;
 
     std::vector<uint32_t>& worklist = _worklist;
@@ -1074,10 +1071,10 @@ Error RenderGraph::compile()
             }
         }
     }
+}
 
-    cpu.zone_end();
-
-    cpu.zone_begin("Barriers + Allocation");
+void RenderGraph::_transient_lifetimes()
+{
     for (ImageResource& r : image_resources) if (r.kind == ResourceKind::TRANSIENT) { r.first_use = -1; r.last_use = -1; }
     for (int n = 0; n < (int)node_count; ++n) {
         if (nodes[n].culled) continue;
@@ -1089,186 +1086,187 @@ Error RenderGraph::compile()
             r.last_use = n;
         }
     }
+}
 
-    for (auto& [key, list] : _alias_free) list.clear();
-    _img_released.assign(image_resources.size(), 0);
+void RenderGraph::_image_barriers(Node& node)
+{
+    for (int i = 0; i < (int)node.image_accesses.size(); ++i) {
+        ImageAccess& a = node.image_accesses[i];
+        if (a.resource_index < 0) continue;
+        ImageResource& r = image_resources[a.resource_index];
 
-    for (uint32_t ni = 0; ni < node_count; ++ni) {
-        Node& node = nodes[ni];
-        if (node.culled) continue;
-        const CpuScope scope(cpu.intern(node.pass->name), 0, cpu.intern(node.pass->category));
-        node.attachment_access_idx.clear();
-        const int node_idx = (int)ni;
-
-        for (int i = 0; i < (int)node.image_accesses.size(); ++i) {
-            ImageAccess& a = node.image_accesses[i];
-            if (a.resource_index < 0) continue;
-            ImageResource& r = image_resources[a.resource_index];
-
-            if (r.kind == ResourceKind::TRANSIENT && !r.image) {
-                uint32_t w, h; _image_resolve_extent(r.image_create_info, w, h);
-                uint64_t key = _image_transient_key(r.image_create_info, VkExtent2D{ w, h });
-                auto it = _alias_free.find(key);
-                if (it != _alias_free.end() && !it->second.empty()) {
-                    r.image = image_resources[it->second.back()].image;
-                    it->second.pop_back();
-                } else {
-                    _image_materialize_transient(r);
-                }
-            }
-            if (!r.image) continue;
-            auto& img = *r.image;
-
-            constexpr VkAccessFlags2 WRITE_MASK =
-                VK_ACCESS_2_SHADER_WRITE_BIT |
-                VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT |
-                VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT |
-                VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT |
-                VK_ACCESS_2_TRANSFER_WRITE_BIT |
-                VK_ACCESS_2_HOST_WRITE_BIT |
-                VK_ACCESS_2_MEMORY_WRITE_BIT;
-
-            if (a.is_attachment) {
-                const bool reused = img.state.layout != VK_IMAGE_LAYOUT_UNDEFINED || img.state.access != 0 || img.state.read_stages != 0;
-                if (reused) {
-                    ImageBarrier b{};
-                    b.image = img.image;
-                    b.aspect = img.aspect;
-                    b.old_layout = img.state.layout;
-                    b.new_layout = a.layout;
-                    b.src_stage = img.state.stage | img.state.read_stages;
-                    b.dst_stage = a.stage;
-                    b.src_access = img.state.access & WRITE_MASK;
-                    b.dst_access = a.access;
-                    node.pre_image_barriers.push_back(b);
-                    img.state.layout = a.layout;
-                    img.state.stage = a.stage;
-                    img.state.access = a.access;
-                    img.state.read_stages = 0;
-                    img.state.read_access = 0;
-                }
-                node.attachment_access_idx.push_back(i);
-                if (node.area.width == 0) node.area = { img.extent.width, img.extent.height };
-                continue;
-            }
-
-            const bool layout_change = img.state.layout != a.layout;
-            const bool prev_write = (img.state.access & WRITE_MASK) != 0;
-            const bool curr_write = a.is_write || (a.access & WRITE_MASK) != 0;
-
-            if (layout_change || curr_write) {
-                if (layout_change || prev_write || img.state.read_stages != 0) {
-                    ImageBarrier b{};
-                    b.image = img.image;
-                    b.aspect = img.aspect;
-                    b.old_layout = img.state.layout;
-                    b.new_layout = a.layout;
-                    b.src_stage = img.state.stage | img.state.read_stages;
-                    b.dst_stage = a.stage;
-                    b.src_access = img.state.access & WRITE_MASK;
-                    b.dst_access = a.access;
-                    node.pre_image_barriers.push_back(b);
-                }
-                img.state.layout = a.layout;
-                img.state.stage = a.stage;
-                img.state.access = curr_write ? ((a.access & WRITE_MASK) ? a.access : (a.access | VK_ACCESS_2_MEMORY_WRITE_BIT)) : VK_ACCESS_2_MEMORY_WRITE_BIT;
-                img.state.read_stages = curr_write ? 0 : a.stage;
-                img.state.read_access = curr_write ? 0 : a.access;
+        if (r.kind == ResourceKind::TRANSIENT && !r.image) {
+            uint32_t w, h; _image_resolve_extent(r.image_create_info, w, h);
+            uint64_t key = _image_transient_key(r.image_create_info, VkExtent2D{ w, h });
+            auto it = _alias_free.find(key);
+            if (it != _alias_free.end() && !it->second.empty()) {
+                r.image = image_resources[it->second.back()].image;
+                it->second.pop_back();
             } else {
-                const bool unseen = (a.stage & ~img.state.read_stages) != 0 || (a.access & ~img.state.read_access) != 0;
-                if (prev_write && unseen) {
-                    ImageBarrier b{};
-                    b.image = img.image;
-                    b.aspect = img.aspect;
-                    b.old_layout = img.state.layout;
-                    b.new_layout = a.layout;
-                    b.src_stage = img.state.stage;
-                    b.dst_stage = a.stage;
-                    b.src_access = img.state.access & WRITE_MASK;
-                    b.dst_access = a.access;
-                    node.pre_image_barriers.push_back(b);
-                }
-                img.state.read_stages |= a.stage;
-                img.state.read_access |= a.access;
+                _image_materialize_transient(r);
             }
         }
+        if (!r.image) continue;
+        auto& img = *r.image;
 
-        for (BufferAccess& a : node.buffer_accesses) {
-            if (a.resource_index < 0) continue;
-            BufferResource& r = buffer_resources[a.resource_index];
-            if (r.kind == ResourceKind::TRANSIENT && !r.buffer) _buffer_materialize_transient(r);
-            if (!r.buffer) continue;
-            auto& buf = *r.buffer;
+        constexpr VkAccessFlags2 WRITE_MASK =
+            VK_ACCESS_2_SHADER_WRITE_BIT |
+            VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT |
+            VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT |
+            VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT |
+            VK_ACCESS_2_TRANSFER_WRITE_BIT |
+            VK_ACCESS_2_HOST_WRITE_BIT |
+            VK_ACCESS_2_MEMORY_WRITE_BIT;
 
-            constexpr VkAccessFlags2 BUF_WRITE_MASK =
-                VK_ACCESS_2_SHADER_WRITE_BIT |
-                VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT |
-                VK_ACCESS_2_TRANSFER_WRITE_BIT |
-                VK_ACCESS_2_HOST_WRITE_BIT |
-                VK_ACCESS_2_MEMORY_WRITE_BIT;
-
-            const bool prev_write = (buf.state.access & BUF_WRITE_MASK) != 0;
-            const bool curr_write = a.is_write || (a.access & BUF_WRITE_MASK) != 0;
-
-            const bool unseen = (a.stage & ~buf.state.read_stages) != 0 || (a.access & ~buf.state.read_access) != 0;
-            const bool need = curr_write ? (prev_write || buf.state.read_stages != 0) : (prev_write && unseen);
-            if (need) {
-                BufferBarrier b{};
-                b.buffer = buf.buffer;
-                b.offset = 0;
-                b.size = VK_WHOLE_SIZE;
-                b.src_stage = curr_write ? (buf.state.stage | buf.state.read_stages) : buf.state.stage;
+        if (a.is_attachment) {
+            const bool reused = img.state.layout != VK_IMAGE_LAYOUT_UNDEFINED || img.state.access != 0 || img.state.read_stages != 0;
+            if (reused) {
+                ImageBarrier b{};
+                b.image = img.image;
+                b.aspect = img.aspect;
+                b.old_layout = img.state.layout;
+                b.new_layout = a.layout;
+                b.src_stage = img.state.stage | img.state.read_stages;
                 b.dst_stage = a.stage;
-                b.src_access = buf.state.access & BUF_WRITE_MASK;
+                b.src_access = img.state.access & WRITE_MASK;
                 b.dst_access = a.access;
-                node.pre_buffer_barriers.push_back(b);
-            }
-            if (curr_write) {
-                buf.state.stage = a.stage;
-                buf.state.access = (a.access & BUF_WRITE_MASK) ? a.access : (a.access | VK_ACCESS_2_MEMORY_WRITE_BIT);
-                buf.state.read_stages = 0;
-                buf.state.read_access = 0;
-            } else {
-                buf.state.read_stages |= a.stage;
-                buf.state.read_access |= a.access;
-            }
-        }
-
-        if (!node.attachment_access_idx.empty()) {
-            node.has_render_pass = true;
-            node.render_pass = _get_or_create_render_pass(node);
-            node.framebuffer = _get_or_create_framebuffer(node);
-
-            node.clear_values.clear();
-            node.clear_values.reserve(node.attachment_access_idx.size());
-            for (int ai : node.attachment_access_idx) node.clear_values.push_back(node.image_accesses[ai].clear);
-
-            for (int ai : node.attachment_access_idx) {
-                ImageAccess& a = node.image_accesses[ai];
-                auto& img = *image_resources[a.resource_index].image;
+                node.pre_image_barriers.push_back(b);
                 img.state.layout = a.layout;
                 img.state.stage = a.stage;
                 img.state.access = a.access;
+                img.state.read_stages = 0;
+                img.state.read_access = 0;
             }
+            node.attachment_access_idx.push_back(i);
+            if (node.area.width == 0) node.area = { img.extent.width, img.extent.height };
+            continue;
         }
 
-        for (ImageAccess& a : node.image_accesses) {
-            if (a.resource_index < 0) continue;
-            ImageResource& r = image_resources[a.resource_index];
-            if (r.kind != ResourceKind::TRANSIENT || !r.image || r.output) continue;
-            if (r.last_use != node_idx) continue;
-            if (_img_released[a.resource_index]) continue;
-            _img_released[a.resource_index] = 1;
-            uint32_t w, h;
-            _image_resolve_extent(r.image_create_info, w, h);
-            uint64_t key = _image_transient_key(r.image_create_info, VkExtent2D{ w, h });
-            _alias_free[key].push_back((uint32_t)a.resource_index);
+        const bool layout_change = img.state.layout != a.layout;
+        const bool prev_write = (img.state.access & WRITE_MASK) != 0;
+        const bool curr_write = a.is_write || (a.access & WRITE_MASK) != 0;
+
+        if (layout_change || curr_write) {
+            if (layout_change || prev_write || img.state.read_stages != 0) {
+                ImageBarrier b{};
+                b.image = img.image;
+                b.aspect = img.aspect;
+                b.old_layout = img.state.layout;
+                b.new_layout = a.layout;
+                b.src_stage = img.state.stage | img.state.read_stages;
+                b.dst_stage = a.stage;
+                b.src_access = img.state.access & WRITE_MASK;
+                b.dst_access = a.access;
+                node.pre_image_barriers.push_back(b);
+            }
+            img.state.layout = a.layout;
+            img.state.stage = a.stage;
+            img.state.access = curr_write ? ((a.access & WRITE_MASK) ? a.access : (a.access | VK_ACCESS_2_MEMORY_WRITE_BIT)) : VK_ACCESS_2_MEMORY_WRITE_BIT;
+            img.state.read_stages = curr_write ? 0 : a.stage;
+            img.state.read_access = curr_write ? 0 : a.access;
+        } else {
+            const bool unseen = (a.stage & ~img.state.read_stages) != 0 || (a.access & ~img.state.read_access) != 0;
+            if (prev_write && unseen) {
+                ImageBarrier b{};
+                b.image = img.image;
+                b.aspect = img.aspect;
+                b.old_layout = img.state.layout;
+                b.new_layout = a.layout;
+                b.src_stage = img.state.stage;
+                b.dst_stage = a.stage;
+                b.src_access = img.state.access & WRITE_MASK;
+                b.dst_access = a.access;
+                node.pre_image_barriers.push_back(b);
+            }
+            img.state.read_stages |= a.stage;
+            img.state.read_access |= a.access;
         }
     }
+}
 
-    cpu.zone_end();
+void RenderGraph::_buffer_barriers(Node& node)
+{
+    for (BufferAccess& a : node.buffer_accesses) {
+        if (a.resource_index < 0) continue;
+        BufferResource& r = buffer_resources[a.resource_index];
+        if (r.kind == ResourceKind::TRANSIENT && !r.buffer) _buffer_materialize_transient(r);
+        if (!r.buffer) continue;
+        auto& buf = *r.buffer;
 
-    cpu.zone_begin("Final Barriers");
+        constexpr VkAccessFlags2 BUF_WRITE_MASK =
+            VK_ACCESS_2_SHADER_WRITE_BIT |
+            VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT |
+            VK_ACCESS_2_TRANSFER_WRITE_BIT |
+            VK_ACCESS_2_HOST_WRITE_BIT |
+            VK_ACCESS_2_MEMORY_WRITE_BIT;
+
+        const bool prev_write = (buf.state.access & BUF_WRITE_MASK) != 0;
+        const bool curr_write = a.is_write || (a.access & BUF_WRITE_MASK) != 0;
+
+        const bool unseen = (a.stage & ~buf.state.read_stages) != 0 || (a.access & ~buf.state.read_access) != 0;
+        const bool need = curr_write ? (prev_write || buf.state.read_stages != 0) : (prev_write && unseen);
+        if (need) {
+            BufferBarrier b{};
+            b.buffer = buf.buffer;
+            b.offset = 0;
+            b.size = VK_WHOLE_SIZE;
+            b.src_stage = curr_write ? (buf.state.stage | buf.state.read_stages) : buf.state.stage;
+            b.dst_stage = a.stage;
+            b.src_access = buf.state.access & BUF_WRITE_MASK;
+            b.dst_access = a.access;
+            node.pre_buffer_barriers.push_back(b);
+        }
+        if (curr_write) {
+            buf.state.stage = a.stage;
+            buf.state.access = (a.access & BUF_WRITE_MASK) ? a.access : (a.access | VK_ACCESS_2_MEMORY_WRITE_BIT);
+            buf.state.read_stages = 0;
+            buf.state.read_access = 0;
+        } else {
+            buf.state.read_stages |= a.stage;
+            buf.state.read_access |= a.access;
+        }
+    }
+}
+
+void RenderGraph::_attachments_bind(Node& node)
+{
+    if (!node.attachment_access_idx.empty()) {
+        node.has_render_pass = true;
+        node.render_pass = _get_or_create_render_pass(node);
+        node.framebuffer = _get_or_create_framebuffer(node);
+
+        node.clear_values.clear();
+        node.clear_values.reserve(node.attachment_access_idx.size());
+        for (int ai : node.attachment_access_idx) node.clear_values.push_back(node.image_accesses[ai].clear);
+
+        for (int ai : node.attachment_access_idx) {
+            ImageAccess& a = node.image_accesses[ai];
+            auto& img = *image_resources[a.resource_index].image;
+            img.state.layout = a.layout;
+            img.state.stage = a.stage;
+            img.state.access = a.access;
+        }
+    }
+}
+
+void RenderGraph::_transients_release(const Node& node, int p_index)
+{
+    for (const ImageAccess& a : node.image_accesses) {
+        if (a.resource_index < 0) continue;
+        ImageResource& r = image_resources[a.resource_index];
+        if (r.kind != ResourceKind::TRANSIENT || !r.image || r.output) continue;
+        if (r.last_use != p_index) continue;
+        if (_img_released[a.resource_index]) continue;
+        _img_released[a.resource_index] = 1;
+        uint32_t w, h;
+        _image_resolve_extent(r.image_create_info, w, h);
+        uint64_t key = _image_transient_key(r.image_create_info, VkExtent2D{ w, h });
+        _alias_free[key].push_back((uint32_t)a.resource_index);
+    }
+}
+
+void RenderGraph::_final_barriers()
+{
     for (ImageResource& r : image_resources) {
         if (r.final_layout == VK_IMAGE_LAYOUT_UNDEFINED) continue;
         if (!r.image) continue;
@@ -1312,16 +1310,55 @@ Error RenderGraph::compile()
         buf.state.read_stages = 0;
         buf.state.read_access = 0;
     }
+}
 
-    cpu.zone_end();
-
+void RenderGraph::_count_live()
+{
     uint32_t live_images = 0;
     for (const ImageResource& r : image_resources) live_images += (r.kind == ResourceKind::TRANSIENT && r.image == &r.transient_storage) ? 1u : 0u;
     uint32_t live_buffers = 0;
     for (const BufferResource& r : buffer_resources) live_buffers += (r.kind == ResourceKind::TRANSIENT && r.buffer) ? 1u : 0u;
     image_peak_live = std::max(image_peak_live, live_images);
     buffer_peak_live = std::max(buffer_peak_live, live_buffers);
+}
 
+Error RenderGraph::compile()
+{
+    using enum Error;
+
+    CpuProfiler& cpu = cpu_profiler();
+    cpu.zone_begin("Resolve Accesses");
+    _resolve_accesses();
+    cpu.zone_end();
+
+    cpu.zone_begin("Cull Passes");
+    _cull_passes();
+    cpu.zone_end();
+
+    cpu.zone_begin("Barriers + Allocation");
+    _transient_lifetimes();
+    for (auto& [key, list] : _alias_free) list.clear();
+    _img_released.assign(image_resources.size(), 0);
+
+    for (uint32_t ni = 0; ni < node_count; ++ni) {
+        Node& node = nodes[ni];
+        if (node.culled) continue;
+        const CpuScope scope(cpu.intern(node.pass->name), 0, cpu.intern(node.pass->category));
+        node.attachment_access_idx.clear();
+
+        _image_barriers(node);
+        _buffer_barriers(node);
+        _attachments_bind(node);
+        _transients_release(node, (int)ni);
+    }
+
+    cpu.zone_end();
+
+    cpu.zone_begin("Final Barriers");
+    _final_barriers();
+    cpu.zone_end();
+
+    _count_live();
     return transient_alloc_failed ? FAILED : OK;
 }
 

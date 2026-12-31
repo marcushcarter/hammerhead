@@ -18,7 +18,7 @@ layout(constant_id = 2) const bool STUDIO = false;
 #include "common/color.glsl"
 #include "lighting/shading_tiles.glsl"
 #include "lighting/sky.glsl"
-#include "shading/shading_models.glsl"
+#include "lighting/shading_models.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 

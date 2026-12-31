@@ -1,6 +1,6 @@
 #include <core/animation/bone_debug.h>
 #include <core/animation/skinning.h>
-#include <core/rendering/renderer.h>
+#include <core/assets/asset_store.h>
 #include <core/scene/components.h>
 #include <core/scene/scene.h>
 #include <glm/gtc/matrix_transform.hpp>
@@ -48,17 +48,15 @@ uint32_t debug_instance_color(uint64_t p_seed)
     return debug_rgb((r << 16) | (g << 8) | b);
 }
 
-void debug_draw_entity_bones(DebugDraw& r_draw, const Scene& p_world, const Renderer& p_renderer, Entity p_entity)
+void debug_draw_entity_bones(DebugDraw& r_draw, const Scene& p_world, const AssetStore& p_assets, Entity p_entity)
 {
     const MeshInstanceComponent* model_c = p_world.try_get<MeshInstanceComponent>(p_entity);
     if (model_c && model_c->is_static) return;
     const PoseComponent* pose = p_world.try_get<PoseComponent>(p_entity);
     if (!model_c || !pose || pose->skin.empty()) return;
-    uint32_t mesh_index, slot_base;
-    p_renderer.resources.mesh_slots.lookup(model_c->mesh, mesh_index, slot_base);
-    const MeshRig* rig = p_renderer.resources.geometry.rig(mesh_index);
+    const MeshRig* rig = p_assets.model_rig(model_c->mesh);
     if (!rig) return;
-    const SkeletonCache::Entry* entry = p_renderer.resources.skeletons.get(rig->skeleton);
+    const SkeletonAsset* entry = p_assets.skeleton(rig->skeleton);
     if (!entry) return;
     const Skeleton& skeleton = entry->skeleton;
 

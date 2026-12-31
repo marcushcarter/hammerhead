@@ -46,14 +46,6 @@ void MaterialCache::begin_frame(uint64_t p_frame_number)
     }
 }
 
-Error MaterialCache::load(const std::filesystem::path& p_path)
-{
-    using enum Error;
-    Material m;
-    if (m.load(p_path) != OK) return FAILED;
-    return set(m);
-}
-
 void MaterialCache::unload(Guid p_guid)
 {
     auto it = by_guid.find(p_guid);
@@ -65,10 +57,10 @@ void MaterialCache::unload(Guid p_guid)
     content_version++;
 }
 
-Error MaterialCache::set(const Material& p_material)
+Error MaterialCache::set(const MaterialAsset& p_material)
 {
     using enum Error;
-    const Material& m = p_material;
+    const MaterialAsset& m = p_material;
     if (!m.guid.valid()) return FAILED;
 
     auto it = by_guid.find(m.guid);
@@ -104,9 +96,9 @@ void MaterialCache::clear()
     content_version++;
 }
 
-GPUMaterial MaterialCache::_build(const Material& p_material, const TextureCache& p_textures)
+GPUMaterial MaterialCache::_build(const MaterialAsset& p_material, const TextureCache& p_textures)
 {
-    const Material& m = p_material;
+    const MaterialAsset& m = p_material;
     GPUMaterial g = default_material();
     const auto tex = [&](Guid p_guid) { return p_guid.valid() ? p_textures.bindless_of(p_guid) : TEXTURE_NONE; };
     const bool eye = m.shading_model == ShadingModel::EYE;
@@ -167,7 +159,7 @@ GPUMaterial MaterialCache::_build(const Material& p_material, const TextureCache
     return g;
 }
 
-uint8_t MaterialCache::_bin(const Material& p_material)
+uint8_t MaterialCache::_bin(const MaterialAsset& p_material)
 {
     const bool blended = p_material.alpha_mode == AlphaMode::BLEND;
     const bool masked = (blended || p_material.alpha_mode == AlphaMode::MASKED) && p_material.mask_texture.valid();

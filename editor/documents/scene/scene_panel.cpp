@@ -7,7 +7,7 @@
 #include <editor/documents/scene/scene_document.h>
 #include <editor/documents/scene/editor_spawn.h>
 #include <editor/documents/scene/template_document.h>
-#include <editor/assets/asset_drag_payload.h>
+#include <editor/assets/browser/asset_drag_payload.h>
 #include <core/scene/scene.h>
 #include <core/scene/template.h>
 #include <core/scene/components.h>

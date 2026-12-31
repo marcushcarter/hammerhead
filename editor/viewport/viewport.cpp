@@ -1,6 +1,5 @@
 #include <editor/documents/material/material_editor.h>
 #include <editor/viewport/viewport.h>
-#include <editor/viewport/viewport_windows.h>
 #include <drivers/imgui/imgui_driver.h>
 #include <editor/ui/toolbar_row.h>
 #include <editor/ui/ui_widgets.h>
@@ -8,19 +7,18 @@
 #include <editor/layout/panel.h>
 #include <core/application/frame_stats.h>
 #include <core/rendering/renderer.h>
-#include <core/base/profiling.h>
 #include <core/rendering/render_graph.h>
 #include <core/rendering/render_path/editor_render_path.h>
 #include <core/rendering/features/editor/debug_view_list.h>
 #include <core/scene/scene.h>
 #include <core/scene/components.h>
 #include <core/scene/template.h>
-#include <editor/assets/asset_drag_payload.h>
+#include <editor/assets/browser/asset_drag_payload.h>
 #include <editor/documents/scene/editor_selection.h>
 #include <editor/documents/scene/editor_spawn.h>
 #include <editor/documents/scene/template_document.h>
 #include <editor/play/editor_play.h>
-#include <core/base/debug_draw.h>
+#include <core/debug/debug_draw.h>
 #include <core/animation/bone_debug.h>
 #include <IconsFontAwesome6.h>
 #include <imgui_internal.h>
@@ -146,7 +144,7 @@ void Viewport::_submit_debug_draw(EditorContext& ctx, bool p_live)
     const Scene* scene = p_live ? &play->runtime : ctx.scene;
     if (!scene) return;
 
-    const EntityDebugSource source{ .renderer = *ctx.renderer, .project = ctx.project, .meshes = &collision_meshes };
+    const EntityDebugSource source{ .assets = *ctx.store, .project = ctx.project, .meshes = &collision_meshes };
     const uint32_t kinds = (view.overlay(ViewOverlay::COLLISION) ? ENTITY_DEBUG_COLLISION : 0u) | (view.overlay(ViewOverlay::BONES) ? ENTITY_DEBUG_BONES : 0u);
     debug_draw_nearby(debug_draw(), *scene, source, kinds, ctx.renderer->main_view.camera);
 }
@@ -231,9 +229,8 @@ void Viewport::_draw_image(EditorContext& ctx, ImVec2 p_pos, ImVec2 p_size)
     const UiStyle& ui = ui_style();
     const ViewportView& view = viewport_view();
     const bool live = play && play->active();
-    const bool playing = play && play->game();
-    const bool sim_mode = live && play->playing() && !playing;
-    const bool selecting = !playing && (!sim_mode || view.sim_tool == SimTool::SELECT);
+    const bool sim_mode = live && play->playing();
+    const bool selecting = !sim_mode || view.sim_tool == SimTool::SELECT;
 
     uint32_t picked = PickFeature::NONE;
     float picked_depth = 0.0f;
@@ -293,7 +290,7 @@ void Viewport::_draw_image(EditorContext& ctx, ImVec2 p_pos, ImVec2 p_size)
 
     if (ctx.render_path) {
         GridFeature& grid = ctx.render_path->grid;
-        grid.show_grid = !playing && ctx.template_doc;
+        grid.show_grid = ctx.template_doc;
         grid.show_axes = grid.show_grid;
         const ImVec4 gc = ui_vec4(ui.color.grid);
         const ImVec4 xc = ui_vec4(ui.color.axis_x);
@@ -319,7 +316,7 @@ void Viewport::_draw_image(EditorContext& ctx, ImVec2 p_pos, ImVec2 p_size)
     const bool item_hovered = ImGui::IsItemHovered();
     if (set) dl->AddImageRounded((ImTextureID)set, p_pos, p_end, ImVec2(0.0f, 1.0f), ImVec2(1.0f, 0.0f), IM_COL32_WHITE, ui.dock.rounding, ImDrawFlags_RoundCornersBottom);
     else dl->AddRectFilled(p_pos, p_end, ui.color.viewport_back, ui.dock.rounding, ImDrawFlags_RoundCornersBottom);
-    const bool axis_hot = !playing && _draw_axis_gizmo(ctx, p_pos, p_size, item_hovered && !popup_open_last_frame && !camera_drag.active() && !ImGui::IsMouseDown(ImGuiMouseButton_Right) && !ImGui::IsMouseDown(ImGuiMouseButton_Middle));
+    const bool axis_hot = _draw_axis_gizmo(ctx, p_pos, p_size, item_hovered && !popup_open_last_frame && !camera_drag.active() && !ImGui::IsMouseDown(ImGuiMouseButton_Right) && !ImGui::IsMouseDown(ImGuiMouseButton_Middle));
     const bool image_hovered = item_hovered && !axis_hot;
     const bool image_clicked = image_hovered && ImGui::IsItemClicked(ImGuiMouseButton_Left);
 
@@ -327,7 +324,7 @@ void Viewport::_draw_image(EditorContext& ctx, ImVec2 p_pos, ImVec2 p_size)
     const uint8_t gizmo_parts = view_action_gizmo_parts(view.action);
     gizmo.parts = gizmo_parts;
     shape_gizmo.gizmo.parts = gizmo_parts;
-    const bool gizmo_on = !playing && !sim_mode && gizmo_parts != 0;
+    const bool gizmo_on = !sim_mode && gizmo_parts != 0;
     ImGui::PushClipRect(p_pos, p_end, true);
     const bool gizmo_hot = gizmo_on && set && _draw_gizmo(ctx, p_pos, p_size, gizmo_hover_ok);
     ImGui::PopClipRect();
@@ -337,7 +334,7 @@ void Viewport::_draw_image(EditorContext& ctx, ImVec2 p_pos, ImVec2 p_size)
     }
     const bool pick_click = selecting && !gizmo_hot && image_clicked;
     const ImVec2 mouse = ImGui::GetMousePos();
-    if (!playing) _asset_drop(ctx, p_pos, p_size);
+    _asset_drop(ctx, p_pos, p_size);
     if (!ImGui::GetDragDropPayload()) ghost.placed = false;
     if (view.stats) draw_stats(ctx, p_pos, ctx.renderer->main_view, ctx.render_path ? &ctx.render_path->visibility : nullptr);
     if (ctx.editor_camera && ctx.editor_camera->fly && ImGui::GetTime() - ctx.editor_camera->speed_changed < SPEED_TOAST_S) {
@@ -354,22 +351,6 @@ void Viewport::_draw_image(EditorContext& ctx, ImVec2 p_pos, ImVec2 p_size)
         ghost.pending = false;
         ctx.render_path->pick.request((mouse.x - p_pos.x) / p_size.x, 1.0f - (mouse.y - p_pos.y) / p_size.y);
     }
-    if (playing && !game_captured) {
-        game_captured = true;
-        cursor_lock.begin_at(p_pos.x + p_size.x * 0.5f, p_pos.y + p_size.y * 0.5f);
-    }
-    if (game_captured && !playing) {
-        game_captured = false;
-        cursor_lock.end();
-    }
-    if (game_captured) {
-        float dx = 0.0f;
-        float dy = 0.0f;
-        cursor_lock.take_delta(dx, dy);
-        game_look.x += dx;
-        game_look.y += dy;
-        ImGui::SetMouseCursor(ImGuiMouseCursor_None);
-    }
     if (sim_mode && view.sim_tool == SimTool::SPAWN && !popup_open_last_frame && image_hovered && image_clicked) _spawn_at_mouse(ctx, p_pos, p_size);
     if (sim_mode && view.sim_tool == SimTool::GRAB) {
         _physics_grab(ctx, p_pos, p_size, image_hovered && !popup_open_last_frame && !camera_drag.active(), image_clicked && !popup_open_last_frame);
@@ -380,23 +361,20 @@ void Viewport::_draw_image(EditorContext& ctx, ImVec2 p_pos, ImVec2 p_size)
         grab = {};
     }
 
-    const bool camera_ok = !playing && !game_captured && !grab.active && gizmo.active == TransformGizmo::Handle::NONE && shape_gizmo.gizmo.active == TransformGizmo::Handle::NONE && !popup_open_last_frame;
-    if (playing) camera_drag.release();
-    camera_input = playing ? OrbitCamera::Input{} : camera_drag.update(image_hovered, camera_ok);
+    const bool camera_ok = !grab.active && gizmo.active == TransformGizmo::Handle::NONE && shape_gizmo.gizmo.active == TransformGizmo::Handle::NONE && !popup_open_last_frame;
+    camera_input = camera_drag.update(image_hovered, camera_ok);
     if (!camera_ok && !camera_drag.active()) camera_input.keys = false;
-    if (!game_captured) {
-        if (camera_drag.active() && !cursor_lock.active) {
-            cursor_lock.begin();
-        }
-        if (!camera_drag.active() && cursor_lock.active) cursor_lock.end();
-        if (cursor_lock.active) {
-            float dx = 0.0f;
-            float dy = 0.0f;
-            cursor_lock.take_delta(dx, dy);
-            if (camera_drag.rotating) camera_input.rotate = glm::vec2(dx, dy);
-            if (camera_drag.panning) camera_input.pan = glm::vec2(dx, dy);
-            ImGui::SetMouseCursor(ImGuiMouseCursor_None);
-        }
+    if (camera_drag.active() && !cursor_lock.active) {
+        cursor_lock.begin();
+    }
+    if (!camera_drag.active() && cursor_lock.active) cursor_lock.end();
+    if (cursor_lock.active) {
+        float dx = 0.0f;
+        float dy = 0.0f;
+        cursor_lock.take_delta(dx, dy);
+        if (camera_drag.rotating) camera_input.rotate = glm::vec2(dx, dy);
+        if (camera_drag.panning) camera_input.pan = glm::vec2(dx, dy);
+        ImGui::SetMouseCursor(ImGuiMouseCursor_None);
     }
     camera_view_height = p_size.y;
     if (ctx.render_path) {

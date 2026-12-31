@@ -1,4 +1,5 @@
 #include <editor/documents/asset_document.h>
+#include <core/assets/asset_store.h>
 #include <core/rendering/renderer.h>
 #include <core/project/project.h>
 #include <core/scene/components.h>
@@ -124,7 +125,7 @@ void AssetDocument::destroy(EditorContext& ctx)
 {
     viewport.release();
     layout.shutdown();
-    if (ctx.renderer && _preview_model.valid()) ctx.renderer->resources.mesh_slots.unload(_preview_model);
+    if (ctx.store && _preview_model.valid()) ctx.store->model_unload(_preview_model);
     preview.shutdown();
 }
 

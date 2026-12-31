@@ -1,6 +1,7 @@
 #pragma once
 #include <core/assets/guid.h>
 #include <core/assets/mesh.h>
+#include <core/assets/collision.h>
 #include <filesystem>
 #include <memory>
 

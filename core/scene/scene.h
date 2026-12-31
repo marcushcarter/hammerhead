@@ -295,9 +295,12 @@ struct Scene
         _deferred.push_back([p_entity, p_component](Scene& p_world) { if (p_world.valid(p_entity)) p_world.components[p_component].add_default(p_world, p_entity); });
     }
 
+    void deferred_remove_component(Entity p_entity, uint32_t p_component) {
+        ERR_FAIL_COND(p_component >= components.size());
+        _deferred.push_back([p_entity, p_component](Scene& p_world) { if (p_world.valid(p_entity)) p_world.components[p_component].remove(p_world, p_entity); });
+    }
+
     void deferred_flush();
 };
-
-bool character_is_player(const Scene& p_world, Entity p_entity);
 
 }

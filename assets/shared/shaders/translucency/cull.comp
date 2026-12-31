@@ -26,9 +26,8 @@ layout(push_constant, scalar) uniform Push {
 bool meshlet_culled(TranslucentInstance p_item, Instance p_instance, Mesh p_mesh, float p_scale, uint p_id) {
     const bool hiz = pc.hiz_enabled != 0u;
     if (p_item.skin_id != SKIN_NONE) {
-        SkinInstance skin = pc.camera.skins.data[p_item.skin_id];
-        if (!skin_view_split(skin) && meshlet_backfacing(pc.camera, pc.geometry, p_instance, p_item.model, p_id)) return true;
-        skin.joint_base = skin_view_base(skin);
+        const SkinInstance skin = pc.camera.skins.data[p_item.skin_id];
+        if (meshlet_backfacing(pc.camera, pc.geometry, p_instance, p_item.model, p_id)) return true;
         vec3 box_min, box_extent;
         if (!skinned_meshlet_box(pc.camera, pc.geometry, p_mesh, skin, p_id, box_min, box_extent)) return false;
         if (frustum_cull_box(pc.camera, p_item.model, box_min, box_extent)) return true;

@@ -1,8 +1,8 @@
 #include <editor/documents/human/human_face_points.h>
-#include <core/base/debug_draw.h>
+#include <core/debug/debug_draw.h>
 #include <core/base/error.h>
-#include <editor/assets/builtin_meshes.h>
-#include <editor/assets/human_face_points.h>
+#include <editor/assets/builtin/builtin_meshes.h>
+#include <editor/assets/human/human_face_points.h>
 #include <algorithm>
 #include <cfloat>
 #include <cmath>

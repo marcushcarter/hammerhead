@@ -1,4 +1,5 @@
 #include <editor/documents/scene/template_document.h>
+#include <core/assets/asset_store.h>
 #include <editor/viewport/orbit_camera.h>
 #include <core/rendering/renderer.h>
 #include <core/scene/components.h>
@@ -110,7 +111,7 @@ void TemplateDocument::template_changed(EditorContext& ctx, Guid p_template, std
 
 bool TemplateDocument::frame(EditorContext& ctx)
 {
-    if (framed || !ctx.renderer) return false;
+    if (framed || !ctx.store) return false;
     if (++_frame_attempts > FRAME_ATTEMPTS) {
         framed = true;
         return false;
@@ -120,9 +121,9 @@ bool TemplateDocument::frame(EditorContext& ctx)
     bool any = false;
     bool pending = false;
     scene.view<MeshInstanceComponent>([&](Entity p_entity, const MeshInstanceComponent& p_model) {
-        const MeshSlotCache::Entry* entry = ctx.renderer->resources.mesh_slots.get(p_model.mesh);
+        const AssetStore::Model* entry = ctx.store->model(p_model.mesh);
         if (!entry || !entry->mesh.valid()) return;
-        const Mesh* mesh = ctx.renderer->resources.geometry.get(ctx.renderer->resources.geometry.find(entry->mesh));
+        const MeshInfo* mesh = ctx.store->mesh(entry->mesh);
         if (!mesh) {
             pending = true;
             return;

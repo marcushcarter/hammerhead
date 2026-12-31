@@ -5,7 +5,7 @@
 
 #include "material/material.glsl"
 #include "post/tonemap.glsl"
-#include "shading/shading_models.glsl"
+#include "lighting/shading_models.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -75,8 +75,7 @@ const float SHAPE_METERS = 0.25;
 
 Material g_material;
 
-#include "editor/preview/lights.glsl"
-#include "editor/preview/skin_light.glsl"
+#include "editor/preview_lights.glsl"
 
 vec3 clamp_indirect(vec3 p_c, uint p_bounce) {
     if (p_bounce == 0u) return p_c;

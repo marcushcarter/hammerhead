@@ -1,5 +1,6 @@
 #pragma once
 #include <core/assets/mesh.h>
+#include <core/assets/skeleton.h>
 #include <glm/glm.hpp>
 #include <cstdint>
 #include <unordered_map>
@@ -10,7 +11,7 @@ namespace hh {
 using namespace glm;
 
 struct Scene;
-struct Renderer;
+struct AssetStore;
 struct MeshRig;
 struct PoseComponent;
 
@@ -30,15 +31,15 @@ struct PoseSystem
     };
 
     std::unordered_map<uint64_t, Binding> bindings;
-    uint64_t geometry_version = UINT64_MAX;
+    uint64_t mesh_version = UINT64_MAX;
     uint64_t skeleton_version = UINT64_MAX;
     std::vector<Work> _work;
 
-    void update(Scene& r_world, const Renderer& p_renderer);
+    void update(Scene& r_world, const AssetStore& p_assets);
     void clear();
 
-    const Binding* _binding(const Renderer& p_renderer, uint32_t p_mesh_index);
-    static void _skin(const Work& p_work, bool p_rebuilt);
+    const Binding* _binding(Guid p_mesh, const MeshRig& p_rig, const SkeletonAsset& p_skeleton);
+    static void _skin(const Work& p_work);
 
 };
 

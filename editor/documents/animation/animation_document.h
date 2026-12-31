@@ -1,7 +1,7 @@
 #pragma once
 #include <core/animation/clip_player.h>
-#include <core/assets/anim.h>
-#include <editor/assets/rig_preview.h>
+#include <core/assets/animation_asset.h>
+#include <editor/assets/preview/rig_preview.h>
 #include <editor/documents/asset_document.h>
 #include <editor/ui/ui_style.h>
 #include <IconsFontAwesome6.h>
@@ -27,7 +27,7 @@ struct AnimationDocument : AssetDocument
     static constexpr const char* ICON = ICON_FA_PERSON_RUNNING;
     static constexpr double CLIP_POLL_S = 1.0;
 
-    Animation clip;
+    AnimationAsset clip;
     ClipPlayer player;
     RigPreview rig_preview;
     static constexpr float FOLLOW_RATE = 8.0f;

@@ -1,6 +1,7 @@
 #include <editor/documents/animation/animation_document.h>
+#include <core/assets/asset_store.h>
 #include <core/game/entity_debug.h>
-#include <core/base/debug_draw.h>
+#include <core/debug/debug_draw.h>
 #include <core/assets/asset_common.h>
 #include <core/io/file_io.h>
 #include <core/project/project.h>
@@ -8,8 +9,8 @@
 #include <core/scene/components.h>
 #include <editor/assets/asset_registry.h>
 #include <editor/assets/import/animation_cooker.h>
-#include <editor/documents/animation/panels/animation_details_panel.h>
-#include <editor/documents/animation/panels/animation_timeline_panel.h>
+#include <editor/documents/animation/animation_details_panel.h>
+#include <editor/documents/animation/animation_timeline_panel.h>
 #include <imgui.h>
 #include <algorithm>
 #include <cmath>
@@ -31,7 +32,7 @@ Error AnimationDocument::create(EditorContext& ctx)
     }
     auto section = tbl[asset_type_section(AssetType::ANIMATION)];
     if (const toml::table* t = section.as_table()) {
-        Animation authored;
+        AnimationAsset authored;
         AnimationCooker::read_authored(*t, authored);
         AnimationCooker::read_source(*t, source_curves);
         events = std::move(authored.events);
@@ -69,7 +70,7 @@ Error AnimationDocument::save(EditorContext& ctx)
     catch (const toml::parse_error&) { return FAILED; }
     toml::table* section = tbl[asset_type_section(AssetType::ANIMATION)].as_table();
     if (!section) return FAILED;
-    Animation authored;
+    AnimationAsset authored;
     authored.events = events;
     authored.curves = curves;
     AnimationCooker::write_authored(*section, authored);
@@ -141,7 +142,7 @@ void AnimationDocument::_sync_preview(EditorContext& ctx)
 {
     if (preview_mesh != _shown_mesh && ctx.renderer) {
         _shown_mesh = preview_mesh;
-        ctx.renderer->resources.mesh_slots.set(_preview_model, preview_mesh, {});
+        ctx.store->model_set(_preview_model, preview_mesh, {});
         _framed = false;
     }
     rig_preview.refresh(ctx, preview_mesh);

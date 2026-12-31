@@ -11,7 +11,7 @@
 
 namespace hh {
 
-struct Renderer;
+struct AssetStore;
 struct Project;
 
 struct PhysicsSystem : GameSystem
@@ -56,12 +56,11 @@ struct PhysicsSystem : GameSystem
     static constexpr float STREAM_FALLBACK_RADIUS = 1.0f;
     static constexpr float DESPAWN_DEPTH = 10.0f;
 
-    const Renderer* renderer = nullptr;
+    const AssetStore* assets = nullptr;
     const Project* project = nullptr;
     PhysicsWorld physics;
     CollisionCache collision;
     TerrainCollision terrain;
-    vec3 focus = vec3(0.0f);
     std::vector<vec3> _anchors;
     std::vector<SyncItem> _items;
     std::vector<StaticItem> _statics;

@@ -7,12 +7,12 @@
 #include <editor/application/editor_resources.h>
 #include <editor/application/editor_settings.h>
 #include <editor/assets/asset_registry.h>
-#include <editor/assets/human_library.h>
+#include <editor/assets/human/human_library.h>
 #include <editor/assets/import/asset_import_tracker.h>
-#include <editor/assets/texture_viewer.h>
+#include <editor/assets/browser/texture_viewer.h>
 #include <editor/assets/import/import_dialog.h>
-#include <editor/assets/references_dialog.h>
-#include <editor/assets/thumbnail_cache.h>
+#include <editor/assets/browser/references_dialog.h>
+#include <editor/assets/browser/thumbnail_cache.h>
 #include <editor/play/play_session.h>
 #include <editor/play/editor_play.h>
 #include <editor/project_manager/project_manager.h>
@@ -115,8 +115,6 @@ struct EditorApplication : Application
     void _apply_theme();
 
     void _play_start();
-    void _keep_editor_view();
-    void _toggle_possess();
     void on_simulate(float p_dt) override;
     Scene& simulated_scene() override { return play.active() ? play.runtime : scene; }
     void update_camera(float p_dt) override;

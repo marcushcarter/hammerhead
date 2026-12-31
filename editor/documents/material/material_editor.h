@@ -2,7 +2,7 @@
 #include <core/assets/guid.h>
 #include <core/base/error.h>
 #include <editor/application/editor_context.h>
-#include <editor/assets/preview_shapes.h>
+#include <editor/assets/preview/preview_shapes.h>
 #include <editor/viewport/material_preview_view.h>
 #include <array>
 #include <cstdint>

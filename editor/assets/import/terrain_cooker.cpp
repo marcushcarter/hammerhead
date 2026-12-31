@@ -2,7 +2,7 @@
 #include <core/assets/asset_common.h>
 #include <core/assets/terrain.h>
 #include <core/terrain/terrain_source.h>
-#include <core/base/jobs.h>
+#include <core/threading/jobs.h>
 #include <core/io/file_io.h>
 #include <core/project/project.h>
 #include <editor/application/editor_context.h>

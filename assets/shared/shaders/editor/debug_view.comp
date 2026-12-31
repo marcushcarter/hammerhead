@@ -145,7 +145,7 @@ void main() {
                     color = srgb_to_linear(STREAM_STATIC) * shade;
                 } else {
                     const mat4 model = pc.transforms.data[inst.transform_id].curr_mtx;
-                    const uint need = (inst.flags & INSTANCE_FLAG_PLAYER) != 0u ? c.lod : lod_pick(pc.geometry, mesh, model, transform_max_scale(model), pc.camera.position.xyz, pc.px_per_unit, 0.0, LOD_THRESHOLD_PX);
+                    const uint need = lod_pick(pc.geometry, mesh, model, transform_max_scale(model), pc.camera.position.xyz, pc.px_per_unit, 0.0, LOD_THRESHOLD_PX);
                     const bool starved = c.lod > need;
                     const float t = clamp(float(c.lod - min(need, c.lod)) / STREAM_STARVED_OCTAVES, 0.0, 1.0);
                     color = srgb_to_linear(starved ? mix(STREAM_WAIT, STREAM_STARVED, t) : STREAM_OK) * shade;

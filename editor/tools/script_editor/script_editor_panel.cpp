@@ -1,5 +1,5 @@
 #include <editor/tools/script_editor/script_editor_panel.h>
-#include <editor/assets/resource_viewer_panel.h>
+#include <editor/assets/browser/resource_viewer_panel.h>
 #include <editor/documents/particle/particle_document.h>
 #include <editor/ui/toolbar_row.h>
 #include <editor/ui/ui_style.h>

@@ -1,5 +1,5 @@
 #include <core/game/game_session.h>
-#include <core/base/cpu_profiler.h>
+#include <core/debug/cpu_profiler.h>
 #include <core/scene/scene.h>
 #include <cmath>
 

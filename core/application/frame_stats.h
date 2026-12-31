@@ -1,5 +1,5 @@
 #pragma once
-#include <core/base/cpu_profiler.h>
+#include <core/debug/cpu_profiler.h>
 #include <cstdint>
 
 namespace hh {

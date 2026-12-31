@@ -1,6 +1,6 @@
 #include <core/rendering/features/debug/debug_lines_feature.h>
 #include <core/rendering/view/render_view.h>
-#include <core/base/debug_draw.h>
+#include <core/debug/debug_draw.h>
 #include <algorithm>
 #include <cstring>
 

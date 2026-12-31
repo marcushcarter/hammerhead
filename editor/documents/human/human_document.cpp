@@ -1,11 +1,12 @@
 #include <editor/documents/human/human_document.h>
+#include <core/assets/asset_store.h>
 #include <core/project/project.h>
 #include <core/rendering/renderer.h>
 #include <core/scene/components.h>
 #include <editor/assets/asset_registry.h>
-#include <editor/assets/builtin_meshes.h>
+#include <editor/assets/builtin/builtin_meshes.h>
 #include <editor/documents/human/human_face_points.h>
-#include <editor/documents/human/panels/human_details_panel.h>
+#include <editor/documents/human/human_details_panel.h>
 #include <editor/documents/mesh/mesh_document.h>
 #include <imgui.h>
 
@@ -54,7 +55,7 @@ Error HumanDocument::create(EditorContext& ctx)
 
 void HumanDocument::destroy(EditorContext& ctx)
 {
-    if (ctx.renderer && _shown && dirty() && ctx.assets && ctx.assets->find(guid)) HumanLibrary::set_materials(ctx.renderer->resources, saved);
+    if (ctx.renderer && _shown && dirty() && ctx.assets && ctx.assets->find(guid)) HumanLibrary::set_materials(*ctx.store, saved);
     AssetDocument::destroy(ctx);
 }
 
@@ -76,7 +77,7 @@ Error HumanDocument::save(EditorContext& ctx)
 
 void HumanDocument::apply(EditorContext& ctx)
 {
-    if (ctx.renderer && _shown) HumanLibrary::set_materials(ctx.renderer->resources, asset);
+    if (ctx.renderer && _shown) HumanLibrary::set_materials(*ctx.store, asset);
 }
 
 void HumanDocument::draw_bones(DebugDraw& r_draw) const
@@ -101,12 +102,11 @@ bool HumanDocument::load_base(EditorContext& ctx)
 
 void HumanDocument::_show(EditorContext& ctx)
 {
-    RenderResources& resources = ctx.renderer->resources;
     if (!load_base(ctx)) {
         state = HumanLibrary::State::FAILED;
         return;
     }
-    resources.mesh_slots.set(_preview_model, BuiltinMeshes::HUMAN_PREVIEW, HumanLibrary::slots(guid));
+    ctx.store->model_set(_preview_model, BuiltinMeshes::HUMAN_PREVIEW, HumanLibrary::slots(guid));
     if (!mesh_read_stats(ctx.project->content_path(guid), mesh_stats)) mesh_stats = {};
     _shown = true;
     _fit_body();

@@ -1,12 +1,12 @@
 #pragma once
-#include <core/physics/collision_preview.h>
-#include <core/base/debug_draw.h>
+#include <core/physics/collision_mesh_cache.h>
+#include <core/debug/debug_draw.h>
 #include <core/scene/scene.h>
 #include <vector>
 
 namespace hh {
 
-struct Renderer;
+struct AssetStore;
 struct Project;
 struct Camera;
 
@@ -18,7 +18,7 @@ enum EntityDebug : uint32_t
 
 struct EntityDebugSource
 {
-    const Renderer& renderer;
+    const AssetStore& assets;
     const Project* project = nullptr;
     CollisionMeshCache* meshes = nullptr;
 };

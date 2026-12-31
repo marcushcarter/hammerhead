@@ -45,7 +45,6 @@ void SkinningFeature::_create_skin_select_pass()
             uint32_t skin_count;
             uint32_t work_capacity;
             float px_per_unit;
-            float player_lod_density;
             float shadow_range;
         } pc{};
         static_assert(sizeof(Push) <= drivers::DeviceDriverVulkan::BindlessHeap::PUSH_CONSTANT_SIZE);
@@ -58,7 +57,6 @@ void SkinningFeature::_create_skin_select_pass()
         pc.skin_count = (uint32_t)frame.skins_scratch.size();
         pc.work_capacity = std::max(1u, ctx->view->frame.skin_work_capacity);
         pc.px_per_unit = frame.px_per_unit;
-        pc.player_lod_density = frame.player_lod_density;
         for (uint32_t c = SUN_NEAR_FIELD; c <= SUN_DYNAMIC1 && frame.lit; c++) {
             const vec4& sphere = frame.sun_cascade_sphere[c];
             if (frame.sun_cascade_render[c]) pc.shadow_range = std::max(pc.shadow_range, length(vec3(sphere) - vec3(frame.camera.position)) + sphere.w);

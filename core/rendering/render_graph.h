@@ -1,6 +1,6 @@
 #pragma once
 #include <drivers/vulkan/device_driver_vulkan.h>
-#include <core/rendering/gpu_profiler.h>
+#include <core/debug/gpu_profiler.h>
 #include <core/base/error.h>
 #include <core/base/hash.h>
 #include <core/base/id_map.h>
@@ -334,6 +334,15 @@ struct RenderGraph
     void begin(uint32_t p_current_frame);
     void add(Pass* p_pass);
     Error compile();
+    void _resolve_accesses();
+    void _cull_passes();
+    void _transient_lifetimes();
+    void _image_barriers(Node& node);
+    void _buffer_barriers(Node& node);
+    void _attachments_bind(Node& node);
+    void _transients_release(const Node& node, int p_index);
+    void _final_barriers();
+    void _count_live();
     void execute(VkCommandBuffer p_cmd);
 };
 

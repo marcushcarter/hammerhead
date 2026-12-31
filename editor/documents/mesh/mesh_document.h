@@ -2,7 +2,7 @@
 #include <core/animation/hair_sim.h>
 #include <core/assets/mesh.h>
 #include <editor/assets/import/mesh_cooker.h>
-#include <editor/assets/rig_preview.h>
+#include <editor/assets/preview/rig_preview.h>
 #include <editor/documents/asset_document.h>
 #include <editor/documents/mesh/character_idle.h>
 #include <editor/ui/ui_style.h>

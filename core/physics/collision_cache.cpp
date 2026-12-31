@@ -1,7 +1,7 @@
 #include <core/physics/collision_cache.h>
 #include <core/assets/mesh.h>
 #include <core/physics/jolt_bridge.h>
-#include <core/physics/collision_preview.h>
+#include <core/physics/collision_mesh_cache.h>
 #include <core/base/error.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>

@@ -6,12 +6,6 @@
 
 namespace hh {
 
-bool character_is_player(const Scene& p_world, Entity p_entity)
-{
-    const MovementComponent* m = p_world.try_get<MovementComponent>(p_entity);
-    return m && m->player;
-}
-
 Error Scene::initialize()
 {
     using enum Error;
@@ -24,11 +18,6 @@ Error Scene::initialize()
     component_register<PoseComponent>("Pose", false);
     component_register<InitialVelocityComponent>("Initial Velocity", false);
     component_register_saved<CollisionComponent>("Collision", "collision");
-    component_register_saved<MovementComponent>("Movement", "movement");
-    component_register_saved<CameraComponent>("Camera", "camera");
-    component_register_saved<CharacterComponent>("Character", "character");
-    component_register_saved<LookAtComponent>("Look At", "look_at");
-    component_register_saved<AttentionPointComponent>("Attention Point", "attention_point");
     component_register_saved<TemplateInstanceComponent>("Template", "template", false);
     component_register<TemplatePartComponent>("Template Part", false);
     component_register_saved<DisabledTag>("Disabled", "disabled", false);

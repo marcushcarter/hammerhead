@@ -9,7 +9,7 @@
 #include "common/camera.glsl"
 #include "common/gbuffer.glsl"
 #include "common/color.glsl"
-#include "shading/shading_models.glsl"
+#include "lighting/shading_models.glsl"
 #include "lighting/shading_tiles.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;

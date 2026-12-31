@@ -98,7 +98,7 @@ uint skin_cached_lod(SkinCacheBuffer p_cache, SkinInstance p_skin) {
 }
 
 uint skin_shadow_lod(SkinCacheBuffer p_cache, SkinInstance p_skin) {
-    if (!skin_cache_valid(p_cache) || p_skin.slot == SKIN_SLOT_NONE || skin_view_split(p_skin)) return SKIN_SLOT_NONE;
+    if (!skin_cache_valid(p_cache) || p_skin.slot == SKIN_SLOT_NONE) return SKIN_SLOT_NONE;
     const SkinState s = skin_state(p_cache, p_skin.slot, false);
     return s.frame == p_cache.frame ? s.shadow_lod : SKIN_SLOT_NONE;
 }
@@ -161,14 +161,14 @@ vec3 skin_local_normal(CameraBuffer p_camera, GeometryBuffer p_geometry, uint p_
     vec3 p = vec3(0.0);
     vec3 n = p_bind;
     morph_vertex(p_camera, p_geometry, skin, p_streams.skin_format, meshlet.lod, meshlet.vertex_offset + p_local, SKIN_CURR, p, n);
-    return skin_direction(skin_vertex_rows(p_camera, p_geometry, p_streams, p_local, skin_view_base(skin), SKIN_CURR), n);
+    return skin_direction(skin_vertex_rows(p_camera, p_geometry, p_streams, p_local, skin.joint_base, SKIN_CURR), n);
 }
 
 vec3 skin_local_position(CameraBuffer p_camera, GeometryBuffer p_geometry, uint p_skin_id, uint p_meshlet, MeshletStreams p_streams, uint p_local, vec3 p_pos_min, vec3 p_pos_extent, bool p_view) {
     const SkinInstance skin = p_camera.skins.data[p_skin_id];
     SkinCacheBuffer cache = p_camera.skin_cache;
     SkinRead read;
-    if ((p_view || !skin_view_split(skin)) && skin_cache_lookup(cache, skin, p_geometry.meshlets.data[p_meshlet], read)) return skin_cache_position(cache, read, p_local);
+    if (skin_cache_lookup(cache, skin, p_geometry.meshlets.data[p_meshlet], read)) return skin_cache_position(cache, read, p_local);
     const Meshlet meshlet = p_geometry.meshlets.data[p_meshlet];
     if (!p_view && skin_shadow_lod(cache, skin) == meshlet.lod) {
         const SkinState state = skin_state(cache, skin.slot, false);
@@ -177,7 +177,7 @@ vec3 skin_local_position(CameraBuffer p_camera, GeometryBuffer p_geometry, uint 
     vec3 bind = stream_position(p_geometry, p_streams, p_local, p_pos_min, p_pos_extent);
     vec3 n = vec3(0.0, 0.0, 1.0);
     morph_vertex(p_camera, p_geometry, skin, p_streams.skin_format, meshlet.lod, meshlet.vertex_offset + p_local, SKIN_CURR, bind, n);
-    return skin_point(skin_vertex_rows(p_camera, p_geometry, p_streams, p_local, p_view ? skin_view_base(skin) : skin.joint_base, SKIN_CURR), bind);
+    return skin_point(skin_vertex_rows(p_camera, p_geometry, p_streams, p_local, skin.joint_base, SKIN_CURR), bind);
 }
 
 #endif

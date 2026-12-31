@@ -1,5 +1,5 @@
 #include <core/rendering/resources/particle_program_cache.h>
-#include <core/assets/particle.h>
+#include <core/assets/particle_asset.h>
 #include <utility>
 
 namespace hh {

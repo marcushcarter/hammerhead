@@ -1,5 +1,5 @@
 #include <core/rendering/resources/terrain_cache.h>
-#include <core/base/jobs.h>
+#include <core/threading/jobs.h>
 #include <core/base/hash.h>
 #include <algorithm>
 #include <cfloat>
@@ -101,11 +101,6 @@ void TerrainCache::register_path(Guid p_guid, const std::filesystem::path& p_pat
 {
     paths[p_guid.value] = p_path;
     if (_requested == p_guid) _requested = {};
-}
-
-void TerrainCache::reload(Guid p_guid, const std::filesystem::path& p_path)
-{
-    register_path(p_guid, p_path);
 }
 
 void TerrainCache::_activate(Guid p_terrain)

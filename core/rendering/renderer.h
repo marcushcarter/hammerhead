@@ -18,7 +18,7 @@ struct Renderer
     /***************/
 
     drivers::DeviceDriverVulkan* dd = nullptr;
-    const ProfilingSettings* profiling = nullptr;
+    bool profiling = false;
 
     RenderView main_view;
     RenderResources resources;
@@ -36,14 +36,14 @@ struct Renderer
     std::vector<drivers::DeviceDriverVulkan::CommandPool> command_pools;
     std::vector<VkCommandBuffer> command_buffers;
 
-    Error initialize(drivers::DeviceDriverVulkan& r_dd, const ProfilingSettings& p_profiling);
+    Error initialize(drivers::DeviceDriverVulkan& r_dd);
     void shutdown();
 
     /*****************/
     /**** PROJECT ****/
     /*****************/
 
-    Error load(const std::filesystem::path& p_content_dir, const std::filesystem::path& p_assets_dir);
+    void load();
     void unload();
 
     /****************/
@@ -92,6 +92,14 @@ struct Renderer
     float gpu_frame_ms = 0.0f;
 
     void _gpu_time_read();
+    void _static_instances(RenderView& r_view, const Scene& p_world);
+    void _dynamic_instances(RenderView& r_view, const Scene& p_world);
+    void _skins_write(RenderView& r_view);
+    void _camera_setup(RenderView& r_view);
+    void _frustum_cull(RenderView& r_view);
+    void _environment_setup(RenderView& r_view, const Scene& p_world);
+    void _shadow_setup(RenderView& r_view);
+    void _terrain_update(RenderView& r_view, const Scene& p_world);
     void _frame_build(RenderView& r_view, const Scene& p_world);
     void _frame_upload(RenderView& r_view);
     void set_camera(const Camera& p_camera) { main_view.camera = p_camera; }

@@ -1,5 +1,5 @@
 #pragma once
-#include <core/assets/material.h>
+#include <core/assets/material_asset.h>
 #include <filesystem>
 #include <initializer_list>
 #include <string>

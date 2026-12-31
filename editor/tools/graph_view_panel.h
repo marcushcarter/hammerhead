@@ -1,6 +1,6 @@
 #pragma once
-#include <core/base/cpu_profiler.h>
-#include <core/rendering/gpu_profiler.h>
+#include <core/debug/cpu_profiler.h>
+#include <core/debug/gpu_profiler.h>
 #include <editor/layout/panel.h>
 #include <IconsFontAwesome6.h>
 #include <cstdint>

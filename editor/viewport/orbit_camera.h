@@ -47,7 +47,6 @@ struct OrbitCamera
     void control(const Input& p_input, float p_view_height, float p_dt);
     void frame(glm::vec3 p_center, float p_radius);
     void look_from(glm::vec3 p_position, glm::vec3 p_target);
-    void place(const Camera& p_camera);
     void update();
 };
 

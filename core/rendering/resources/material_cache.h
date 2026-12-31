@@ -1,7 +1,7 @@
 #pragma once
 #include <drivers/vulkan/device_driver_vulkan.h>
 #include <core/rendering/gpu/material.h>
-#include <core/assets/material.h>
+#include <core/assets/material_asset.h>
 #include <core/assets/guid.h>
 #include <core/base/error.h>
 #include <cstdint>
@@ -18,7 +18,7 @@ struct MaterialCache
     static constexpr uint32_t INITIAL_CAPACITY = 1024;
 
     struct Entry {
-        Material material;
+        MaterialAsset material;
         uint32_t index = MATERIAL_DEFAULT;
     };
 
@@ -50,13 +50,12 @@ struct MaterialCache
     void shutdown();
     void begin_frame(uint64_t p_frame_number);
 
-    Error load(const std::filesystem::path& p_path);
     void unload(Guid p_guid);
-    Error set(const Material& p_material);
+    Error set(const MaterialAsset& p_material);
     void clear();
 
-    GPUMaterial _build(const Material& p_material, const TextureCache& p_textures);
-    static uint8_t _bin(const Material& p_material);
+    GPUMaterial _build(const MaterialAsset& p_material, const TextureCache& p_textures);
+    static uint8_t _bin(const MaterialAsset& p_material);
     void _set_bin(uint32_t p_index, uint8_t p_bin);
     Error _grow(uint32_t p_capacity);
     void resolve(TextureCache& r_textures);

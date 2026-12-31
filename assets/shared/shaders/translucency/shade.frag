@@ -10,7 +10,7 @@
 #include "material/texture_request.glsl"
 #include "common/color.glsl"
 #include "lighting/sky.glsl"
-#include "shading/brdf.glsl"
+#include "lighting/brdf.glsl"
 
 layout(set = 0, binding = 2) uniform samplerShadow u_shadow_samplers[];
 

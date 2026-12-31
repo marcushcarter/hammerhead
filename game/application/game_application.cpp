@@ -74,15 +74,9 @@ Error GameApplication::on_init()
     ERR_FAIL_COND_V(err != OK, err);
     _load_world();
     update_camera(0.0f);
-    physics_system.renderer = &renderer;
+    physics_system.assets = &asset_store;
     physics_system.project = &project;
-    camera_system.physics = &physics_system;
-    camera_system.renderer = &renderer;
-    movement_system.physics = &physics_system;
-    locomotion_system.renderer = &renderer;
-    locomotion_system.project = &project;
-    look_at_system.renderer = &renderer;
-    session.systems = { &camera_system, &movement_system, &physics_system, &locomotion_system, &look_at_system, &camera_system.late };
+    session.systems = { &physics_system };
     session.begin(scene, orbit_camera);
     return OK;
 }
@@ -129,32 +123,12 @@ void GameApplication::on_update(float p_dt)
 
 void GameApplication::on_simulate(float p_dt)
 {
-    ImGuiIO& io = ImGui::GetIO();
-    const bool focused = sdl.window_is_focused(main_window);
 #if APP_DEV_TOOLS
-    if (focused && ImGui::IsKeyPressed(MENU_KEY, false)) {
+    if (sdl.window_is_focused(main_window) && ImGui::IsKeyPressed(MENU_KEY, false)) {
         if (!dev_menu.open) dev_menu.show();
         else dev_menu.close();
     }
 #endif
-    const bool want_capture = focused && !dev_menu.open && !splash.active;
-    if (mouse_captured && !want_capture) {
-        cursor_lock.end();
-        mouse_captured = false;
-        io.ConfigFlags &= ~ImGuiConfigFlags_NoMouse;
-    }
-    if (!mouse_captured && want_capture) {
-        cursor_lock.begin_at(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f);
-        mouse_captured = true;
-        io.ConfigFlags |= ImGuiConfigFlags_NoMouse;
-    }
-    float dx = 0.0f;
-    float dy = 0.0f;
-    if (mouse_captured) {
-        cursor_lock.take_delta(dx, dy);
-        ImGui::SetMouseCursor(ImGuiMouseCursor_None);
-    }
-    session.input.read(mouse_captured, vec2(dx, dy), p_dt);
     session.update(p_dt);
 }
 
@@ -172,7 +146,6 @@ void GameApplication::update_camera(float )
 
 void GameApplication::on_shutdown()
 {
-    if (mouse_captured) cursor_lock.end();
     session.end();
 }
 

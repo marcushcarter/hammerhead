@@ -4,7 +4,6 @@
 #include <core/rendering/features/simulation/particle_feature.h>
 #include <core/rendering/resources/geometry_pool.h>
 #include <core/rendering/resources/terrain_cache.h>
-#include <core/base/profiling.h>
 #include <drivers/vulkan/device_driver_vulkan.h>
 #include <glm/glm.hpp>
 #include <cstring>
@@ -262,7 +261,6 @@ void VisibilityFeature::_create_expand_pass(RenderGraph::Pass& r_pass, bool p_la
             float px_per_unit;
             uint32_t late;
             uint32_t ref_capacity;
-            float player_lod_density;
         } pc{};
         static_assert(sizeof(Push) <= 128, "push constants must fit the 128 byte minimum");
         pc.camera_addr = cl.graph->buffer("Camera")->device_address;
@@ -275,7 +273,6 @@ void VisibilityFeature::_create_expand_pass(RenderGraph::Pass& r_pass, bool p_la
         pc.px_per_unit = ctx->view->frame.px_per_unit;
         pc.late = p_late ? 1u : 0u;
         pc.ref_capacity = ref_capacity;
-        pc.player_lod_density = ctx->view->frame.player_lod_density;
 
         cl.dd->command_bind_pipeline(cl.cmd, expand_pipe);
         cl.dd->command_bind_push_constants(cl.cmd, sizeof(pc), &pc);
@@ -1365,7 +1362,7 @@ void VisibilityFeature::build(RenderGraph& g)
     terrain_replay = replay && terrain_frame && frozen_terrain.buffer && frozen_terrain_patches == ctx->resources->terrain.patch_count;
     if (!replay) _ref_update(slot);
 
-    const bool want_stats = collect_stats || (ctx->profiling && ctx->profiling->enabled && ctx->profiling->draw_stats);
+    const bool want_stats = collect_stats || ctx->view->frame.profiling;
     if (want_stats && slot < stats_readback.size() && stats_written[slot]) {
         drivers::DeviceDriverVulkan::Buffer& rb = stats_readback[slot];
         ctx->dd->buffer_invalidate(rb, 0, sizeof(CullStats));

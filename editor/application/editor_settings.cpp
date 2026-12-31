@@ -101,4 +101,10 @@ uint32_t Theme::to_colorref(const ImVec4& p_color)
     return channel(p_color.x) | (channel(p_color.y) << 8) | (channel(p_color.z) << 16);
 }
 
+UserSettings& editor_game_settings()
+{
+    static UserSettings settings;
+    return settings;
+}
+
 }

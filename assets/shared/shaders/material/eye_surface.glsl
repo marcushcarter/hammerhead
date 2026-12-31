@@ -5,7 +5,7 @@
 #include "common/gbuffer.glsl"
 #include "material/material.glsl"
 #include "common/color.glsl"
-#include "shading/shading_models.glsl"
+#include "lighting/shading_models.glsl"
 
 const float EYE_TEXTURE_PUPIL = 0.28;
 const float EYE_SIZE_MAX = 1.275;

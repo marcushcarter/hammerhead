@@ -1,5 +1,4 @@
 #pragma once
-#include <core/game/game_input.h>
 #include <core/scene/camera.h>
 #include <cstdint>
 #include <vector>
@@ -25,7 +24,6 @@ struct GameSession
 
     Scene* world = nullptr;
     Camera camera;
-    GameInput input;
     Mode mode = Mode::STOPPED;
     double time = 0.0;
     uint64_t frame = 0;

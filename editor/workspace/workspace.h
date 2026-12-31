@@ -1,9 +1,9 @@
 #pragma once
 #include <core/base/error.h>
 #include <editor/application/editor_context.h>
-#include <editor/assets/content_browser_panel.h>
-#include <editor/assets/resource_viewer_panel.h>
-#include <editor/assets/textures_tab.h>
+#include <editor/assets/browser/content_browser_panel.h>
+#include <editor/assets/browser/resource_viewer_panel.h>
+#include <editor/assets/browser/textures_tab.h>
 #include <editor/documents/material/material_editor.h>
 #include <editor/documents/scene/scene_document.h>
 #include <editor/export/build_panel.h>

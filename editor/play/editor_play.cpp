@@ -11,9 +11,7 @@ Error EditorPlay::initialize()
     using enum Error;
     Error err = runtime.initialize();
     ERR_FAIL_COND_V(err != OK, err);
-    camera_system.physics = &physics_system;
-    movement_system.physics = &physics_system;
-    session.systems = { &camera_system, &movement_system, &physics_system, &locomotion_system, &look_at_system, &camera_system.late };
+    session.systems = { &physics_system };
     return runtime.load();
 }
 
@@ -38,7 +36,6 @@ void EditorPlay::start(Scene& r_authored, Guid p_world, const Camera& p_camera)
 void EditorPlay::stop()
 {
     if (!active()) return;
-    simulating = false;
     scaled = false;
     scaled_from_pause = false;
     session.end();

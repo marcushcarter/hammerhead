@@ -1,5 +1,5 @@
 #include <editor/layout/stack_panel.h>
-#include <core/base/cpu_profiler.h>
+#include <core/debug/cpu_profiler.h>
 #include <editor/ui/toolbar_row.h>
 #include <editor/ui/ui_widgets.h>
 #include <IconsFontAwesome6.h>

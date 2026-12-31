@@ -109,7 +109,7 @@ void ViewportPanel::_draw_play(EditorContext& ctx, ToolbarRow& r_row)
     r_row.align_center(group_w + ui.header.item_gap);
     r_row.backdrop(group_w);
 
-    if (r_row.icon("##play", playing ? ICON_FA_STOP : ICON_FA_PLAY, playing ? "Stop" : (can_play ? "Play (F8 possesses the player)" : "Open a scene to play"), playing, can_play || playing)) ctx.pie_toggle_play();
+    if (r_row.icon("##play", playing ? ICON_FA_STOP : ICON_FA_PLAY, playing ? "Stop" : (can_play ? "Play" : "Open a scene to play"), playing, can_play || playing)) ctx.pie_toggle_play();
     if (r_row.icon("##pause", paused ? ICON_FA_PLAY : ICON_FA_PAUSE, paused ? "Resume" : "Pause and edit", paused, playing && (bool)ctx.pie_toggle_pause)) ctx.pie_toggle_pause();
     if (r_row.icon("##step", ICON_FA_FORWARD_STEP, "Step one frame", false, paused && (bool)ctx.pie_step)) ctx.pie_step();
     if (r_row.icon("##scaled", ICON_FA_FORWARD, scaled ? "Back to normal speed" : "Run at the set speed", scaled, playing && (bool)ctx.pie_toggle_scaled)) ctx.pie_toggle_scaled();

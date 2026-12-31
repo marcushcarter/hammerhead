@@ -5,7 +5,7 @@
 #include <editor/application/editor_context.h>
 #include <core/assets/asset_common.h>
 #include <core/base/error.h>
-#include <core/base/jobs.h>
+#include <core/threading/jobs.h>
 #include <core/io/file_io.h>
 #include <core/project/project.h>
 #include <assimp/config.h>
@@ -74,7 +74,7 @@ static quat _rotation_at(const aiQuatKey* p_keys, uint32_t p_count, double p_tim
     return normalize(slerp(quat(a.w, a.x, a.y, a.z), quat(b.w, b.x, b.y, b.z), t));
 }
 
-bool AnimationCooker::build(const aiScene* p_scene, const aiAnimation* p_anim, const MeshCooker::CookSettings& p_settings, const Skeleton* p_skeleton, Animation& r_clip)
+bool AnimationCooker::build(const aiScene* p_scene, const aiAnimation* p_anim, const MeshCooker::CookSettings& p_settings, const Skeleton* p_skeleton, AnimationAsset& r_clip)
 {
     r_clip = {};
     if (!p_scene || !p_scene->mRootNode || !p_anim || p_anim->mNumChannels == 0) return false;
@@ -265,7 +265,7 @@ void AnimationCooker::read_source_curves(const std::filesystem::path& p_source, 
     ufbx_free_scene(scene);
 }
 
-void AnimationCooker::read_authored(const toml::table& p_section, Animation& r_clip)
+void AnimationCooker::read_authored(const toml::table& p_section, AnimationAsset& r_clip)
 {
     r_clip.events.clear();
     r_clip.curves.clear();
@@ -282,7 +282,7 @@ void AnimationCooker::read_authored(const toml::table& p_section, Animation& r_c
     _read_curves(p_section["curves"].as_array(), r_clip.curves);
 }
 
-void AnimationCooker::read_authored(const std::filesystem::path& p_anim_asset, Animation& r_clip)
+void AnimationCooker::read_authored(const std::filesystem::path& p_anim_asset, AnimationAsset& r_clip)
 {
     toml::table tbl;
     try { tbl = toml::parse_file(p_anim_asset.string()); }
@@ -290,7 +290,7 @@ void AnimationCooker::read_authored(const std::filesystem::path& p_anim_asset, A
     if (const toml::table* section = tbl[asset_type_section(AssetType::ANIMATION)].as_table()) read_authored(*section, r_clip);
 }
 
-void AnimationCooker::write_authored(toml::table& r_section, const Animation& p_clip)
+void AnimationCooker::write_authored(toml::table& r_section, const AnimationAsset& p_clip)
 {
     r_section.erase("events");
     r_section.erase("curves");
@@ -308,10 +308,10 @@ std::string AnimationCooker::asset_name(const std::filesystem::path& p_anim_asse
     return std::string(stem.begin(), stem.end());
 }
 
-Error AnimationCooker::cook(const Job& p_job, const Animation& p_clip)
+Error AnimationCooker::cook(const Job& p_job, const AnimationAsset& p_clip)
 {
     using enum Error;
-    Animation cooked = p_clip;
+    AnimationAsset cooked = p_clip;
     merge_curves(cooked.curves, p_job.source_curves);
     if (cooked.save_cooked(p_job.content_bin) != OK) {
         log_write("AnimationCooker: failed to write '%s'.", p_job.content_bin.string().c_str());
@@ -369,7 +369,7 @@ bool AnimationCooker::load_record(const std::filesystem::path& p_anim_asset, Rec
     r_record.settings.translation = _read_vec3(rec["translation"], r_record.settings.translation);
     r_record.settings.rotation = _read_vec3(rec["rotation"], r_record.settings.rotation);
     r_record.settings.scale = (float)rec["scale"].value_or((double)r_record.settings.scale);
-    Animation authored;
+    AnimationAsset authored;
     if (const toml::table* section = anim.as_table()) read_authored(*section, authored);
     r_record.events = std::move(authored.events);
     r_record.curves = std::move(authored.curves);
@@ -410,7 +410,7 @@ static Error _reimport_clip(const Project& p_project, const AnimationCooker::Rec
     if (p_record.skeleton.valid() && skeleton.load_cooked(p_project.content_path(p_record.skeleton)) == OK) skeleton_guid = p_record.skeleton;
     else skeleton_guid = AnimationCooker::find_skeleton(p_project, anim, skeleton);
 
-    Animation clip;
+    AnimationAsset clip;
     if (!AnimationCooker::build(scene, anim, p_record.settings, skeleton_guid.valid() ? &skeleton : nullptr, clip)) {
         log_write("AnimationCooker: animation '%s' has no usable tracks.", anim->mName.C_Str());
         return FAILED;

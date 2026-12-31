@@ -110,12 +110,6 @@ void OrbitCamera::look_from(glm::vec3 p_position, glm::vec3 p_target)
     update();
 }
 
-void OrbitCamera::place(const Camera& p_camera)
-{
-    const glm::vec3 forward = glm::normalize(p_camera.forward());
-    look_from(p_camera.position, p_camera.position + forward * distance);
-}
-
 void OrbitCamera::update()
 {
     const glm::vec3 offset = _offset(yaw, pitch);

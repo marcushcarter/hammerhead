@@ -1,12 +1,13 @@
 #include <editor/documents/mesh/mesh_document.h>
-#include <core/base/debug_draw.h>
+#include <core/assets/asset_store.h>
+#include <core/debug/debug_draw.h>
 #include <core/assets/asset_common.h>
 #include <core/io/file_io.h>
 #include <core/project/project.h>
 #include <core/rendering/renderer.h>
 #include <core/scene/components.h>
 #include <core/scene/scene.h>
-#include <editor/documents/mesh/panels/mesh_details_panel.h>
+#include <editor/documents/mesh/mesh_details_panel.h>
 #include <core/rendering/features/editor/outline_feature.h>
 #include <editor/viewport/viewport.h>
 #include <editor/assets/import/mesh_cooker.h>
@@ -35,7 +36,7 @@ Error MeshDocument::create(EditorContext& ctx)
     mesh_asset_materials(path, asset_guid, saved_materials, &slot_names);
     materials = saved_materials;
     _preview_materials = materials;
-    ctx.renderer->resources.mesh_slots.set(_preview_model, guid, _preview_materials);
+    ctx.store->model_set(_preview_model, guid, _preview_materials);
 
     orbit.update();
     return OK;
@@ -51,7 +52,7 @@ Error MeshDocument::save(EditorContext& ctx)
             return FAILED;
         }
         saved_materials = materials;
-        if (ctx.renderer) ctx.renderer->resources.mesh_slots.set(guid, guid, materials);
+        if (ctx.store) ctx.store->model_set(guid, guid, materials);
     }
     _refresh_title();
     return OK;
@@ -67,7 +68,7 @@ void MeshDocument::tick(EditorContext& ctx, float)
     }
     if (ctx.renderer && materials != _preview_materials) {
         _preview_materials = materials;
-        ctx.renderer->resources.mesh_slots.set(_preview_model, guid, _preview_materials);
+        ctx.store->model_set(_preview_model, guid, _preview_materials);
     }
     rig_preview.refresh(ctx, guid);
     if (rig_preview.version != _applied_version) {

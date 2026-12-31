@@ -29,7 +29,6 @@ struct SkinInstance
     uint32_t shadow_box_base;
 };
 static_assert(sizeof(SkinInstance) == 76, "SkinInstance layout changed");
-inline constexpr uint32_t SKIN_VIEW_SPLIT = 0x80000000u;
 inline constexpr uint32_t SKIN_DISCONTINUOUS = 0x40000000u;
 inline constexpr uint32_t SKIN_SLOT_NONE = 0xFFFFFFFFu;
 inline constexpr uint32_t MORPH_NONE = 0xFFFFFFFFu;

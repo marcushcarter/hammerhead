@@ -22,7 +22,6 @@ struct ShadowTuning
     float dynamic_splits[SUN_DYNAMIC_COUNT] = { 16.0f, 64.0f };
     float static_radius[2] = { 160.0f, 640.0f };
     float terrain_radius = 2000.0f;
-    float near_field_radius_max = 4.0f;
     float caster_lod_distance[SUN_CASCADE_COUNT] = { 2.0f, 8.0f, 25.0f, 50.0f, 150.0f, 0.0f };
     float min_caster_texels = 2.0f;
 };
@@ -68,10 +67,6 @@ struct FrameData
     float dt = 0.0f;
     float prev_pre_exposure = 1.0f;
 
-    uint32_t player_instance = UINT32_MAX;
-    float player_lod_density = 0.0f;
-    vec3 player_box_min = vec3(0.0f);
-    vec3 player_box_max = vec3(0.0f);
     bool studio = false;
     vec3 near_field_min = vec3(0.0f);
     vec3 near_field_max = vec3(0.0f);
@@ -85,6 +80,7 @@ struct FrameData
     bool plain_materials = false;
     bool reflections = true;
     bool dev = false;
+    bool profiling = false;
     bool lit = true;
     bool irradiance = false;
     bool temporal = true;

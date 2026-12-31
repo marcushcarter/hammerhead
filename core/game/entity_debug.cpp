@@ -1,7 +1,7 @@
 #include <core/game/entity_debug.h>
 #include <core/animation/bone_debug.h>
 #include <core/project/project.h>
-#include <core/rendering/renderer.h>
+#include <core/assets/asset_store.h>
 #include <core/scene/camera.h>
 #include <algorithm>
 #include <cmath>
@@ -43,9 +43,8 @@ static const CollisionMeshCache::Entry* _model_collision(const Scene& p_scene, E
 {
     if (!p_source.meshes || !p_source.project) return nullptr;
     const MeshInstanceComponent* m = p_scene.try_get<MeshInstanceComponent>(p_entity);
-    const uint32_t mesh_index = m ? p_source.renderer.resources.mesh_slots.mesh_index(m->mesh) : UINT32_MAX;
-    if (!p_source.renderer.resources.geometry.get(mesh_index)) return nullptr;
-    const Guid mesh = p_source.renderer.resources.geometry.mesh_guids[mesh_index];
+    const Guid mesh = m ? p_source.assets.model_mesh_guid(m->mesh) : Guid{};
+    if (!mesh.valid()) return nullptr;
     return p_source.meshes->get(mesh, p_source.project->content_path(mesh));
 }
 
@@ -64,19 +63,13 @@ static void _draw_collision(DebugDraw& r_draw, const Scene& p_scene, Entity p_en
             for (uint32_t i = 0; i < std::min(collision->shape_count, COLLISION_MAX_SHAPES); i++) debug_draw_collision_shape(r_draw, world, collision->shapes[i], style);
         }
     }
-    if (const MovementComponent* movement = p_scene.try_get<MovementComponent>(p_entity)) {
-        const vec3 feet = vec3(p_scene.world_matrix(p_entity)[3]);
-        const float r = movement->radius;
-        const float top = std::max(movement->height - r, r);
-        r_draw.capsule(feet + vec3(0.0f, r, 0.0f), feet + vec3(0.0f, top, 0.0f), r, DebugDraw::Style{ .category = DebugCategory::COLLISION });
-    }
 }
 
 void debug_draw_entity(DebugDraw& r_draw, const Scene& p_scene, Entity p_entity, const EntityDebugSource& p_source, uint32_t p_kinds)
 {
     if (!p_scene.valid(p_entity) || p_scene.has<DisabledTag>(p_entity)) return;
     if (p_kinds & ENTITY_DEBUG_COLLISION) _draw_collision(r_draw, p_scene, p_entity, p_source);
-    if (p_kinds & ENTITY_DEBUG_BONES) debug_draw_entity_bones(r_draw, p_scene, p_source.renderer, p_entity);
+    if (p_kinds & ENTITY_DEBUG_BONES) debug_draw_entity_bones(r_draw, p_scene, p_source.assets, p_entity);
 }
 
 void debug_draw_entities(DebugDraw& r_draw, const Scene& p_scene, const std::vector<Entity>& p_entities, const EntityDebugSource& p_source, uint32_t p_kinds)

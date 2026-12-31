@@ -17,7 +17,7 @@ void ClipPlayer::advance(float p_dt, float p_duration)
     }
 }
 
-void clip_track_map(const Skeleton& p_skeleton, const Animation& p_clip, std::vector<int32_t>& r_map)
+void clip_track_map(const Skeleton& p_skeleton, const AnimationAsset& p_clip, std::vector<int32_t>& r_map)
 {
     r_map.resize(p_clip.track_count());
     for (uint32_t t = 0; t < p_clip.track_count(); ++t) r_map[t] = p_skeleton.find(p_clip.tracks[t]);

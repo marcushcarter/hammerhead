@@ -40,9 +40,6 @@ struct SceneDocument
     const std::filesystem::path* _path(EditorContext& ctx) const;
     bool _confirm_discard(EditorContext& ctx, int32_t p_index, const wchar_t* p_body, const wchar_t* p_save);
     Error _save_scene(EditorContext& ctx);
-    static constexpr float PLAYER_EYE_HEIGHT = 1.2f;
-    static constexpr float PLAYER_DISTANCE = 4.0f;
-    static constexpr float PLAYER_RISE = 1.0f;
     static constexpr vec3 DEFAULT_CAMERA = vec3(0.0f, 2.0f, 5.0f);
 
     void _load(EditorContext& ctx, Guid p_scene);

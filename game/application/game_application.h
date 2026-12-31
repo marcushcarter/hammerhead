@@ -4,11 +4,6 @@
 #include <game/application/dev_menu.h>
 #include <core/game/game_session.h>
 #include <core/game/physics_system.h>
-#include <core/game/camera_system.h>
-#include <core/game/locomotion_system.h>
-#include <core/game/look_at_system.h>
-#include <core/game/movement_system.h>
-#include <drivers/sdl/cursor_lock_sdl.h>
 #include <imgui.h>
 #include <filesystem>
 #include <string>
@@ -26,13 +21,7 @@ struct GameApplication : Application
     Camera orbit_camera;
     GameSession session;
     PhysicsSystem physics_system;
-    CameraSystem camera_system;
-    MovementSystem movement_system;
-    LocomotionSystem locomotion_system;
-    LookAtSystem look_at_system;
-    drivers::CursorLockSDL cursor_lock;
     static constexpr ImGuiKey MENU_KEY = ImGuiKey_Insert;
-    bool mouse_captured = false;
     DevMenu dev_menu;
     std::vector<drivers::WindowDriverSDL::Monitor> monitors;
 

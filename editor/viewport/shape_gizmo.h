@@ -1,4 +1,5 @@
 #pragma once
+#include <core/assets/collision.h>
 #include <core/assets/mesh.h>
 #include <editor/viewport/transform_gizmo.h>
 

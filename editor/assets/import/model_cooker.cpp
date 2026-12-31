@@ -4,11 +4,12 @@
 #include <editor/assets/import/animation_cooker.h>
 #include <editor/assets/import/material_guess.h>
 #include <editor/assets/import/mesh_cooker.h>
+#include <editor/assets/import/skeleton_cooker.h>
 #include <core/assets/asset_common.h>
 #include <core/assets/mesh.h>
-#include <core/assets/material.h>
+#include <core/assets/material_asset.h>
 #include <core/project/project.h>
-#include <core/base/jobs.h>
+#include <core/threading/jobs.h>
 #include <core/base/error.h>
 #include <core/io/file_io.h>
 #include <core/io/image_io.h>
@@ -66,7 +67,7 @@ struct MapSource
 
 struct FreshMaterial
 {
-    Material material;
+    MaterialAsset material;
     bool roughness_authored = false;
     bool metallic_authored = false;
 };
@@ -486,7 +487,7 @@ static float _factor(const aiMaterial* p_mat, const char* p_key, unsigned int p_
 
 static void _build_surface(const std::vector<TextureCooker::Job>& p_textures, const aiMaterial* p_mat, const SlotMaps& p_maps, FreshMaterial& r_fresh)
 {
-    Material& m = r_fresh.material;
+    MaterialAsset& m = r_fresh.material;
     const MaterialParams defaults;
     m.normal_texture = _texture_guid(p_textures, p_maps.normal);
     m.roughness_texture = _texture_guid(p_textures, p_maps.roughness);
@@ -532,9 +533,9 @@ static void _build_surface(const std::vector<TextureCooker::Job>& p_textures, co
     m.ao_scale = _factor(p_mat, AI_MATKEY_GLTF_TEXTURE_STRENGTH(aiTextureType_LIGHTMAP, 0), 1.0f);
 }
 
-static void _update_surface(const FreshMaterial& p_from, Material& r_m)
+static void _update_surface(const FreshMaterial& p_from, MaterialAsset& r_m)
 {
-    const Material& p_fresh = p_from.material;
+    const MaterialAsset& p_fresh = p_from.material;
     const MaterialParams defaults;
     if (p_fresh.normal_texture.valid() || !r_m.normal_texture.valid()) {
         r_m.normal_texture = p_fresh.normal_texture;
@@ -557,7 +558,7 @@ static void _update_surface(const FreshMaterial& p_from, Material& r_m)
     }
 }
 
-static void _update_model(const Material& p_fresh, Material& r_m)
+static void _update_model(const MaterialAsset& p_fresh, MaterialAsset& r_m)
 {
     if (r_m.shading_model == ShadingModel::DEFAULT_LIT) r_m.shading_model = p_fresh.shading_model;
     if (r_m.shading_model != p_fresh.shading_model) return;
@@ -585,7 +586,7 @@ static void _update_model(const Material& p_fresh, Material& r_m)
 static FreshMaterial _build_material(const std::vector<TextureCooker::Job>& p_textures, const aiMaterial* p_mat, const SlotMaps& p_maps)
 {
     FreshMaterial fresh;
-    Material& m = fresh.material;
+    MaterialAsset& m = fresh.material;
     material_kind_apply(p_maps.kind, m);
     int mode = 0;
     if (p_maps.gltf && p_mat->Get(AI_MATKEY_SHADING_MODEL, mode) == AI_SUCCESS && mode == aiShadingMode_Unlit) m.shading_model = ShadingModel::UNLIT;
@@ -624,7 +625,7 @@ static FreshMaterial _build_material(const std::vector<TextureCooker::Job>& p_te
 static std::vector<Guid> _import_materials(const ModelCooker::Job& p_job, const aiScene* p_scene, const std::vector<uint32_t>& p_slots, const std::vector<SlotMaps>& p_maps, const std::vector<TextureCooker::Job>& p_textures)
 {
     struct Existing {
-        Material material;
+        MaterialAsset material;
         std::filesystem::path path;
         bool taken = false;
     };
@@ -634,7 +635,7 @@ static std::vector<Guid> _import_materials(const ModelCooker::Job& p_job, const 
     std::error_code ec;
     for (auto it = std::filesystem::directory_iterator(p_job.dst_dir, ec); !ec && it != std::filesystem::directory_iterator(); it.increment(ec)) {
         if (it->path().extension() != ".material") continue;
-        Material m;
+        MaterialAsset m;
         if (m.load(it->path()) == Error::OK && m.import.source == source) existing.push_back({ m, it->path() });
     }
 
@@ -652,8 +653,8 @@ static std::vector<Guid> _import_materials(const ModelCooker::Job& p_job, const 
             out[s] = e.material.guid;
             if (p_job.settings.update_materials) {
                 const FreshMaterial built = _build_material(p_textures, mat, p_maps[s]);
-                const Material& fresh = built.material;
-                Material& m = e.material;
+                const MaterialAsset& fresh = built.material;
+                MaterialAsset& m = e.material;
                 const auto imported = [&](Guid p_guid) { return std::any_of(p_textures.begin(), p_textures.end(), [&](const TextureCooker::Job& p_tex) { return p_tex.guid == p_guid; }); };
                 if (m.shading_model != ShadingModel::HAIR || m.color == MaterialParams{}.color) m.color = fresh.color;
                 m.opacity = fresh.opacity;
@@ -686,7 +687,7 @@ static std::vector<Guid> _import_materials(const ModelCooker::Job& p_job, const 
             if (!std::filesystem::exists(dst, ec) && !p_job.session->staged_exists(dst)) break;
         }
 
-        Material m = _build_material(p_textures, mat, p_maps[s]).material;
+        MaterialAsset m = _build_material(p_textures, mat, p_maps[s]).material;
         m.guid = Guid::generate();
         m.import.source = source;
         m.import.name = original;
@@ -752,7 +753,7 @@ uint32_t ModelCooker::_import_animations(const Job& p_job, const aiScene* p_scen
             if (skeleton_guid.valid()) skeleton = &found;
         }
 
-        Animation clip;
+        AnimationAsset clip;
         if (!AnimationCooker::build(p_scene, anim, p_job.settings.mesh_settings, skeleton, clip)) {
             log_write("ModelCooker: animation '%s' has no usable tracks.", anim->mName.C_Str());
             continue;

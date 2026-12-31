@@ -12,6 +12,7 @@
 #include <unordered_map>
 #include <filesystem>
 #include <cfloat>
+#include <cmath>
 
 namespace hh {
 
@@ -276,7 +277,6 @@ struct GeometryPool
     std::vector<MeshRanges> mesh_ranges;
     std::vector<Guid> mesh_guids;
     std::vector<std::vector<JointBox>> mesh_joint_boxes;
-    std::vector<MeshRig> mesh_rigs;
 
     std::vector<uint32_t> free_meshes;
     std::vector<RetiredMesh> _retired_meshes;
@@ -332,7 +332,7 @@ struct GeometryPool
     uint32_t _load_resident(Guid p_guid, const std::string& p_name, MeshData& r_data, uint32_t p_id);
     uint32_t _load_streamed(Guid p_guid, const std::filesystem::path& p_path, MeshData& r_tables, uint32_t p_id);
     uint32_t _claim_id();
-    uint32_t _commit_id(uint32_t p_id, Guid p_guid, const Mesh& p_mesh, const MeshRanges& p_ranges, std::vector<JointBox>&& r_boxes, MeshRig&& r_rig);
+    uint32_t _commit_id(uint32_t p_id, Guid p_guid, const Mesh& p_mesh, const MeshRanges& p_ranges, std::vector<JointBox>&& r_boxes);
 
     bool _stage(ArenaKind p_kind, uint32_t p_offset, const void* p_data, VkDeviceSize p_bytes);
     bool _stage_bytes(ArenaKind p_kind, VkDeviceSize p_dst, const void* p_data, VkDeviceSize p_bytes);
@@ -375,10 +375,6 @@ struct GeometryPool
         return p_id < meshes.size() && mesh_guids[p_id].valid() ? &meshes[p_id] : nullptr;
     }
 
-    const MeshRig* rig(uint32_t p_id) const {
-        return get(p_id) && !mesh_rigs[p_id].joints.empty() ? &mesh_rigs[p_id] : nullptr;
-    }
-
     void posed_box(uint32_t p_id, const mat4* p_skin, uint32_t p_count, vec3& r_min, vec3& r_max) const;
 
     uint32_t skin_vertices(uint32_t p_id) const { return get(p_id) ? mesh_ranges[p_id].skin_vertices : 0u; }
@@ -391,5 +387,20 @@ struct GeometryPool
         return get(p_id) && !mesh_joint_boxes[p_id].empty() ? &mesh_joint_boxes[p_id] : nullptr;
     }
 };
+
+inline void box_transform(const vec3& p_min, const vec3& p_extent, const mat4& p_model, vec3& r_min, vec3& r_max)
+{
+    const vec3 half = p_extent * 0.5f;
+    const vec3 center = vec3(p_model * vec4(p_min + half, 1.0f));
+    vec3 extent(0.0f);
+    for (int r = 0; r < 3; r++) extent[r] = std::abs(p_model[0][r]) * half.x + std::abs(p_model[1][r]) * half.y + std::abs(p_model[2][r]) * half.z;
+    r_min = center - extent;
+    r_max = center + extent;
+}
+
+inline void world_box(const Mesh& p_mesh, const mat4& p_model, vec3& r_min, vec3& r_max)
+{
+    box_transform(p_mesh.pos_min, p_mesh.pos_extent, p_model, r_min, r_max);
+}
 
 }

@@ -31,17 +31,6 @@ void MeshSlotCache::shutdown()
     slot_table.clear();
 }
 
-Error MeshSlotCache::load(const std::filesystem::path& p_mesh_asset)
-{
-    Guid guid;
-    std::vector<Guid> materials;
-    std::vector<std::string> slot_names;
-    if (!mesh_asset_materials(p_mesh_asset, guid, materials, &slot_names)) return Error::FAILED;
-    set(guid, guid, materials);
-    by_guid[guid].slot_names = std::move(slot_names);
-    return Error::OK;
-}
-
 void MeshSlotCache::unload(Guid p_guid)
 {
     if (!by_guid.erase(p_guid)) return;

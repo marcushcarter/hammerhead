@@ -1,5 +1,5 @@
 #include <core/rendering/features/geometry/sdf_feature.h>
-#include <core/base/cpu_profiler.h>
+#include <core/debug/cpu_profiler.h>
 #include <core/rendering/view/render_view.h>
 #include <core/rendering/resources/render_resources.h>
 #include <core/rendering/resources/geometry_pool.h>

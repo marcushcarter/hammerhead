@@ -1,5 +1,5 @@
 #pragma once
-#include <core/base/debug_draw.h>
+#include <core/debug/debug_draw.h>
 #include <core/rendering/features/simulation/particle_batch.h>
 #include <core/rendering/render_graph.h>
 #include <core/rendering/view/entity_cache.h>

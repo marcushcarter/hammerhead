@@ -1,11 +1,10 @@
 #include <editor/assets/content_cooker.h>
-#include <core/assets/human.h>
-#include <editor/assets/builtin_meshes.h>
-#include <editor/assets/human_library.h>
-#include <core/assets/particle.h>
+#include <core/assets/human_asset.h>
+#include <editor/assets/builtin/builtin_meshes.h>
+#include <editor/assets/human/human_library.h>
+#include <core/assets/particle_asset.h>
 #include <core/assets/particle_program.h>
-#include <core/assets/material.h>
-#include <core/assets/locomotion.h>
+#include <core/assets/material_asset.h>
 #include <core/assets/mesh.h>
 #include <core/project/project.h>
 #include <core/scene/scene_file.h>
@@ -52,7 +51,7 @@ void ContentCooker::_cook_mesh_materials(const Project& p_project, const std::fi
 
 void ContentCooker::_cook_file(const Project& p_project, const std::filesystem::path& p_source, AssetType p_type, Result& r_result)
 {
-    Material material;
+    MaterialAsset material;
     Guid guid;
     if (material.load(p_source) == Error::OK) guid = material.guid;
     if (!guid.valid()) {
@@ -62,7 +61,7 @@ void ContentCooker::_cook_file(const Project& p_project, const std::filesystem::
     }
 
     const std::filesystem::path cooked = p_project.content_path(guid);
-    Material current;
+    MaterialAsset current;
     if (!_stale(p_source, cooked, p_type) && current.load_cooked(cooked) == Error::OK) {
         r_result.current++;
         return;
@@ -166,7 +165,6 @@ ContentCooker::Result ContentCooker::cook(const Project& p_project)
         else if (ext == ".material") _cook_file(p_project, it->path(), AssetType::MATERIAL, result);
         else if (ext == SceneFile::EXTENSION) _cook_copy(p_project, it->path(), SceneFile::EXTENSION, result);
         else if (ext == TemplateLibrary::EXTENSION) _cook_copy(p_project, it->path(), TemplateLibrary::EXTENSION, result);
-        else if (ext == LocomotionSet::EXTENSION) _cook_copy(p_project, it->path(), LocomotionSet::EXTENSION, result);
         else if (ext == ParticleAsset::EXTENSION) _cook_particle(p_project, it->path(), result);
         else if (ext == HumanAsset::EXTENSION) _cook_human(p_project, it->path(), result);
     }

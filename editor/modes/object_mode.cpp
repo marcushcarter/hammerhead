@@ -11,7 +11,7 @@ namespace hh {
 
 static bool _simulating(const EditorContext& ctx)
 {
-    return ctx.play && ctx.play->active() && ctx.play->playing() && ctx.play->simulating;
+    return ctx.play && ctx.play->active() && ctx.play->playing();
 }
 
 void ObjectMode::draw_properties(EditorContext& ctx, PropertiesPanel& r_panel)

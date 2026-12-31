@@ -107,7 +107,6 @@ struct TerrainCache
     void clear();
 
     void register_path(Guid p_guid, const std::filesystem::path& p_path);
-    void reload(Guid p_guid, const std::filesystem::path& p_path);
 
     void update(Guid p_terrain, const CameraUniform& p_camera, uint64_t p_frame_number, uint32_t p_slot);
     bool active() const { return frame_active && patch_count > 0; }

@@ -1,7 +1,6 @@
-#include <editor/assets/builtin_shapes.h>
-#include <core/base/cpu_profiler.h>
+#include <editor/assets/builtin/builtin_shapes.h>
+#include <core/debug/cpu_profiler.h>
 #include <editor/application/editor_application.h>
-#include <editor/viewport/viewport_windows.h>
 #include <core/settings/settings_apply.h>
 #include <core/rendering/features/editor/debug_view_list.h>
 #include <core/io/embedded_resource.h>
@@ -108,6 +107,7 @@ Error EditorApplication::on_init()
     _ctx.imgui = &imgui;
     _ctx.git = &git;
     _ctx.renderer = &renderer;
+    _ctx.store = &asset_store;
     renderer.main_view.render_scale = EDITOR_RENDER_SCALE;
     _ctx.project = &project;
     _ctx.scene = &scene;
@@ -128,7 +128,6 @@ Error EditorApplication::on_init()
     _ctx.editor_camera = &editor_camera;
     _ctx.frame_stats = &frame_stats;
     _ctx.settings = &settings;
-    _ctx.profiling = &profiling;
     _ctx.resources = &resources;
     _ctx.imports = &imports;
     _ctx.assets = &assets;
@@ -153,16 +152,8 @@ Error EditorApplication::on_init()
     _ctx.save_all_callback = [this] { save_all(); };
     _ctx.reload_project_callback = [this](std::function<void()> p_op) { reload_project(std::move(p_op)); };
     _ctx.play = &play;
-    play.physics_system.renderer = &renderer;
+    play.physics_system.assets = &asset_store;
     play.physics_system.project = &project;
-    play.camera_system.renderer = &renderer;
-    play.locomotion_system.renderer = &renderer;
-    play.locomotion_system.project = &project;
-    play.look_at_system.renderer = &renderer;
-    play.locomotion_system.locate = [this](Guid p_guid) {
-        const AssetRegistry::Entry* entry = assets.find(p_guid);
-        return entry ? entry->path : std::filesystem::path();
-    };
     _ctx.pie_is_playing = [this] { return play.active(); };
     _ctx.pie_toggle_play = [this] {
         if (play.active()) {
@@ -170,21 +161,15 @@ Error EditorApplication::on_init()
             return;
         }
         _play_start();
-        play.simulating = play.active();
     };
     _ctx.pie_is_paused = [this] { return play.editing(); };
     _ctx.pie_toggle_pause = [this] {
-        if (play.game()) editor_camera.place(play.session.camera);
         play.toggle();
-        _keep_editor_view();
     };
     _ctx.pie_step = [this] { play.step(); };
     _ctx.pie_is_scaled = [this] { return play.scaled; };
     _ctx.pie_toggle_scaled = [this] {
-        const bool back_to_pause = play.scaled && play.scaled_from_pause;
         play.set_scaled(!play.scaled);
-        if (back_to_pause && play.editing()) editor_camera.place(play.session.camera);
-        _keep_editor_view();
     };
     _ctx.run_is_running = [this](const std::filesystem::path& p_root) { return run.is_running_for(p_root); };
     _ctx.run_toggle = [this](const std::filesystem::path& p_root) {
@@ -250,20 +235,11 @@ void EditorApplication::on_simulate(float p_dt)
         play.stop();
         return;
     }
-    Viewport& viewport = workspace.scene.viewport;
     if (workspace.scene_hidden()) {
-        if (viewport.game_captured) {
-            viewport.game_captured = false;
-            viewport.cursor_lock.end();
-        }
-        viewport.game_look = ImVec2(0.0f, 0.0f);
-        play.session.input.clear();
         play.simulated_dt = 0.0f;
         return;
     }
-    play.session.input.read(viewport.game_captured, vec2(viewport.game_look.x, viewport.game_look.y), p_dt);
-    if (play.simulating) play.session.camera = editor_camera.camera;
-    viewport.game_look = ImVec2(0.0f, 0.0f);
+    play.session.camera = editor_camera.camera;
     play.update(p_dt);
 }
 
@@ -277,7 +253,7 @@ void EditorApplication::_apply_game_settings()
 {
     RenderView& view = renderer.main_view;
     settings_apply_view(editor_game_settings(), view);
-    if (!play.game()) view.motion_blur = 0.0f;
+    view.motion_blur = 0.0f;
     const ViewportView* asset_view = workspace.viewed_asset() ? workspace.resource_viewer.view() : nullptr;
     const ViewportView& shown = asset_view ? *asset_view : viewport_view();
     settings_apply_dev(DEBUG_VIEWS[std::clamp(shown.debug_view, 0, DEBUG_VIEW_COUNT - 1)].dev, view);
@@ -335,8 +311,8 @@ void EditorApplication::on_update(float p_dt)
     _update_window_title();
     cpu.zone_end();
 
-    profiling.enabled = workspace.graph_view.visible();
-    cpu.enabled = profiling.enabled;
+    renderer.profiling = workspace.graph_view.visible();
+    cpu.enabled = renderer.profiling;
 
     EditorContext& ctx = _context();
     if (project.loaded()) {
@@ -370,9 +346,7 @@ void EditorApplication::on_update(float p_dt)
         cpu.zone_begin("Thumbnails");
         thumbnails.update(ctx);
         cpu.zone_end();
-        if (!workspace.scene_hidden() && ImGui::Shortcut(ImGuiKey_F8, ImGuiInputFlags_RouteGlobal)) _toggle_possess();
-        if (!workspace.scene_hidden() && play.game() && ImGui::Shortcut(ImGuiKey_Escape, ImGuiInputFlags_RouteGlobal)) _toggle_possess();
-        if (!workspace.scene.viewport.game_captured && ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_S, ImGuiInputFlags_RouteGlobal)) _save_focused();
+        if (ImGui::Shortcut(ImGuiMod_Ctrl | ImGuiKey_S, ImGuiInputFlags_RouteGlobal)) _save_focused();
 
         const uint64_t signature = _documents_hash();
         if (signature != _documents_signature) {
@@ -420,31 +394,16 @@ void EditorApplication::_tick_imports()
         if (c.dst.extension() == ".mesh") {
             std::error_code mat_ec;
             for (auto it = std::filesystem::directory_iterator(c.dst.parent_path(), mat_ec); !mat_ec && it != std::filesystem::directory_iterator(); it.increment(mat_ec)) {
-                if (it->path().extension() == ".material") renderer.resources.materials.load(it->path());
+                if (it->path().extension() == ".material") asset_store.load_source(it->path());
             }
-            renderer.resources.mesh_slots.load(c.dst);
+            asset_store.load_source(c.dst);
         }
         if (c.keep_loaded) continue;
         AssetHeader ah{};
         if (!read_asset_header(c.content_bin, ah)) continue;
-        switch (ah.type) {
-            case AssetType::TEXTURE:
-                renderer.resources.textures.unload(c.guid);
-                renderer.resources.textures.load(c.guid, c.content_bin);
-                if (c.guid == project.settings.window_icon) IconCooker::cook_icon(project);
-                break;
-            case AssetType::MESH:
-                renderer.resources.geometry.unload(c.guid);
-                renderer.resources.geometry.load(c.guid, c.content_bin);
-                renderer.resources.skeletons.load_mesh(c.guid, c.content_bin);
-                break;
-            case AssetType::TERRAIN:
-                renderer.resources.terrain.reload(c.guid, c.content_bin);
-                if (scene.guid == c.guid) scene.terrain.revision++;
-                break;
-            default:
-                break;
-        }
+        asset_store.reload_content(c.content_bin);
+        if (ah.type == AssetType::TEXTURE && c.guid == project.settings.window_icon) IconCooker::cook_icon(project);
+        if (ah.type == AssetType::TERRAIN && scene.guid == c.guid) scene.terrain.revision++;
     }
     ResourceViewerPanel& viewer = workspace.resource_viewer;
     const bool viewer_hit = viewer.document && std::any_of(imports.completed.begin(), imports.completed.end(), [&](const AssetImportTracker::Completed& c) { return c.dst == viewer.path || c.guid == viewer.guid; });
@@ -466,7 +425,6 @@ static void _migrate_extensions(const std::filesystem::path& p_root)
         { ".lmaterial", ".material" },
         { ".lanim", ".anim" },
         { ".ltemplate", ".template" },
-        { ".llocomotion", ".locomotion" },
     };
     std::vector<std::pair<std::filesystem::path, std::filesystem::path>> moves;
     std::error_code ec;
@@ -510,7 +468,7 @@ Error EditorApplication::open_project(const std::filesystem::path& p_root)
         _clear_loading_marker();
     }
     ERR_FAIL_COND_V(err != OK, err);
-    builtin_shapes_prepare(project, renderer);
+    builtin_shapes_prepare(project, asset_store);
     session_project = project.root;
 
     AssetImportTracker::clear_staging(project);
@@ -1007,35 +965,10 @@ EditorContext& EditorApplication::_context()
     return _ctx;
 }
 
-void EditorApplication::_toggle_possess()
-{
-    if (!play.active()) {
-        _play_start();
-        _keep_editor_view();
-        return;
-    }
-    if (play.game()) {
-        editor_camera.place(play.session.camera);
-        play.simulating = true;
-        return;
-    }
-    if (play.editing()) play.toggle();
-    play.simulating = false;
-    _keep_editor_view();
-}
-
-void EditorApplication::_keep_editor_view()
-{
-    if (!play.game()) return;
-    bool game_camera = false;
-    play.runtime.view<CameraComponent>(Exclude<DisabledTag>{}, [&](Entity, const CameraComponent&) { game_camera = true; });
-    if (!game_camera) play.session.camera = editor_camera.camera;
-}
-
 void EditorApplication::update_camera(float p_dt)
 {
     Viewport& viewport = workspace.scene.viewport;
-    if (!play.game()) editor_camera.control(viewport.camera_input, viewport.camera_view_height, p_dt);
+    editor_camera.control(viewport.camera_input, viewport.camera_view_height, p_dt);
     viewport.camera_input = {};
     editor_camera.update();
     _prepare_main_view();
@@ -1056,7 +989,6 @@ const Camera& EditorApplication::active_camera() const
         if (const Camera* c = w->preview_camera()) return *c;
     }
     if (const AssetDocument* asset = workspace.viewed_asset()) return asset->orbit.camera;
-    if (!workspace.scene.active_template() && play.game()) return play.session.camera;
     return editor_camera.camera;
 }
 

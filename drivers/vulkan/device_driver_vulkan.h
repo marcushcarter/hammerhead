@@ -92,6 +92,27 @@ struct DeviceDriverVulkan
     Error _check_device_features();
     Error _check_device_capabilities();
     Error _add_queue_create_info(std::vector<VkDeviceQueueCreateInfo> &r_queue_create_info);
+    struct DeviceFeatures {
+        VkPhysicalDeviceFeatures2 supported_features2{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
+        VkPhysicalDeviceVulkan12Features supported_1_2{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES };
+        VkPhysicalDeviceVulkan11Features supported_1_1{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES };
+        VkPhysicalDeviceVulkan13Features supported_1_3{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES };
+        VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT supported_mutable{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MUTABLE_DESCRIPTOR_TYPE_FEATURES_EXT };
+        VkPhysicalDeviceFaultFeaturesEXT fault_features{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT };
+        VkPhysicalDeviceComputeShaderDerivativesFeaturesKHR derivative_features{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_COMPUTE_SHADER_DERIVATIVES_FEATURES_KHR };
+        VkPhysicalDeviceMeshShaderFeaturesEXT mesh_features{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT };
+        VkPhysicalDeviceVulkan13Features features_1_3{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES };
+        VkPhysicalDeviceVulkan12Features features_1_2{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES };
+        VkPhysicalDeviceVulkan11Features features_1_1{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES };
+        VkPhysicalDeviceMutableDescriptorTypeFeaturesEXT mutable_features{ VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MUTABLE_DESCRIPTOR_TYPE_FEATURES_EXT };
+        bool mutable_ext = false;
+    };
+
+    void _query_features(DeviceFeatures& r_features) const;
+    Error _require_features(const DeviceFeatures& p_features) const;
+    void* _enable_features(DeviceFeatures& r_features);
+    void _load_mesh_functions();
+    void _load_timestamp_calibration();
     Error _initialize_device(const std::vector<VkDeviceQueueCreateInfo> &p_queue_create_info);
     Error _initialize_allocator();
 

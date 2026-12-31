@@ -29,7 +29,6 @@ layout(push_constant) uniform Push {
     float px_per_unit;
     uint late;
     uint ref_capacity;
-    float player_lod_density;
 } pc;
 
 shared uint s_absent;
@@ -58,15 +57,14 @@ void main() {
     const float scale = transform_max_scale(model);
     const bool skinned = instance.skin_id != SKIN_NONE;
     const bool streamed = (mesh.flags & MESH_FLAG_STREAMED) != 0u;
-    const float density = (instance.flags & INSTANCE_FLAG_PLAYER) != 0u && pc.player_lod_density > 0.0 ? pc.player_lod_density : 0.0;
     const vec3 cam = pc.camera.position.xyz;
 
-    const uint need = lod_pick(pc.geometry, mesh, model, scale, cam, pc.px_per_unit, density, LOD_THRESHOLD_PX);
+    const uint need = lod_pick(pc.geometry, mesh, model, scale, cam, pc.px_per_unit, 0.0, LOD_THRESHOLD_PX);
     uint draw = need;
     SkinCacheBuffer skin_cache = pc.camera.skin_cache;
     const uint skinned_lod = skinned ? skin_cached_lod(skin_cache, pc.camera.skins.data[instance.skin_id]) : SKIN_SLOT_NONE;
     if (streamed) {
-        const uint want = lod_pick(pc.geometry, mesh, model, scale, cam, pc.px_per_unit, density, LOD_PREFETCH_PX);
+        const uint want = lod_pick(pc.geometry, mesh, model, scale, cam, pc.px_per_unit, 0.0, LOD_PREFETCH_PX);
         const vec3 center = (model * vec4(mesh.bounds_sphere.xyz, 1.0)).xyz;
         const float priority = mesh.bounds_sphere.w * scale * pc.px_per_unit / max(length(center - cam), 1e-3);
         const MeshLod want_lod = pc.geometry.lods.data[mesh.lod_base + want];

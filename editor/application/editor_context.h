@@ -10,6 +10,7 @@ namespace hh {
 namespace drivers { struct ImGuiDriver; }
 namespace drivers { struct GitDriver; }
 struct Renderer;
+struct AssetStore;
 struct Project;
 struct Scene;
 struct EditorPlay;
@@ -20,7 +21,6 @@ struct DocumentManager;
 struct EditorSelection;
 struct EditorMode;
 struct EditorRenderPath;
-struct ProfilingSettings;
 struct EditorSettings;
 struct EditorResources;
 struct AssetImportTracker;
@@ -46,6 +46,7 @@ struct EditorContext
     drivers::GitDriver* git = nullptr;
 
     Renderer* renderer = nullptr;
+    AssetStore* store = nullptr;
     Project* project = nullptr;
     Scene* scene = nullptr;
     Scene* main_scene = nullptr;
@@ -62,7 +63,6 @@ struct EditorContext
 
     EditorRenderPath* render_path = nullptr;
     EditorSettings* settings = nullptr;
-    ProfilingSettings* profiling = nullptr;
     EditorResources* resources = nullptr;
     AssetImportTracker* imports = nullptr;
     AssetRegistry* assets = nullptr;

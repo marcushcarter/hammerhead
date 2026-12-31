@@ -2,7 +2,7 @@
 #include <core/assets/asset_common.h>
 #include <core/assets/texture.h>
 #include <core/base/color.h>
-#include <core/base/jobs.h>
+#include <core/threading/jobs.h>
 #include <core/io/file_io.h>
 #include <core/io/image_io.h>
 #include <core/project/project.h>

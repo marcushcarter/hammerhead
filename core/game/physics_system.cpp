@@ -1,10 +1,10 @@
 #include <core/game/physics_system.h>
-#include <core/base/cpu_profiler.h>
-#include <core/physics/collision_preview.h>
+#include <core/debug/cpu_profiler.h>
+#include <core/physics/collision_mesh_cache.h>
 #include <core/base/console.h>
 #include <core/base/hash.h>
 #include <core/project/project.h>
-#include <core/rendering/renderer.h>
+#include <core/assets/asset_store.h>
 #include <glm/gtc/matrix_transform.hpp>
 #include <cstring>
 #include <vector>
@@ -55,11 +55,10 @@ void PhysicsSystem::decompose(const mat4& p_world, vec3& r_position, quat& r_rot
 
 Guid PhysicsSystem::_model_mesh(const Scene& p_world, Entity p_entity) const
 {
-    if (!renderer) return {};
+    if (!assets) return {};
     const MeshInstanceComponent* model = p_world.try_get<MeshInstanceComponent>(p_entity);
     if (!model) return {};
-    const uint32_t mesh_index = renderer->resources.mesh_slots.mesh_index(model->mesh);
-    return renderer->resources.geometry.get(mesh_index) ? renderer->resources.geometry.mesh_guids[mesh_index] : Guid{};
+    return assets->model_mesh_guid(model->mesh);
 }
 
 bool PhysicsSystem::_build(const Scene& p_world, Entity p_entity, const CollisionComponent& p_collision, const mat4& p_matrix, Body& r_body)
@@ -140,7 +139,7 @@ void PhysicsSystem::_clear()
 
 void PhysicsSystem::_sync(Scene& r_world, float p_dt)
 {
-    const uint64_t static_key = hash_combine(hash_combine(r_world.static_version, renderer ? renderer->resources.geometry.version : 0), renderer ? renderer->resources.mesh_slots.version : 0);
+    const uint64_t static_key = hash_combine(hash_combine(r_world.static_version, assets ? assets->mesh_version : 0), assets ? assets->model_version : 0);
     const bool full = !_static_synced || static_key != _static_key;
     for (auto& [k, b] : bodies) b.seen = b.tagged_static && !full;
 
@@ -236,10 +235,10 @@ bool PhysicsSystem::_bounds(const Scene& p_world, Entity p_entity, const Collisi
         if (reach > 0.0f) r_radius = reach * scale;
         return true;
     }
-    if (!renderer) return true;
+    if (!assets) return true;
     const MeshInstanceComponent* model = p_world.try_get<MeshInstanceComponent>(p_entity);
     if (!model) return true;
-    const Mesh* mesh = renderer->resources.geometry.get(renderer->resources.mesh_slots.mesh_index(model->mesh));
+    const MeshInfo* mesh = assets->model_mesh(model->mesh);
     if (!mesh) return false;
     r_center = vec3(p_matrix * vec4(vec3(mesh->bounds_sphere), 1.0f));
     r_radius = mesh->bounds_sphere.w * scale;
@@ -362,9 +361,6 @@ void PhysicsSystem::_sync_terrain(GameSession& r_session)
     const std::filesystem::path terrain_path = terrain_guid.valid() && project ? project->content_path(terrain_guid) : std::filesystem::path();
     _anchors.clear();
     _anchors.push_back(r_session.camera.position);
-    world.view<TransformComponent, MovementComponent>([&](Entity p_entity, const TransformComponent&, const MovementComponent&) {
-        _anchors.push_back(vec3(world.world_matrix(p_entity)[3]));
-    });
     terrain.update(physics, terrain_guid, terrain_path, world.terrain.revision, _anchors);
 }
 
@@ -375,15 +371,6 @@ void PhysicsSystem::update(GameSession& r_session, float p_dt)
     const vec3 gravity(0.0f, -world.physics.gravity, 0.0f);
     if (physics.gravity() != gravity) physics.set_gravity(gravity);
     _view = relevance_view(r_session.camera);
-    focus = r_session.camera.position;
-    bool player = false;
-    world.view<TransformComponent>(Exclude<DisabledTag>{}, [&](Entity p_entity, const TransformComponent&) {
-        if (!character_is_player(world, p_entity)) return;
-        const vec3 p = vec3(world.world_matrix(p_entity)[3]);
-        if (!player) focus = p;
-        player = true;
-        if (_view.count < RelevanceView::MAX_POINTS) _view.add(p);
-    });
     CpuProfiler& cpu = cpu_profiler();
     cpu.zone_begin("Sync Bodies");
     _sync(world, p_dt);

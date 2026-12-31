@@ -1,6 +1,7 @@
 #pragma once
 #include <core/animation/face_animator.h>
 #include <core/assets/mesh.h>
+#include <core/assets/skeleton.h>
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 #include <array>

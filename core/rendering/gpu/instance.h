@@ -10,7 +10,6 @@ static constexpr uint32_t MAX_INSTANCES = 64u * 1024;
 static constexpr uint32_t MAX_MESHLET_REFS = (1u << 22) - 1;
 
 static constexpr uint32_t SKIN_NONE = 0xFFFFFFFFu;
-static constexpr uint32_t INSTANCE_FLAG_PLAYER = 1u << 0;
 static constexpr uint32_t INSTANCE_FLAG_TERRAIN_MESH = 1u << 1;
 
 struct Instance
