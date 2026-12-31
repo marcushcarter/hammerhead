@@ -1,11 +1,13 @@
 #pragma once
 #include <drivers/vulkan/device_driver_vulkan.h>
 #include <core/base/error.h>
-#include <windows.h>
 #include <atomic>
 #include <chrono>
+#include <future>
 #include <thread>
 #include <vector>
+
+struct SDL_AudioStream;
 
 namespace hh {
 
@@ -79,7 +81,8 @@ struct SplashScreen
     bool failed = false;
     bool ending = false;
     float ending_time = 0.0f;
-    HANDLE timer = nullptr;
+    std::future<SDL_AudioStream*> sound_job;
+    SDL_AudioStream* sound = nullptr;
     Clock::time_point last;
     Clock::time_point next_frame;
     float time = 0.0f;

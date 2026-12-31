@@ -31,5 +31,7 @@ PUBLIC
 )
 
 if(WIN32)
-    target_link_libraries(app_drivers PUBLIC dwmapi winmm dxgi comctl32)
+    target_link_libraries(app_drivers PUBLIC dwmapi dxgi comctl32)
+else()
+    target_link_libraries(app_drivers PUBLIC glm)
 endif()

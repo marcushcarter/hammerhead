@@ -1,23 +1,9 @@
 #include <core/rendering/resources/mesh_page_reader.h>
-#include <windows.h>
+#include <core/io/file_reader.h>
 #include <algorithm>
 #include <thread>
 
 namespace hh {
-
-static HANDLE _open_shared(const std::filesystem::path& p_path)
-{
-    return CreateFileW(p_path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
-}
-
-static bool _read_at(HANDLE p_file, uint64_t p_offset, void* r_data, uint32_t p_size)
-{
-    OVERLAPPED ov{};
-    ov.Offset = (DWORD)(p_offset & 0xFFFFFFFFull);
-    ov.OffsetHigh = (DWORD)(p_offset >> 32);
-    DWORD read = 0;
-    return ReadFile(p_file, r_data, p_size, &read, &ov) && read == p_size;
-}
 
 void MeshPageReader::start()
 {
@@ -108,17 +94,16 @@ void MeshPageReader::_run()
 {
     std::vector<uint8_t> blob;
     std::vector<Request> batch;
-    HANDLE file = INVALID_HANDLE_VALUE;
+    FileReader file;
     std::shared_ptr<const Source> open_source;
 
     for (;;) {
         batch.clear();
         {
             std::unique_lock<std::mutex> lock(mutex);
-            if (pending.empty() && file != INVALID_HANDLE_VALUE) {
+            if (pending.empty() && file.is_open()) {
                 lock.unlock();
-                CloseHandle(file);
-                file = INVALID_HANDLE_VALUE;
+                file.close();
                 open_source.reset();
                 lock.lock();
             }
@@ -139,16 +124,14 @@ void MeshPageReader::_run()
         }
 
         if (open_source != source) {
-            if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
-            file = _open_shared(src.path);
-            open_source = file != INVALID_HANDLE_VALUE ? source : nullptr;
+            open_source = file.open(src.path) ? source : nullptr;
         }
         const char* read_error = nullptr;
-        if (file == INVALID_HANDLE_VALUE) {
+        if (!file.is_open()) {
             read_error = "cannot open";
         } else {
             blob.resize((size_t)(end - start));
-            if (!_read_at(file, start, blob.data(), (uint32_t)(end - start))) read_error = "read failed";
+            if (!file.read(start, blob.data(), blob.size())) read_error = "read failed";
         }
 
         std::vector<Result> results(batch.size());
@@ -170,8 +153,6 @@ void MeshPageReader::_run()
         std::lock_guard<std::mutex> lock(mutex);
         for (Result& res : results) finished.push_back(std::move(res));
     }
-
-    if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
 }
 
 }

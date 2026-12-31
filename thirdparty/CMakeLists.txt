@@ -1,5 +1,9 @@
 set(ENGINE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")
-set(CMAKE_CXX_FLAGS_DEBUG "/O2 /Ob2 /Oi")
+if(MSVC)
+    set(CMAKE_CXX_FLAGS_DEBUG "/O2 /Ob2 /Oi")
+else()
+    set(CMAKE_CXX_FLAGS_DEBUG "-g -O2")
+endif()
 
 add_library(stb INTERFACE)
 target_include_directories(stb INTERFACE stb)
@@ -16,7 +20,7 @@ set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
 set(SDL_TESTS OFF CACHE BOOL "" FORCE)
 set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(SDL_INSTALL OFF CACHE BOOL "" FORCE)
-set(SDL_AUDIO OFF CACHE BOOL "" FORCE)
+set(SDL_AUDIO ON CACHE BOOL "" FORCE)
 set(SDL_GPU OFF CACHE BOOL "" FORCE)
 set(SDL_RENDER OFF CACHE BOOL "" FORCE)
 set(SDL_CAMERA OFF CACHE BOOL "" FORCE)
@@ -54,7 +58,7 @@ add_library(bc7enc STATIC
     bc7enc_rdo/lodepng.cpp
 )
 target_include_directories(bc7enc PUBLIC bc7enc_rdo)
-target_compile_options(bc7enc PRIVATE /W1)
+target_compile_options(bc7enc PRIVATE $<IF:$<CXX_COMPILER_ID:MSVC>,/W1,SHELL:-include cstdint>)
 
 set(ASSIMP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(ASSIMP_BUILD_SAMPLES OFF CACHE BOOL "" FORCE)
@@ -86,7 +90,7 @@ add_subdirectory(jolt/Build)
 add_library(ufbx STATIC ufbx/ufbx.c)
 set_source_files_properties(ufbx/ufbx.c PROPERTIES LANGUAGE CXX)
 target_include_directories(ufbx PUBLIC ufbx)
-target_compile_options(ufbx PRIVATE /TP /W1)
+target_compile_options(ufbx PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/TP /W1>)
 
 add_library(upscaler_sdks INTERFACE)
 target_include_directories(upscaler_sdks SYSTEM INTERFACE
@@ -95,3 +99,7 @@ target_include_directories(upscaler_sdks SYSTEM INTERFACE
     fidelityfx/api/include
     fidelityfx/upscalers/include
 )
+
+if(NOT MSVC)
+    set_target_properties(stb glm imgui IconFontCppHeaders toml bc7enc assimp meshoptimizer Jolt ufbx PROPERTIES SYSTEM ON)
+endif()

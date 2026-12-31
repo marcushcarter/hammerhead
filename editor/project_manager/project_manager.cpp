@@ -20,7 +20,6 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
-#include <ctime>
 #include <fstream>
 #include <numbers>
 
@@ -108,17 +107,11 @@ void ProjectManager::add_recent(const std::filesystem::path& p_root, std::string
         }
     }
 
-    std::time_t t = std::time(nullptr);
-    std::tm tm{};
-    localtime_s(&tm, &t);
-    char buf[32];
-    std::strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M", &tm);
-
     Entry e;
     e.name = std::string(p_name);
     e.path = p_root;
     e.favorite = was_fav;
-    e.last_opened = buf;
+    e.last_opened = local_time_text("%Y-%m-%d %H:%M");
     recent.insert(recent.begin(), std::move(e));
     save_recents();
 }

@@ -11,7 +11,7 @@ Error PresentFeature::create_resources()
     present_pass.category = PASS_CATEGORY_PRESENT;
     present_pass.setup = [this](RenderGraph::Builder& b) {
         _read = source && b.graph->image_resource(source) ? source : "DisplayColor";
-        b.color_attachment("Backbuffer", VK_ATTACHMENT_LOAD_OP_CLEAR, { { 0.1f, 0.1f, 0.1f, 1.0f } });
+        b.color_attachment("Backbuffer", VK_ATTACHMENT_LOAD_OP_CLEAR, { .color = { .float32 = { 0.1f, 0.1f, 0.1f, 1.0f } } });
         b.read_image(_read, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
     };
     present_pass.execute = [this](RenderGraph::CommandList& cl) {

@@ -1,29 +1,23 @@
 #include <core/application/launch_args.h>
-#include <windows.h>
-#include <shellapi.h>
-#include <cwchar>
 
 namespace hh {
 
-LaunchArgs LaunchArgs::parse_command_line()
+LaunchArgs& launch_args()
 {
-    LaunchArgs args;
+    static LaunchArgs instance;
+    return instance;
+}
 
-    int argc = 0;
-    wchar_t** argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-    if (!argv) return args;
-
-    for (int i = 1; i < argc; i++) {
-        const wchar_t* a = argv[i];
-        if (std::wcscmp(a, L"--game") == 0) args.game = true;
-        else if (std::wcscmp(a, L"--pie") == 0) args.pie = true;
-        else if (std::wcscmp(a, L"--debug") == 0) args.debug = true;
-        else if (std::wcscmp(a, L"--project") == 0 && i + 1 < argc) args.project = argv[++i];
-        else if (std::wcscmp(a, L"--world") == 0 && i + 1 < argc) args.world = argv[++i];
+void LaunchArgs::parse(const std::vector<std::filesystem::path>& p_args)
+{
+    for (size_t i = 1; i < p_args.size(); i++) {
+        const std::filesystem::path& a = p_args[i];
+        if (a == "--game") game = true;
+        else if (a == "--pie") pie = true;
+        else if (a == "--debug") debug = true;
+        else if (a == "--project" && i + 1 < p_args.size()) project = p_args[++i];
+        else if (a == "--world" && i + 1 < p_args.size()) world = p_args[++i];
     }
-
-    LocalFree(argv);
-    return args;
 }
 
 }

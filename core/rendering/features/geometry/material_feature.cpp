@@ -17,7 +17,7 @@ void MaterialFeature::_create_material_resolve_pass()
     material_resolve_pass.name = "MaterialResolve";
     material_resolve_pass.category = PASS_CATEGORY_MATERIAL;
     material_resolve_pass.never_cull = true;
-    material_resolve_pass.setup = [this](RenderGraph::Builder& b) {
+    material_resolve_pass.setup = [](RenderGraph::Builder& b) {
         drivers::DeviceDriverVulkan::ImageCreateInfo normal_ci{};
         normal_ci.name = "G_Normal";
         normal_ci.format = VK_FORMAT_R16G16_UNORM;

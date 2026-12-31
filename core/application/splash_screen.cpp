@@ -1,7 +1,8 @@
 #include <core/application/splash_screen.h>
 #include <core/io/embedded_resource.h>
+#include <core/threading/thread.h>
 #include <glm/gtc/packing.hpp>
-#include <mmsystem.h>
+#include <SDL3/SDL.h>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -46,11 +47,7 @@ static float _random(int p_index, int p_key)
 
 void SplashScreen::_sleep(float p_seconds)
 {
-    if (p_seconds <= 0.0f) return;
-    LARGE_INTEGER due;
-    due.QuadPart = -(LONGLONG)(p_seconds * 1e7f);
-    if (timer && SetWaitableTimerEx(timer, &due, 0, nullptr, nullptr, nullptr, 0)) WaitForSingleObject(timer, INFINITE);
-    else Sleep((DWORD)(p_seconds * 1000.0f) + 1);
+    if (p_seconds > 0.0f) SDL_DelayPrecise((uint64_t)((double)p_seconds * SDL_NS_PER_SECOND));
 }
 
 void SplashScreen::_advance()
@@ -75,23 +72,42 @@ void SplashScreen::_frame()
     if (failed || (ending && ending_time >= FADE_SECONDS + PAUSE_SECONDS)) finished = true;
 }
 
+static SDL_AudioStream* _open_sound()
+{
+    const EmbeddedResource::Blob blob = EmbeddedResource::load(L"SPLASH_SOUND_WAV");
+    SDL_AudioSpec spec{};
+    uint8_t* samples = nullptr;
+    uint32_t size = 0;
+    if (!blob || !SDL_LoadWAV_IO(SDL_IOFromConstMem(blob.data, blob.size), true, &spec, &samples, &size)) return nullptr;
+    SDL_AudioStream* stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
+    if (stream) {
+        SDL_PutAudioStreamData(stream, samples, (int)size);
+        SDL_FlushAudioStream(stream);
+    } else {
+        log_write("Splash: no sound (%s).", SDL_GetError());
+    }
+    SDL_free(samples);
+    return stream;
+}
+
 void SplashScreen::_update_sound()
 {
     const bool wanted = !muted;
     if (wanted == sounding) return;
     sounding = wanted;
-    if (!wanted) {
-        PlaySoundW(nullptr, nullptr, 0);
+    if (sound_job.valid()) sound = sound_job.get();
+    if (wanted) {
+        if (sound) SDL_ResumeAudioStreamDevice(sound);
         return;
     }
-    const EmbeddedResource::Blob blob = EmbeddedResource::load(L"SPLASH_SOUND_WAV");
-    if (blob) PlaySoundW(static_cast<LPCWSTR>(blob.data), nullptr, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
+    SDL_DestroyAudioStream(sound);
+    sound = nullptr;
 }
 
 void SplashScreen::_run()
 {
-    SetThreadDescription(GetCurrentThread(), L"Splash");
-    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+    thread_set_name("Splash");
+    thread_set_high_priority();
     _update_sound();
     last = next_frame = Clock::now();
     while (!quit) {
@@ -516,7 +532,8 @@ void SplashScreen::open()
     if (active) return;
     active = true;
     last = next_frame = Clock::now();
-    timer = CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+    if (SDL_InitSubSystem(SDL_INIT_AUDIO)) sound_job = std::async(std::launch::async, _open_sound);
+    else log_write("Splash: no sound (%s).", SDL_GetError());
 }
 
 Error SplashScreen::attach(drivers::DeviceDriverVulkan& r_dd)
@@ -545,10 +562,13 @@ void SplashScreen::stop_thread()
 
 void SplashScreen::close()
 {
+    if (!active) return;
     stop_thread();
     _free_resources();
-    if (timer) CloseHandle(timer);
-    timer = nullptr;
+    if (sound_job.valid()) sound = sound_job.get();
+    SDL_DestroyAudioStream(sound);
+    sound = nullptr;
+    SDL_QuitSubSystem(SDL_INIT_AUDIO);
     active = false;
 }
 

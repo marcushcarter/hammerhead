@@ -24,18 +24,17 @@ set(APP_CONSOLE_MAIN ${CMAKE_CURRENT_SOURCE_DIR}/console_main.cpp)
 
 set(APP_RUNTIME_DIR ${CMAKE_BINARY_DIR}/runtime)
 set(APP_RUNTIME_EXE ${APP_RUNTIME_DIR}/hammerhead_runtime.exe)
-set(APP_RUNTIME_RC ${CMAKE_BINARY_DIR}/generated/embedded_runtime.rc)
 
 set_source_files_properties(hammerhead.rc hammerhead_runtime.rc PROPERTIES OBJECT_DEPENDS ${APP_ICON_ICO})
-set_source_files_properties(${APP_SHADERS_RC} PROPERTIES OBJECT_DEPENDS "${APP_SHADER_FILES}")
 set_source_files_properties(hammerhead_console.rc PROPERTIES OBJECT_DEPENDS ${APP_CONSOLE_ICON_ICO})
 
 # RUNTIME
 add_executable(hammerhead_runtime WIN32
     hammerhead_runtime.rc
-    ${APP_SHARED_ASSETS}
     ${APP_MAIN}
 )
+app_embed(hammerhead_runtime shaders ${APP_SHADER_EMBEDS})
+app_embed(hammerhead_runtime assets_shared ${APP_SHARED_EMBEDS})
 target_link_libraries(hammerhead_runtime PRIVATE app_core app_game)
 add_dependencies(hammerhead_runtime app_shaders)
 target_compile_definitions(hammerhead_runtime PRIVATE APP_GAME)
@@ -48,15 +47,14 @@ app_common_target(hammerhead_runtime)
 app_copy_upscaler_dlls(hammerhead_runtime)
 
 # EDITOR
-file(WRITE ${APP_RUNTIME_RC} "APP_RUNTIME RCDATA \"${APP_RUNTIME_EXE}\"\n")
-set_source_files_properties(${APP_RUNTIME_RC} PROPERTIES OBJECT_DEPENDS ${APP_RUNTIME_EXE})
 add_executable(hammerhead WIN32
     hammerhead.rc
-    ${APP_SHARED_ASSETS}
-    ${APP_EDITOR_ASSETS}
-    ${APP_RUNTIME_RC}
     ${APP_MAIN}
 )
+app_embed(hammerhead shaders ${APP_SHADER_EMBEDS})
+app_embed(hammerhead assets_shared ${APP_SHARED_EMBEDS})
+app_embed(hammerhead assets_editor ${APP_EDITOR_EMBEDS})
+app_embed(hammerhead runtime "APP_RUNTIME=${APP_RUNTIME_EXE}")
 target_link_libraries(hammerhead PRIVATE app_core app_editor app_game)
 target_compile_definitions(hammerhead PRIVATE APP_EDITOR APP_DEV_TOOLS)
 add_dependencies(hammerhead hammerhead_runtime app_shaders)

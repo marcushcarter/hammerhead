@@ -363,8 +363,8 @@ Error TextureCooker::_cook(const Job& p_job)
 uint64_t TextureCooker::cost(const std::filesystem::path& p_src, const CookSettings& p_settings)
 {
     int w = 0, h = 0, c = 0;
-    FILE* f = nullptr;
-    if (_wfopen_s(&f, p_src.wstring().c_str(), L"rb") != 0 || !f) return 1;
+    FILE* f = open_file(p_src, "rb");
+    if (!f) return 1;
     const bool ok = stbi_info_from_file(f, &w, &h, &c) != 0;
     std::fclose(f);
     if (!ok || w <= 0 || h <= 0) return 1;

@@ -6,6 +6,7 @@
 #include <vk/ffx_api_vk.h>
 #include <ffx_upscale.h>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <type_traits>
 
@@ -19,8 +20,11 @@ static bool _parse_version(const char* p_name, int& r_major, int& r_rank)
 {
     if (!p_name) return false;
     const char* digits = std::strpbrk(p_name, "0123456789");
-    int minor = 0, patch = 0;
-    if (!digits || sscanf_s(digits, "%d.%d.%d", &r_major, &minor, &patch) < 1) return false;
+    if (!digits) return false;
+    char* at = nullptr;
+    r_major = (int)std::strtol(digits, &at, 10);
+    const int minor = *at == '.' ? (int)std::strtol(at + 1, &at, 10) : 0;
+    const int patch = *at == '.' ? (int)std::strtol(at + 1, &at, 10) : 0;
     r_rank = minor * 10000 + patch + 1;
     return true;
 }

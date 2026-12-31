@@ -31,7 +31,7 @@
 #include <cstdio>
 #include <fstream>
 #include <sstream>
-#include <windows.h>
+#include <SDL3/SDL_stdinc.h>
 
 namespace hh {
 
@@ -79,10 +79,9 @@ Error EditorApplication::on_init()
         fa_cfg.FontDataOwnedByAtlas = false;
         io.Fonts->AddFontFromMemoryTTF((void*)fa.data, (int)fa.size, ui_style().font.icon_size, &fa_cfg, fa_ranges);
 
-        wchar_t windows[MAX_PATH] = {};
-        GetWindowsDirectoryW(windows, MAX_PATH);
+        const char* windows = SDL_getenv("SystemRoot");
         std::error_code ec;
-        const std::filesystem::path mono = std::filesystem::path(windows) / "Fonts" / "consola.ttf";
+        const std::filesystem::path mono = std::filesystem::path(windows ? windows : "") / "Fonts" / "consola.ttf";
         ImFontConfig mono_cfg;
         mono_cfg.PixelSnapH = true;
         if (std::filesystem::exists(mono, ec)) ui_style().font.mono = io.Fonts->AddFontFromFileTTF(mono.string().c_str(), ui_style().font.size, &mono_cfg);

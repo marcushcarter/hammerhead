@@ -1,15 +1,16 @@
 #include <drivers/upscalers/upscaler_sdks.h>
 #include <drivers/upscalers/upscaler_internal.h>
 #include <core/base/error.h>
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
+#ifdef _WIN32
 #include <windows.h>
+#endif
 #include <sl.h>
 #include <sl_helpers_vk.h>
 #include <sl_dlss.h>
 #include <sl_dlss_g.h>
+#ifdef _WIN32
 #include <sl_security.h>
+#endif
 #include <algorithm>
 #include <cstddef>
 
@@ -26,21 +27,24 @@ static void _sl_log(sl::LogType p_type, const char* p_message)
 /**** LOAD *****/
 /***************/
 
-void UpscalerSdks::_load_streamline(const std::wstring& p_dir)
+void UpscalerSdks::_load_streamline(const std::filesystem::path& p_dir)
 {
-    const std::wstring path = p_dir + L"sl.interposer.dll";
-    if (!_file_exists(path)) return;
+    const std::filesystem::path path = p_dir / "sl.interposer.dll";
+    std::error_code ec;
+    if (!std::filesystem::exists(path, ec)) return;
+#ifdef _WIN32
     if (!sl::security::verifyEmbeddedSignature(path.c_str())) {
         log_write("Streamline: sl.interposer.dll failed the signature check, NVIDIA features disabled.");
         return;
     }
-    sl_module = _load(p_dir, L"sl.interposer.dll");
+#endif
+    sl_module = _load(path);
     auto init = _proc<PFun_slInit>(sl_module, "slInit");
     auto requirements = _proc<PFun_slGetFeatureRequirements>(sl_module, "slGetFeatureRequirements");
     if (!init || !requirements) return;
 
     static const sl::Feature FEATURES[] = { sl::kFeatureDLSS, sl::kFeatureDLSS_RR, sl::kFeatureDLSS_G, sl::kFeatureReflex, sl::kFeaturePCL };
-    sl_plugin_dir = p_dir;
+    sl_plugin_dir = p_dir.wstring();
     const wchar_t* plugin_dirs[] = { sl_plugin_dir.c_str() };
 
     sl::Preferences pref{};

@@ -12,6 +12,11 @@ struct Project;
 struct ProjectExporter
 {
     static constexpr const wchar_t* RUNTIME_RESOURCE = L"APP_RUNTIME";
+#ifdef _WIN32
+    static constexpr const char* EXE_SUFFIX = ".exe";
+#else
+    static constexpr const char* EXE_SUFFIX = "";
+#endif
     static constexpr uint32_t ICON_GROUP_ID = 1;
     static constexpr uint32_t ICON_UPDATE_ATTEMPTS = 3;
     static constexpr uint32_t ICON_RETRY_MS = 100;

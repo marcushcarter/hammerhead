@@ -1,4 +1,5 @@
 #include <windows.h>
+#include <shellapi.h>
 #include <core/application/application.h>
 #include <core/application/launch_args.h>
 #include <game/application/game_application.h>
@@ -48,13 +49,23 @@ static std::unique_ptr<hh::Application> _create_application(const hh::LaunchArgs
     return game;
 }
 
+static void _parse_launch_args()
+{
+    int count = 0;
+    wchar_t** args = CommandLineToArgvW(GetCommandLineW(), &count);
+    if (!args) return;
+    hh::launch_args().parse({ args, args + count });
+    LocalFree(args);
+}
+
 static int _run_app()
 {
     hh::ApplicationCreateInfo info;
     info.width = 1280;
     info.height = 720;
 
-    const hh::LaunchArgs args = hh::LaunchArgs::parse_command_line();
+    _parse_launch_args();
+    const hh::LaunchArgs& args = hh::launch_args();
     info.debug = args.debug;
 
     auto app = _create_application(args, info);

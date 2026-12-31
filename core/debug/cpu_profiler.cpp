@@ -1,5 +1,5 @@
 #include <core/debug/cpu_profiler.h>
-#include <windows.h>
+#include <SDL3/SDL_timer.h>
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -16,17 +16,14 @@ CpuProfiler& cpu_profiler()
 
 int64_t CpuProfiler::now()
 {
-    LARGE_INTEGER t;
-    QueryPerformanceCounter(&t);
-    return t.QuadPart;
+    return (int64_t)SDL_GetPerformanceCounter();
 }
 
 void CpuProfiler::initialize()
 {
-    LARGE_INTEGER freq;
-    QueryPerformanceFrequency(&freq);
-    ticks_to_ms = 1000.0 / (double)freq.QuadPart;
-    ticks_per_ns = (double)freq.QuadPart / 1.0e9;
+    const double frequency = (double)SDL_GetPerformanceFrequency();
+    ticks_to_ms = 1000.0 / frequency;
+    ticks_per_ns = frequency / 1.0e9;
 
     zones.reserve(8192);
 

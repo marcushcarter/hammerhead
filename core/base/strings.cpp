@@ -3,6 +3,7 @@
 #include <cctype>
 #include <cstdarg>
 #include <cstdio>
+#include <ctime>
 
 namespace hh {
 
@@ -54,6 +55,19 @@ const char* fmt_count(uint64_t p_value)
     }
     buf[o] = '\0';
     return buf;
+}
+
+std::string local_time_text(const char* p_format)
+{
+    const std::time_t now = std::time(nullptr);
+    std::tm local{};
+#ifdef _WIN32
+    localtime_s(&local, &now);
+#else
+    localtime_r(&now, &local);
+#endif
+    char text[64];
+    return std::string(text, std::strftime(text, sizeof(text), p_format, &local));
 }
 
 }

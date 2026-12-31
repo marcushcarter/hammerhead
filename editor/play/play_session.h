@@ -3,6 +3,8 @@
 #include <filesystem>
 #include <cstdint>
 
+struct SDL_Process;
+
 namespace hh {
 
 struct PlaySession
@@ -10,8 +12,7 @@ struct PlaySession
     static constexpr uint32_t STOP_TIMEOUT_MS = 3000;
 
     void* job = nullptr;
-    void* process = nullptr;
-    uint32_t process_id = 0;
+    SDL_Process* process = nullptr;
 
     bool running = false;
     bool stopping = false;
@@ -19,13 +20,13 @@ struct PlaySession
     uint64_t stop_deadline_ms = 0;
 
     bool last_crashed = false;
-    uint32_t last_exit_code = 0;
+    int last_exit_code = 0;
 
     std::filesystem::path root;
     std::filesystem::path pending_root;
 
-    void _close_handles();
-    void _on_exit();
+    void _on_exit(int p_code);
+    void _tie_to_editor(uint32_t p_process_id);
     static std::filesystem::path _normalize_root(const std::filesystem::path& p_project_root);
 
     Error initialize();

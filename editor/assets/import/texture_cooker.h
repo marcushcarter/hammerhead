@@ -11,6 +11,18 @@ struct EditorContext;
 
 TextureUsage texture_usage_guess(const std::filesystem::path& p_src);
 
+struct TextureCookSettings
+{
+    TextureUsage usage = TextureUsage::COLOR;
+    TextureQuality quality = TextureQuality::BEST;
+    bool generate_mips = true;
+    uint32_t max_size = 0;
+    bool flip_green = false;
+    float alpha_cutoff = 0.0f;
+    float rdo_lambda = 0.0f;
+    int32_t source_channel = -1;
+};
+
 struct TextureCooker
 {
     static constexpr float LOAD_SHARE = 0.08f;
@@ -18,16 +30,7 @@ struct TextureCooker
     static constexpr float ENCODE_END = 0.97f;
     static constexpr uint32_t ENCODE_STRIP_ROWS = 128;
 
-    struct CookSettings {
-        TextureUsage usage = TextureUsage::COLOR;
-        TextureQuality quality = TextureQuality::BEST;
-        bool generate_mips = true;
-        uint32_t max_size = 0;
-        bool flip_green = false;
-        float alpha_cutoff = 0.0f;
-        float rdo_lambda = 0.0f;
-        int32_t source_channel = -1;
-    };
+    using CookSettings = TextureCookSettings;
 
     struct Job {
         std::filesystem::path source;

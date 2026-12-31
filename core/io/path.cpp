@@ -1,43 +1,77 @@
 #include <core/io/path.h>
+#include <core/base/strings.h>
+#include <drivers/sdl/process_sdl.h>
+#include <SDL3/SDL_filesystem.h>
+#include <SDL3/SDL_misc.h>
+#ifdef _WIN32
 #include <windows.h>
 #include <shlobj.h>
 #include <shellapi.h>
+#elif defined(__APPLE__)
+#include <mach-o/dyld.h>
+#endif
 #include <algorithm>
 
 namespace hh {
 
-static std::filesystem::path _known_folder(const KNOWNFOLDERID& p_id, std::wstring_view p_subpath)
+static std::filesystem::path _subfolder(std::filesystem::path p_base, std::wstring_view p_subpath)
 {
-    PWSTR raw = nullptr;
-    if (FAILED(SHGetKnownFolderPath(p_id, 0, nullptr, &raw)) || !raw) {
-        if (raw) CoTaskMemFree(raw);
-        return {};
-    }
-    std::filesystem::path dir = raw;
-    CoTaskMemFree(raw);
-
-    dir /= L"Hammerhead";
-    if (!p_subpath.empty()) dir /= p_subpath;
-
+    if (p_base.empty()) return {};
+    if (!p_subpath.empty()) p_base /= p_subpath;
     std::error_code ec;
-    std::filesystem::create_directories(dir, ec);
-    return dir;
+    std::filesystem::create_directories(p_base, ec);
+    return p_base;
 }
 
-std::filesystem::path Paths::local_data(std::wstring_view p_subpath) { return _known_folder(FOLDERID_LocalAppData, p_subpath); }
-std::filesystem::path Paths::roaming_data(std::wstring_view p_subpath) { return _known_folder(FOLDERID_RoamingAppData, p_subpath); }
+std::filesystem::path Paths::roaming_data(std::wstring_view p_subpath)
+{
+    char* folder = SDL_GetPrefPath(nullptr, "Hammerhead");
+    if (!folder) return {};
+    const std::filesystem::path base = path_from_utf8(folder).parent_path();
+    SDL_free(folder);
+    return _subfolder(base, p_subpath);
+}
+
+std::filesystem::path Paths::local_data(std::wstring_view p_subpath)
+{
+#ifdef _WIN32
+    PWSTR folder = nullptr;
+    const HRESULT found = SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &folder);
+    const std::filesystem::path base = SUCCEEDED(found) ? std::filesystem::path(folder) / "Hammerhead" : std::filesystem::path();
+    CoTaskMemFree(folder);
+    return _subfolder(base, p_subpath);
+#else
+    return roaming_data(p_subpath);
+#endif
+}
 
 std::filesystem::path Paths::pipeline_cache() { return local_data(L"pipeline_cache"); }
 std::filesystem::path Paths::screenshots() { return roaming_data(L"screenshots"); }
 std::filesystem::path Paths::logs() { return roaming_data(L"logs"); }
 
+std::filesystem::path Paths::executable()
+{
+#ifdef _WIN32
+    wchar_t path[MAX_PATH]{};
+    const DWORD size = GetModuleFileNameW(nullptr, path, MAX_PATH);
+    return size && size < MAX_PATH ? std::filesystem::path(path) : std::filesystem::path();
+#elif defined(__APPLE__)
+    char path[1024]{};
+    uint32_t size = sizeof(path);
+    return _NSGetExecutablePath(path, &size) == 0 ? std::filesystem::path(path) : std::filesystem::path();
+#else
+    std::error_code ec;
+    return std::filesystem::read_symlink("/proc/self/exe", ec);
+#endif
+}
+
 std::filesystem::path Paths::executable_dir()
 {
-    wchar_t buf[MAX_PATH]{};
-    DWORD n = GetModuleFileNameW(nullptr, buf, MAX_PATH);
-    if (n == 0 || n == MAX_PATH) return {};
-    return std::filesystem::path(buf).parent_path();
+    const char* folder = SDL_GetBasePath();
+    return folder ? path_from_utf8(folder).parent_path() : std::filesystem::path();
 }
+
+#ifdef _WIN32
 
 static bool _select_in_open_explorer(const std::filesystem::path& p_dir, const std::filesystem::path& p_file)
 {
@@ -119,6 +153,22 @@ void Paths::reveal_in_explorer(const std::filesystem::path& p_path)
     }
 }
 
+#else
+
+void Paths::reveal_in_explorer(const std::filesystem::path& p_path)
+{
+    std::error_code ec;
+    const std::string folder = path_to_utf8(std::filesystem::is_directory(p_path, ec) ? p_path : p_path.parent_path());
+    std::string url = "file://";
+    for (const char c : folder) {
+        if (SDL_isalnum((unsigned char)c) || SDL_strchr("/-_.~", c)) url += c;
+        else str_appendf(url, "%%%02X", (unsigned char)c);
+    }
+    SDL_OpenURL(url.c_str());
+}
+
+#endif
+
 void Paths::move(const std::filesystem::path& p_src, const std::filesystem::path& p_dst)
 {
     if (p_src.empty() || p_dst.empty()) return;
@@ -154,6 +204,7 @@ void Paths::remove_to_recycle(const std::filesystem::path& p_path)
 {
     std::error_code ec;
     if (!std::filesystem::exists(p_path, ec)) return;
+#ifdef _WIN32
     std::filesystem::path native = p_path;
     native.make_preferred();
     HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
@@ -172,6 +223,16 @@ void Paths::remove_to_recycle(const std::filesystem::path& p_path)
         op->Release();
     }
     if (needs_uninit) CoUninitialize();
+#else
+#ifdef __APPLE__
+    const std::vector<std::string> args = { "/usr/bin/trash", path_to_utf8(p_path) };
+#else
+    const std::vector<std::string> args = { "gio", "trash", path_to_utf8(p_path) };
+#endif
+    std::string output;
+    int code = 1;
+    if (!drivers::SDLProcess::run(args, {}, {}, output, code) || code != 0) log_write("Couldn't move '%s' to the trash. %s", path_to_utf8(p_path).c_str(), output.c_str());
+#endif
 }
 
 bool Paths::is_under(const std::filesystem::path& p_path, const std::filesystem::path& p_base)

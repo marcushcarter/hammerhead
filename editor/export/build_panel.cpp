@@ -33,7 +33,7 @@ void BuildPanel::draw_contents(EditorContext& ctx)
     ui_spacing();
 
     const std::string default_name = project.default_export_name();
-    const std::string default_exe = default_name + ".exe";
+    const std::string default_exe = default_name + ProjectExporter::EXE_SUFFIX;
     bool changed = false;
     changed |= _text_setting("Folder##build", default_name.c_str(), "Name of the folder the build is written to", folder_buf, project.settings.export_folder);
     changed |= _text_setting("Executable##build", default_exe.c_str(), "Name of the built game executable", exe_buf, project.settings.export_exe);

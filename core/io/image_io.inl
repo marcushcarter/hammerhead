@@ -1,4 +1,5 @@
 #include <core/io/embedded_resource.h>
+#include <core/io/file_io.h>
 #include <stb_image.h>
 #include <stb_image_write.h>
 #include <stb_image_resize2.h>
@@ -36,8 +37,8 @@ template<typename T, int Channels>
 ImageData<T, Channels> ImageIO::load_from_file(const std::wstring& p_path)
 {
     ImageData<T, Channels> image;
-    FILE* file = nullptr;
-    if (_wfopen_s(&file, p_path.c_str(), L"rb") != 0 || !file) return image;
+    FILE* file = open_file(p_path, "rb");
+    if (!file) return image;
     image.pixels = reinterpret_cast<T*>(stbi_load_from_file(file, &image.width, &image.height, &image.source_channels, Channels));
     fclose(file);
     return image;
@@ -65,8 +66,8 @@ template<typename T, int Channels>
 bool ImageIO::save_png(const std::wstring& p_path, const ImageData<T, Channels>& p_image)
 {
     if (!p_image.valid()) return false;
-    FILE* file = nullptr;
-    if (_wfopen_s(&file, p_path.c_str(), L"wb") != 0 || !file) return false;
+    FILE* file = open_file(p_path, "wb");
+    if (!file) return false;
     const int stride = p_image.width * Channels;
     const int result = stbi_write_png_to_func(_write_callback, file, p_image.width, p_image.height, Channels, p_image.pixels, stride);
     fclose(file);

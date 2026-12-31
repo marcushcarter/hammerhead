@@ -32,6 +32,15 @@ constexpr uint32_t debug_rgb(uint32_t p_hex, uint32_t p_alpha = 0xFF)
     return ((p_hex >> 16) & 0xFF) | (p_hex & 0xFF00) | ((p_hex & 0xFF) << 16) | (p_alpha << 24);
 }
 
+struct DebugStyle
+{
+    uint32_t color = debug_rgb(0xFFFFFF);
+    DebugCategory category = DebugCategory::GENERAL;
+    bool xray = false;
+    float duration = 0.0f;
+    float width = 0.0f;
+};
+
 struct DebugDraw
 {
     static constexpr uint32_t CATEGORY_MASK = 0xFFu;
@@ -53,13 +62,7 @@ struct DebugDraw
     static constexpr uint32_t ORANGE = debug_rgb(0xFF8A2A);
     static constexpr uint32_t CYAN = debug_rgb(0x38E0E0);
 
-    struct Style {
-        uint32_t color = WHITE;
-        DebugCategory category = DebugCategory::GENERAL;
-        bool xray = false;
-        float duration = 0.0f;
-        float width = 0.0f;
-    };
+    using Style = DebugStyle;
 
     std::mutex mutex;
     std::vector<DebugLine> frame_lines;

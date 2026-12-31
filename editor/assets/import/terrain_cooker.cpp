@@ -195,8 +195,8 @@ Error TerrainCooker::write_cooked(const std::filesystem::path& p_bin, Guid p_gui
 Error TerrainCooker::_load_image(const std::filesystem::path& p_image, TerrainBase& r_base)
 {
     using enum Error;
-    FILE* file = nullptr;
-    if (_wfopen_s(&file, p_image.wstring().c_str(), L"rb") != 0 || !file) return FAILED;
+    FILE* file = open_file(p_image, "rb");
+    if (!file) return FAILED;
     const bool sixteen = stbi_is_16_bit_from_file(file) != 0;
     int w = 0, h = 0, channels = 0;
     stbi_us* pixels = stbi_load_from_file_16(file, &w, &h, &channels, 1);

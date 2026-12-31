@@ -1,5 +1,6 @@
 #pragma once
 #include <filesystem>
+#include <vector>
 
 namespace hh {
 
@@ -11,7 +12,9 @@ struct LaunchArgs
     std::filesystem::path project;
     std::filesystem::path world;
 
-    static LaunchArgs parse_command_line();
+    void parse(const std::vector<std::filesystem::path>& p_args);
 };
+
+LaunchArgs& launch_args();
 
 }

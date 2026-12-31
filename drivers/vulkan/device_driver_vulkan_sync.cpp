@@ -97,7 +97,7 @@ bool DeviceDriverVulkan::timestamps_calibrate(uint64_t& r_gpu_ticks, int64_t& r_
 
     VkCalibratedTimestampInfoEXT infos[2] = { { VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_EXT }, { VK_STRUCTURE_TYPE_CALIBRATED_TIMESTAMP_INFO_EXT } };
     infos[0].timeDomain = VK_TIME_DOMAIN_DEVICE_EXT;
-    infos[1].timeDomain = VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_EXT;
+    infos[1].timeDomain = CPU_TIME_DOMAIN;
     uint64_t values[2] = {};
     if (functions.GetCalibratedTimestampsEXT(device, 2, infos, values, &r_max_deviation) != VK_SUCCESS) return false;
     r_gpu_ticks = values[0];

@@ -1,6 +1,7 @@
 #pragma once
 #include <drivers/vulkan/vulkan.h>
 #include <cstdint>
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -124,7 +125,7 @@ struct UpscalerSdks
     uint32_t fsr_context_width = 0;
     uint32_t fsr_context_height = 0;
 
-    void _load_streamline(const std::wstring& p_dir);
+    void _load_streamline(const std::filesystem::path& p_dir);
     void _probe_fsr();
     bool _fsr_context_test(uint64_t p_version, uint64_t* r_provider = nullptr, std::string* r_name = nullptr) const;
     void _probe_xess(const DeviceInfo& p_info);

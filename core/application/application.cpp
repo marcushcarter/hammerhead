@@ -2,10 +2,10 @@
 #include <core/rendering/render_path/render_path.h>
 #include <core/debug/debug_draw.h>
 #include <core/physics/physics_world.h>
+#include <core/base/strings.h>
 #include <core/io/path.h>
 #include <core/version.h>
 #include <imgui.h>
-#include <windows.h>
 #include <cfloat>
 #include <chrono>
 #include <fstream>
@@ -96,8 +96,6 @@ Error Application::_load()
     ERR_FAIL_COND_V(err != OK, err);
 
     frame_stats.initialize(sdl.window_refresh_rate(main_window));
-    err = frame_limiter.initialize();
-    ERR_FAIL_COND_V(err != OK, err);
 
     if (splash.active) {
         err = renderer.offscreen_begin();
@@ -231,7 +229,6 @@ void Application::shutdown()
     sdl.window_free(main_window);
     sdl.shutdown();
 
-    frame_limiter.shutdown();
     cpu_profiler().shutdown();
 }
 
@@ -429,11 +426,7 @@ void Application::report_fatal_error(Error p_error)
     const std::filesystem::path dir = Paths::logs();
     if (dir.empty()) return;
 
-    SYSTEMTIME t;
-    GetLocalTime(&t);
-    wchar_t name[64];
-    swprintf_s(name, L"crash_%04hu-%02hu-%02hu_%02hu-%02hu-%02hu.txt", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
-    const std::filesystem::path file = dir / name;
+    const std::filesystem::path file = dir / local_time_text("crash_%Y-%m-%d_%H-%M-%S.txt");
 
     const std::string text = log_sink().to_string();
     std::ofstream out(file, std::ios::binary | std::ios::trunc);

@@ -99,7 +99,7 @@ void VisibilityFeature::_create_clear_visible_pass()
         b.write_buffer("OccludedInstances", VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
         b.write_buffer("VisibleInstances2", VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
     };
-    clear_visible_pass.execute = [this](RenderGraph::CommandList& cl) {
+    clear_visible_pass.execute = [](RenderGraph::CommandList& cl) {
         auto visible = cl.graph->buffer("VisibleInstances");
         auto occluded = cl.graph->buffer("OccludedInstances");
         auto visible2 = cl.graph->buffer("VisibleInstances2");
@@ -355,7 +355,7 @@ void VisibilityFeature::_create_meshlet_cull_pass()
 {
     meshlet_cull_pass.name = "MeshletCull";
     meshlet_cull_pass.category = PASS_CATEGORY_CULLING;
-    meshlet_cull_pass.setup = [this](RenderGraph::Builder& b) {
+    meshlet_cull_pass.setup = [](RenderGraph::Builder& b) {
         if (b.graph->buffer_resource("SkinVerts")) b.read_buffer("SkinVerts", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
         b.read_image("HiZ", VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 
@@ -491,7 +491,7 @@ void VisibilityFeature::_create_meshlet_retest_pass()
 {
     meshlet_retest_pass.name = "MeshletRetest";
     meshlet_retest_pass.category = PASS_CATEGORY_CULLING;
-    meshlet_retest_pass.setup = [this](RenderGraph::Builder& b) {
+    meshlet_retest_pass.setup = [](RenderGraph::Builder& b) {
         if (b.graph->buffer_resource("SkinVerts")) b.read_buffer("SkinVerts", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
         b.read_image("HiZ", VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
         b.read_buffer("Camera", VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_UNIFORM_READ_BIT);
@@ -977,7 +977,7 @@ void VisibilityFeature::_create_freeze_capture_pass()
 {
     freeze_capture_pass.name = "FreezeCapture";
     freeze_capture_pass.category = PASS_CATEGORY_CULLING;
-    freeze_capture_pass.setup = [this](RenderGraph::Builder& b) {
+    freeze_capture_pass.setup = [](RenderGraph::Builder& b) {
         b.read_buffer("MeshletRefs", VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
         b.read_buffer("VisibleMeshlets", VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
         b.read_buffer("VisibleMeshlets2", VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
@@ -991,7 +991,7 @@ void VisibilityFeature::_create_freeze_capture_pass()
             b.write_buffer("FrozenTerrain", VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
         }
     };
-    freeze_capture_pass.execute = [this](RenderGraph::CommandList& cl) {
+    freeze_capture_pass.execute = [](RenderGraph::CommandList& cl) {
         auto copy = [&](const char* p_src, const char* p_dst) {
             const auto* src = cl.graph->buffer(p_src);
             const auto* dst = cl.graph->buffer(p_dst);

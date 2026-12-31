@@ -11,8 +11,7 @@
 #include <cstdint>
 #include <cstring>
 #include <utility>
-#include <windows.h>
-#include <shellapi.h>
+#include <SDL3/SDL_misc.h>
 
 namespace hh {
 
@@ -208,7 +207,7 @@ bool ui_grab_cursor_take()
 
 void ui_open_url(const char* p_url)
 {
-    ShellExecuteA(nullptr, "open", p_url, nullptr, nullptr, SW_SHOWNORMAL);
+    SDL_OpenURL(p_url);
 }
 
 void ui_link(const char* p_label, const char* p_url)

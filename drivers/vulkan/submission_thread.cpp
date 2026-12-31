@@ -1,7 +1,7 @@
 #include <drivers/vulkan/submission_thread.h>
 #include <core/debug/cpu_profiler.h>
 #include <core/base/error.h>
-#include <windows.h>
+#include <core/threading/thread.h>
 
 namespace hh::drivers {
 
@@ -55,8 +55,8 @@ void SubmissionThread::drain()
 
 void SubmissionThread::_run()
 {
-    SetThreadDescription(GetCurrentThread(), L"Submission");
-    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+    thread_set_name("Submission");
+    thread_set_high_priority();
     cpu_profiler().set_thread_name("Submission");
 
     for (;;) {

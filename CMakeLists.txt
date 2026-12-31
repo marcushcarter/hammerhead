@@ -50,28 +50,45 @@ function(app_generate_icon png ico)
 endfunction()
 
 set(APP_ICON_PNG ${CMAKE_SOURCE_DIR}/assets/editor/branding/icon.png)
-set(APP_ICON_ICO ${APP_GENERATED_DIR}/hammerhead.ico)
-set(APP_CONSOLE_ICON_ICO ${APP_GENERATED_DIR}/hammerhead_console.ico)
-app_generate_icon(${APP_ICON_PNG} ${APP_ICON_ICO})
-app_generate_icon(${CMAKE_SOURCE_DIR}/assets/editor/branding/icon_console.png ${APP_CONSOLE_ICON_ICO})
+if(WIN32)
+    set(APP_ICON_ICO ${APP_GENERATED_DIR}/hammerhead.ico)
+    set(APP_CONSOLE_ICON_ICO ${APP_GENERATED_DIR}/hammerhead_console.ico)
+    app_generate_icon(${APP_ICON_PNG} ${APP_ICON_ICO})
+    app_generate_icon(${CMAKE_SOURCE_DIR}/assets/editor/branding/icon_console.png ${APP_CONSOLE_ICON_ICO})
+endif()
 
-app_compile_shaders(${APP_GENERATED_DIR}/embedded_shaders.rc APP_SHADER_FILES ${CMAKE_SOURCE_DIR}/assets/shared/shaders)
+app_compile_shaders(APP_SHADER_EMBEDS APP_SHADER_FILES ${CMAKE_SOURCE_DIR}/assets/shared/shaders)
 add_custom_target(app_shaders DEPENDS ${APP_SHADER_FILES})
 
-app_generate_asset_rc(
-    ${APP_GENERATED_DIR}/embedded_assets_shared.rc
-    ${CMAKE_SOURCE_DIR}/assets/shared/images
-    FILES ${CMAKE_SOURCE_DIR}/assets/shared/splash/splash_text.bin ${CMAKE_SOURCE_DIR}/assets/shared/splash/splash_sound.wav
+app_list_assets(APP_SHARED_EMBEDS
+    DIRS ${CMAKE_SOURCE_DIR}/assets/shared/images
+    FILES
+        ${CMAKE_SOURCE_DIR}/assets/shared/splash/splash_text.bin
+        ${CMAKE_SOURCE_DIR}/assets/shared/splash/splash_sound.wav
 )
 
-app_generate_asset_rc(
-    ${APP_GENERATED_DIR}/embedded_assets_editor.rc
-    ${CMAKE_SOURCE_DIR}/assets/editor/fonts
-    FILES ${APP_ICON_PNG} ${CMAKE_SOURCE_DIR}/assets/editor/studio/glasshouse.bin ${CMAKE_SOURCE_DIR}/assets/editor/studio/shader_ball.glb ${CMAKE_SOURCE_DIR}/assets/editor/humans/default_human.glb ${CMAKE_SOURCE_DIR}/assets/editor/humans/human_shapes.bin ${CMAKE_SOURCE_DIR}/assets/editor/humans/iris.png ${CMAKE_SOURCE_DIR}/assets/editor/humans/iris_fine.png ${CMAKE_SOURCE_DIR}/assets/editor/humans/iris_coarse.png ${CMAKE_SOURCE_DIR}/assets/editor/humans/iris_ringed.png ${CMAKE_SOURCE_DIR}/assets/editor/humans/eye_presets.png ${CMAKE_SOURCE_DIR}/assets/editor/humans/face_mask.png ${CMAKE_SOURCE_DIR}/assets/editor/humans/teeth_color.png ${CMAKE_SOURCE_DIR}/assets/editor/humans/teeth_normal.png ${CMAKE_SOURCE_DIR}/assets/editor/humans/mouth_color.png ${CMAKE_SOURCE_DIR}/assets/editor/humans/mouth_normal.png ${CMAKE_SOURCE_DIR}/assets/editor/humans/mouth_lining.png ${CMAKE_SOURCE_DIR}/assets/editor/humans/pores.png ${CMAKE_SOURCE_DIR}/assets/editor/humans/skin_map.png ${CMAKE_SOURCE_DIR}/assets/editor/humans/skin_normal.png
+app_list_assets(APP_EDITOR_EMBEDS
+    DIRS ${CMAKE_SOURCE_DIR}/assets/editor/fonts
+    FILES
+        ${APP_ICON_PNG}
+        ${CMAKE_SOURCE_DIR}/assets/editor/studio/glasshouse.bin
+        ${CMAKE_SOURCE_DIR}/assets/editor/studio/shader_ball.glb
+        ${CMAKE_SOURCE_DIR}/assets/editor/humans/default_human.glb
+        ${CMAKE_SOURCE_DIR}/assets/editor/humans/human_shapes.bin
+        ${CMAKE_SOURCE_DIR}/assets/editor/humans/iris.png
+        ${CMAKE_SOURCE_DIR}/assets/editor/humans/iris_fine.png
+        ${CMAKE_SOURCE_DIR}/assets/editor/humans/iris_coarse.png
+        ${CMAKE_SOURCE_DIR}/assets/editor/humans/iris_ringed.png
+        ${CMAKE_SOURCE_DIR}/assets/editor/humans/eye_presets.png
+        ${CMAKE_SOURCE_DIR}/assets/editor/humans/face_mask.png
+        ${CMAKE_SOURCE_DIR}/assets/editor/humans/teeth_color.png
+        ${CMAKE_SOURCE_DIR}/assets/editor/humans/teeth_normal.png
+        ${CMAKE_SOURCE_DIR}/assets/editor/humans/mouth_color.png
+        ${CMAKE_SOURCE_DIR}/assets/editor/humans/mouth_normal.png
+        ${CMAKE_SOURCE_DIR}/assets/editor/humans/mouth_lining.png
+        ${CMAKE_SOURCE_DIR}/assets/editor/humans/pores.png
+        ${CMAKE_SOURCE_DIR}/assets/editor/humans/skin_map.png
+        ${CMAKE_SOURCE_DIR}/assets/editor/humans/skin_normal.png
 )
-
-set(APP_SHADERS_RC ${APP_GENERATED_DIR}/embedded_shaders.rc)
-set(APP_SHARED_ASSETS ${APP_GENERATED_DIR}/embedded_assets_shared.rc ${APP_SHADERS_RC})
-set(APP_EDITOR_ASSETS ${APP_GENERATED_DIR}/embedded_assets_editor.rc)
 
 add_subdirectory(platform)

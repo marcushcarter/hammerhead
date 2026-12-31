@@ -39,6 +39,11 @@ void thread_set_background_priority()
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
 }
 
+void thread_set_high_priority()
+{
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_ABOVE_NORMAL);
+}
+
 void thread_pin(uint32_t p_processor)
 {
     if (p_processor >= 64) return;
@@ -77,6 +82,15 @@ void thread_set_background_priority()
     pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
 #else
     setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), 5);
+#endif
+}
+
+void thread_set_high_priority()
+{
+#ifdef __APPLE__
+    pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+#else
+    setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), -5);
 #endif
 }
 

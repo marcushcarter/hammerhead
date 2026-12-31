@@ -34,6 +34,7 @@ inline void cpu_pause()
 uint32_t thread_processor_count();
 void thread_set_name(const char* p_name);
 void thread_set_background_priority();
+void thread_set_high_priority();
 void thread_pin(uint32_t p_processor);
 void thread_unpin();
 

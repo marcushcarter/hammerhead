@@ -12,18 +12,21 @@ namespace hh {
 struct EditorContext;
 struct Project;
 
+struct ModelImportSettings
+{
+    std::wstring name;
+    MeshCooker::CookSettings mesh_settings;
+    TextureCooker::CookSettings texture_settings;
+    bool update_materials = false;
+};
+
 struct ModelCooker
 {
     static constexpr float READ_END = 0.1f;
     static constexpr float SAVE_SHARE = 0.02f;
     static constexpr uint64_t MESH_COST_PER_TRI = 8;
 
-    struct Settings {
-        std::wstring name;
-        MeshCooker::CookSettings mesh_settings;
-        TextureCooker::CookSettings texture_settings;
-        bool update_materials = false;
-    };
+    using Settings = ModelImportSettings;
 
     struct Job {
         const Project* project = nullptr;

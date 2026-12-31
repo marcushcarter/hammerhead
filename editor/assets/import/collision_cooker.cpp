@@ -268,7 +268,6 @@ static void _fit_primitive(const std::vector<vec3>& p_points, CollisionType p_ty
 }
 
 static constexpr float RAD_PER_DEG = 0.017453292519943295f;
-static constexpr float DEG_PER_RAD = 57.29577951308232f;
 
 CollisionShape collision_shape_cook(const CollisionShapeSettings& p_shape)
 {

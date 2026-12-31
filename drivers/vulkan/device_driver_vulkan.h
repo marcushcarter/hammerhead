@@ -15,6 +15,12 @@ namespace hh::drivers {
 
 struct DeviceDriverVulkan
 {
+#ifdef _WIN32
+    static constexpr VkTimeDomainEXT CPU_TIME_DOMAIN = VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_EXT;
+#else
+    static constexpr VkTimeDomainEXT CPU_TIME_DOMAIN = VK_TIME_DOMAIN_CLOCK_MONOTONIC_RAW_EXT;
+#endif
+
     /***************/
     /**** SETUP ****/
     /***************/

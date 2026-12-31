@@ -56,7 +56,6 @@ struct Project
     const std::string& window_title() const { return settings.window_title.empty() ? name : settings.window_title; }
     std::string default_export_name() const { return name + "_export"; }
     std::string export_folder() const { return settings.export_folder.empty() ? default_export_name() : settings.export_folder; }
-    std::string export_exe() const;
 
     static Error create(const std::filesystem::path& p_root, std::string_view p_name);
     static Error destroy(const std::filesystem::path& p_root);

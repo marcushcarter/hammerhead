@@ -11,7 +11,7 @@ Error DiffuseGIFeature::create_resources()
 {
     pass.name = "SSGI";
     pass.category = PASS_CATEGORY_GI;
-    pass.setup = [this](RenderGraph::Builder& b) {
+    pass.setup = [](RenderGraph::Builder& b) {
         for (const char* name : { "G_Depth", "G_Normal", "G_Motion", "PrevSceneColor", "SSGI_LightPrev", "SSGI_GuidePrev" }) b.read_image(name, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, COMPUTE, VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
         b.read_buffer("Camera", COMPUTE, VK_ACCESS_2_UNIFORM_READ_BIT);
         b.write_image("SSGI_Light", VK_IMAGE_LAYOUT_GENERAL, COMPUTE, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);

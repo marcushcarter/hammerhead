@@ -18,7 +18,7 @@
 #include <meshoptimizer.h>
 #include <glm/gtc/matrix_transform.hpp>
 #include <toml++/toml.hpp>
-#include <windows.h>
+#include <SDL3/SDL_stdinc.h>
 #include <algorithm>
 #include <array>
 #include <cfloat>
@@ -511,12 +511,22 @@ bool MeshCooker::load_settings(const std::filesystem::path& p_mesh_asset, CookSe
     return true;
 }
 
+static bool _is_utf8(const std::string& p_text)
+{
+    const char* at = p_text.c_str();
+    size_t left = p_text.size();
+    while (left) {
+        if (SDL_StepUTF8(&at, &left) == SDL_INVALID_UNICODE_CODEPOINT) return false;
+    }
+    return true;
+}
+
 static std::string _slot_name(const aiMaterial* p_material)
 {
     aiString name;
     if (p_material->Get(AI_MATKEY_NAME, name) != AI_SUCCESS) return {};
     std::string out = name.C_Str();
-    const bool utf8 = out.empty() || MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, out.data(), (int)out.size(), nullptr, 0) > 0;
+    const bool utf8 = _is_utf8(out);
     std::erase_if(out, [&](char c) { return (unsigned char)c < 0x20 || c == 0x7F || (!utf8 && (unsigned char)c >= 0x80); });
     return out;
 }

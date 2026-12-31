@@ -626,16 +626,16 @@ void DeviceDriverVulkan::_load_timestamp_calibration()
             std::vector<VkTimeDomainEXT> domains(domain_count);
             get_domains(physical_device, &domain_count, domains.data());
             bool has_device = false;
-            bool has_qpc = false;
+            bool has_cpu = false;
             for (VkTimeDomainEXT d : domains) {
                 has_device |= d == VK_TIME_DOMAIN_DEVICE_EXT;
-                has_qpc |= d == VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_EXT;
+                has_cpu |= d == CPU_TIME_DOMAIN;
             }
-            timestamp_calibration = has_device && has_qpc;
+            timestamp_calibration = has_device && has_cpu;
         }
         if (!timestamp_calibration) functions.GetCalibratedTimestampsEXT = nullptr;
     }
-    log_write("Timestamp calibration (GPU <-> QPC): %s", timestamp_calibration ? "supported" : "unsupported, GPU profiler timeline will be approximate");
+    log_write("Timestamp calibration (GPU <-> CPU): %s", timestamp_calibration ? "supported" : "unsupported, GPU profiler timeline will be approximate");
 }
 
 Error DeviceDriverVulkan::_initialize_device(const std::vector<VkDeviceQueueCreateInfo> &p_queue_create_info)

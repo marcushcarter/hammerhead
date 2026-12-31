@@ -2,10 +2,6 @@
 #include <drivers/upscalers/upscaler_internal.h>
 #include <drivers/vulkan/submission_thread.h>
 #include <core/base/error.h>
-#ifndef NOMINMAX
-#define NOMINMAX
-#endif
-#include <windows.h>
 #include <sl.h>
 #include <sl_helpers_vk.h>
 #include <sl_dlss.h>
@@ -22,16 +18,6 @@
 namespace hh::drivers {
 
 static constexpr float FALLBACK_RATIO[] = { 1.0f, 1.5f, 1.7f, 2.0f, 3.0f };
-
-static std::wstring _module_dir()
-{
-    wchar_t path[MAX_PATH]{};
-    const DWORD n = GetModuleFileNameW(nullptr, path, MAX_PATH);
-    if (n == 0 || n == MAX_PATH) return {};
-    const std::wstring full(path, n);
-    const size_t slash = full.find_last_of(L"\\/");
-    return slash == std::wstring::npos ? std::wstring() : full.substr(0, slash + 1);
-}
 
 template <typename T>
 static void _merge_bools(T& r_dst, const T& p_request, const T* p_supported, size_t p_offset)
@@ -64,10 +50,10 @@ void UpscalerSdks::merge_features(const FeatureRequest& p_request, const Feature
 
 void UpscalerSdks::load()
 {
-    const std::wstring dir = _module_dir();
-    ffx_module = _load(dir, L"amd_fidelityfx_loader_vk.dll");
+    const std::filesystem::path dir = Paths::executable_dir();
+    ffx_module = _load(dir / "amd_fidelityfx_loader_vk.dll");
     ffx_query = reinterpret_cast<void*>(_proc<std::remove_pointer_t<PfnFfxQuery>>(ffx_module, "ffxQuery"));
-    xess_module = _load(dir, L"libxess.dll");
+    xess_module = _load(dir / "libxess.dll");
     _load_streamline(dir);
     log_write("Upscaler SDKs: AMD FSR %s, Intel XeSS %s, NVIDIA Streamline %s",
         ffx_query ? "loaded" : "missing",
@@ -83,7 +69,7 @@ void UpscalerSdks::unload()
         sl_initialized = false;
     }
     for (void** module : { &sl_module, &xess_module, &ffx_module }) {
-        if (*module) FreeLibrary(static_cast<HMODULE>(*module));
+        SDL_UnloadObject(static_cast<SDL_SharedObject*>(*module));
         *module = nullptr;
     }
     ffx_query = nullptr;

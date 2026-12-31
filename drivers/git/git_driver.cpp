@@ -1,5 +1,6 @@
 #include <drivers/git/git_driver.h>
-#include <windows.h>
+#include <drivers/sdl/process_sdl.h>
+#include <SDL3/SDL_stdinc.h>
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -10,33 +11,6 @@
 #include <system_error>
 
 namespace hh::drivers {
-
-static std::wstring _widen(const std::string& p_s)
-{
-    if (p_s.empty()) return {};
-    const int n = MultiByteToWideChar(CP_UTF8, 0, p_s.data(), (int)p_s.size(), nullptr, 0);
-    std::wstring w((size_t)n, L'\0');
-    MultiByteToWideChar(CP_UTF8, 0, p_s.data(), (int)p_s.size(), w.data(), n);
-    return w;
-}
-
-static void _append_quoted(std::wstring& r_cmd, const std::wstring& p_arg)
-{
-    r_cmd += L" \"";
-    size_t slashes = 0;
-    for (const wchar_t c : p_arg) {
-        if (c == L'\\') {
-            slashes++;
-            continue;
-        }
-        if (c == L'"') r_cmd.append(slashes * 2 + 1, L'\\');
-        else r_cmd.append(slashes, L'\\');
-        slashes = 0;
-        r_cmd += c;
-    }
-    r_cmd.append(slashes * 2, L'\\');
-    r_cmd += L'"';
-}
 
 static void _trim(std::string& r_s)
 {
@@ -157,7 +131,7 @@ void GitDriver::initialize(const std::filesystem::path& p_root)
 {
     _join();
     repo_root = p_root;
-    SetEnvironmentVariableW(L"GIT_TERMINAL_PROMPT", L"0");
+    SDL_SetEnvironmentVariable(SDL_GetEnvironment(), "GIT_TERMINAL_PROMPT", "0", true);
     {
         std::lock_guard lock(mutex);
         status = {};
@@ -952,57 +926,13 @@ bool GitDriver::_run(const Step& p_step, std::string& r_output)
         return false;
     }
 
-    SECURITY_ATTRIBUTES sa{ sizeof(sa), nullptr, TRUE };
-    HANDLE out_read = nullptr;
-    HANDLE out_write = nullptr;
-    HANDLE in_read = nullptr;
-    HANDLE in_write = nullptr;
-    if (!CreatePipe(&out_read, &out_write, &sa, 0)) return false;
-    if (!CreatePipe(&in_read, &in_write, &sa, 0)) {
-        CloseHandle(out_read);
-        CloseHandle(out_write);
+    std::vector<std::string> args = { "git" };
+    args.insert(args.end(), p_step.args.begin(), p_step.args.end());
+    int code = 1;
+    if (!SDLProcess::run(args, version_only ? std::filesystem::path() : repo_root, p_step.input, r_output, code)) {
+        r_output += "git was not found. Install Git and restart the editor.\n";
         return false;
     }
-    SetHandleInformation(out_read, HANDLE_FLAG_INHERIT, 0);
-    SetHandleInformation(in_write, HANDLE_FLAG_INHERIT, 0);
-
-    std::wstring cmd = L"git";
-    for (const std::string& a : p_step.args) _append_quoted(cmd, _widen(a));
-
-    STARTUPINFOW si{};
-    si.cb = sizeof(si);
-    si.dwFlags = STARTF_USESTDHANDLES;
-    si.hStdInput = in_read;
-    si.hStdOutput = out_write;
-    si.hStdError = out_write;
-    PROCESS_INFORMATION pi{};
-    const std::wstring cwd = repo_root.wstring();
-    const BOOL created = CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, version_only ? nullptr : cwd.c_str(), &si, &pi);
-    CloseHandle(out_write);
-    CloseHandle(in_read);
-    if (!created) {
-        CloseHandle(out_read);
-        CloseHandle(in_write);
-        r_output += "git was not found. Install Git for Windows and restart the editor.\n";
-        return false;
-    }
-
-    if (!p_step.input.empty()) {
-        DWORD written = 0;
-        WriteFile(in_write, p_step.input.data(), (DWORD)p_step.input.size(), &written, nullptr);
-    }
-    CloseHandle(in_write);
-
-    char buffer[4096];
-    DWORD read = 0;
-    while (ReadFile(out_read, buffer, (DWORD)sizeof(buffer), &read, nullptr) && read) r_output.append(buffer, read);
-    CloseHandle(out_read);
-
-    WaitForSingleObject(pi.hProcess, INFINITE);
-    DWORD code = 1;
-    GetExitCodeProcess(pi.hProcess, &code);
-    CloseHandle(pi.hProcess);
-    CloseHandle(pi.hThread);
     return code == 0;
 }
 

@@ -2,9 +2,9 @@
 #include <drivers/vulkan/device_driver_vulkan.h>
 #include <core/io/image_io.h>
 #include <core/io/path.h>
+#include <core/base/strings.h>
 #include <vector>
 #include <chrono>
-#include <ctime>
 
 namespace hh {
 
@@ -28,13 +28,7 @@ void ScreenshotFeature::_writeback()
         rgba[i*4+3] = 255;
     }
 
-    char name[64];
-    std::time_t t = std::time(nullptr);
-    std::tm lt{};
-    localtime_s(&lt, &t);
-    std::strftime(name, sizeof(name), "screenshot_%Y%m%d_%H%M%S.png", &lt);
-
-    encode_path = Paths::screenshots() / name;
+    encode_path = Paths::screenshots() / local_time_text("screenshot_%Y%m%d_%H%M%S.png");
     encode_reveal = reveal;
     std::error_code ec;
     std::filesystem::create_directories(encode_path.parent_path(), ec);

@@ -49,7 +49,7 @@ void PhysicsSystem::decompose(const mat4& p_world, vec3& r_position, quat& r_rot
 {
     r_position = vec3(p_world[3]);
     r_scale = vec3(length(vec3(p_world[0])), length(vec3(p_world[1])), length(vec3(p_world[2])));
-    const mat3 basis(vec3(p_world[0]) / std::max(r_scale.x, 1e-6f), vec3(p_world[1]) / std::max(r_scale.y, 1e-6f), vec3(p_world[2]) / std::max(r_scale.z, 1e-6f));
+    const mat3 basis{ vec3(p_world[0]) / std::max(r_scale.x, 1e-6f), vec3(p_world[1]) / std::max(r_scale.y, 1e-6f), vec3(p_world[2]) / std::max(r_scale.z, 1e-6f) };
     r_rotation = normalize(quat_cast(basis));
 }
 

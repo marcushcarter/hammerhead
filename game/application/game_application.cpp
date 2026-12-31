@@ -7,8 +7,6 @@
 #include <core/scene/scene_file.h>
 #include <core/scene/template.h>
 #include <imgui.h>
-#include <windows.h>
-#include <shellapi.h>
 #include <filesystem>
 
 namespace hh {
@@ -30,10 +28,8 @@ Error GameApplication::_resolve_project_root()
 {
     using enum Error;
     if (!project_root.empty()) return OK;
-    wchar_t exe[MAX_PATH]{};
-    const DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);
-    ERR_FAIL_COND_V_MSG(n == 0 || n == MAX_PATH, FAILED, "Game: GetModuleFileName failed.");
-    project_root = std::filesystem::path(exe).parent_path();
+    project_root = Paths::executable_dir();
+    ERR_FAIL_COND_V_MSG(project_root.empty(), FAILED, "Game: couldn't find the game's own folder.");
     return OK;
 }
 

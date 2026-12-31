@@ -3,7 +3,9 @@
 #include <core/project/project.h>
 #include <core/rendering/renderer.h>
 #include <editor/application/editor_context.h>
-#include <windows.h>
+#include <core/io/path.h>
+#include <drivers/sdl/process_sdl.h>
+#include <SDL3/SDL_timer.h>
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -13,42 +15,14 @@
 
 namespace hh {
 
-bool ParticleScriptCompiler::_run(const std::vector<std::wstring>& p_args, const std::filesystem::path& p_directory, std::string& r_output)
+bool ParticleScriptCompiler::_run(const std::vector<std::string>& p_args, const std::filesystem::path& p_directory, std::string& r_output)
 {
-    SECURITY_ATTRIBUTES sa{ sizeof(sa), nullptr, TRUE };
-    HANDLE out_read = nullptr;
-    HANDLE out_write = nullptr;
-    if (!CreatePipe(&out_read, &out_write, &sa, 0)) return false;
-    SetHandleInformation(out_read, HANDLE_FLAG_INHERIT, 0);
-
-    const std::filesystem::path compiler = APP_GLSLC;
-    std::wstring cmd = L"\"" + compiler.wstring() + L"\"";
-    for (const std::wstring& a : p_args) cmd += L" \"" + a + L"\"";
-
-    STARTUPINFOW si{};
-    si.cb = sizeof(si);
-    si.dwFlags = STARTF_USESTDHANDLES;
-    si.hStdOutput = out_write;
-    si.hStdError = out_write;
-    PROCESS_INFORMATION pi{};
-    const BOOL created = CreateProcessW(compiler.c_str(), cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, p_directory.c_str(), &si, &pi);
-    CloseHandle(out_write);
-    if (!created) {
-        CloseHandle(out_read);
-        r_output = "Couldn't start the shader compiler at " APP_GLSLC;
-        return false;
-    }
-
-    char buffer[4096];
-    DWORD read = 0;
-    while (ReadFile(out_read, buffer, (DWORD)sizeof(buffer), &read, nullptr) && read) r_output.append(buffer, read);
-    CloseHandle(out_read);
-    WaitForSingleObject(pi.hProcess, INFINITE);
-    DWORD code = 1;
-    GetExitCodeProcess(pi.hProcess, &code);
-    CloseHandle(pi.hProcess);
-    CloseHandle(pi.hThread);
-    return code == 0;
+    std::vector<std::string> args = { APP_GLSLC };
+    args.insert(args.end(), p_args.begin(), p_args.end());
+    int code = 1;
+    if (drivers::SDLProcess::run(args, p_directory, {}, r_output, code)) return code == 0;
+    r_output = "Couldn't start the shader compiler at " APP_GLSLC;
+    return false;
 }
 
 void ParticleScriptCompiler::_parse(const std::string& p_output, bool p_failed, std::vector<Message>& r_messages)
@@ -90,13 +64,13 @@ void ParticleScriptCompiler::_parse(const std::string& p_output, bool p_failed, 
     if (p_failed && std::none_of(r_messages.begin(), r_messages.end(), is_error)) r_messages.push_back({ 0, "The shader compiler failed without a message" });
 }
 
-bool ParticleScriptCompiler::_stage(const wchar_t* p_define, const wchar_t* p_output, const std::filesystem::path& p_directory, std::vector<uint32_t>& r_spirv, Result& r_result)
+bool ParticleScriptCompiler::_stage(const char* p_define, const char* p_output, const std::filesystem::path& p_directory, std::vector<uint32_t>& r_spirv, Result& r_result)
 {
     const std::filesystem::path shaders = APP_SHADER_DIR;
-    const std::vector<std::wstring> args = {
-        L"--target-env=vulkan1.3", L"-O0", L"-fshader-stage=compute", p_define,
-        L"-I", shaders.wstring(), L"-I", L".", L"-o", p_output,
-        (shaders / "simulation/particles/particle_script.glsl").wstring(),
+    const std::vector<std::string> args = {
+        "--target-env=vulkan1.3", "-O0", "-fshader-stage=compute", p_define,
+        "-I", path_to_utf8(shaders), "-I", ".", "-o", p_output,
+        path_to_utf8(shaders / "simulation/particles/particle_script.glsl"),
     };
     std::string output;
     const bool compiled = _run(args, p_directory, output);
@@ -121,14 +95,14 @@ ParticleScriptCompiler::Result ParticleScriptCompiler::compile(const std::string
     Result result;
     result.program.source_hash = ParticleProgram::hash(p_code);
     std::error_code ec;
-    const std::filesystem::path directory = std::filesystem::temp_directory_path(ec) / ("hammerhead_script_" + std::to_string(GetCurrentProcessId()) + "_" + std::to_string(next++));
+    const std::filesystem::path directory = std::filesystem::temp_directory_path(ec) / ("hammerhead_script_" + std::to_string(SDL_GetPerformanceCounter()) + "_" + std::to_string(next++));
     std::filesystem::create_directories(directory, ec);
     if (!write_file_atomic(directory / "script.glsl", p_code + "\n")) {
         result.messages.push_back({ 0, "Couldn't write a temporary file" });
         return result;
     }
-    result.ok = _stage(L"-DPARTICLE_SPAWN", L"spawn.spv", directory, result.program.spawn, result)
-        && _stage(L"-DPARTICLE_UPDATE", L"update.spv", directory, result.program.update, result);
+    result.ok = _stage("-DPARTICLE_SPAWN", "spawn.spv", directory, result.program.spawn, result)
+        && _stage("-DPARTICLE_UPDATE", "update.spv", directory, result.program.update, result);
     std::filesystem::remove_all(directory, ec);
     return result;
 }

@@ -1,11 +1,23 @@
 #pragma once
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <string_view>
 #include <vector>
 
 namespace hh {
+
+inline FILE* open_file(const std::filesystem::path& p_path, const char* p_mode)
+{
+#ifdef _WIN32
+    FILE* file = nullptr;
+    const std::wstring mode = std::filesystem::path(p_mode).wstring();
+    return _wfopen_s(&file, p_path.c_str(), mode.c_str()) == 0 ? file : nullptr;
+#else
+    return std::fopen(p_path.c_str(), p_mode);
+#endif
+}
 
 inline std::vector<uint8_t> read_file(const std::filesystem::path& p_path)
 {

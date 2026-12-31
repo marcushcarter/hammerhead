@@ -168,8 +168,8 @@ static AlphaStats _alpha_stats(const std::filesystem::path& p_path, uint32_t p_c
 
 static int _image_channels(const std::filesystem::path& p_path)
 {
-    FILE* f = nullptr;
-    if (_wfopen_s(&f, p_path.wstring().c_str(), L"rb") != 0 || !f) return 0;
+    FILE* f = open_file(p_path, "rb");
+    if (!f) return 0;
     int w = 0, h = 0, c = 0;
     const bool ok = stbi_info_from_file(f, &w, &h, &c) != 0;
     std::fclose(f);

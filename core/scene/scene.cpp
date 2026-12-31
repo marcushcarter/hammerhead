@@ -225,7 +225,7 @@ TransformComponent transform_from_matrix(const mat4& p_matrix)
     xf.scale = vec3(length(vec3(p_matrix[0])), length(vec3(p_matrix[1])), length(vec3(p_matrix[2])));
     if (determinant(mat3(p_matrix)) < 0.0f) xf.scale.x = -xf.scale.x;
     const vec3 s = max(abs(xf.scale), vec3(1e-8f)) * sign(xf.scale + vec3(1e-20f));
-    const mat3 rot(vec3(p_matrix[0]) / s.x, vec3(p_matrix[1]) / s.y, vec3(p_matrix[2]) / s.z);
+    const mat3 rot{ vec3(p_matrix[0]) / s.x, vec3(p_matrix[1]) / s.y, vec3(p_matrix[2]) / s.z };
     xf.rotation = normalize(quat_cast(rot));
     return xf;
 }

@@ -40,8 +40,8 @@ struct ParticleScriptCompiler
 
     std::unordered_map<Guid, State> states;
 
-    static bool _run(const std::vector<std::wstring>& p_args, const std::filesystem::path& p_directory, std::string& r_output);
-    static bool _stage(const wchar_t* p_define, const wchar_t* p_output, const std::filesystem::path& p_directory, std::vector<uint32_t>& r_spirv, Result& r_result);
+    static bool _run(const std::vector<std::string>& p_args, const std::filesystem::path& p_directory, std::string& r_output);
+    static bool _stage(const char* p_define, const char* p_output, const std::filesystem::path& p_directory, std::vector<uint32_t>& r_spirv, Result& r_result);
     static void _parse(const std::string& p_output, bool p_failed, std::vector<Message>& r_messages);
     static Result compile(const std::string& p_code);
 

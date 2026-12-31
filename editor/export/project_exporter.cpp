@@ -11,8 +11,10 @@
 #include <fstream>
 #include <iterator>
 #include <system_error>
+#ifdef _WIN32
 #include <windows.h>
 #include <shlobj.h>
+#endif
 
 namespace hh {
 
@@ -34,9 +36,12 @@ std::filesystem::path ProjectExporter::_folder_name(const Project& p_project)
 std::filesystem::path ProjectExporter::_exe_name(const Project& p_project)
 {
     std::filesystem::path exe = _setting_path(p_project.settings.export_exe, p_project.root.filename().wstring() + L"_export");
-    if (exe.extension() != L".exe") exe += L".exe";
+    if (exe.extension() == ".exe") exe.replace_extension();
+    exe += EXE_SUFFIX;
     return exe;
 }
+
+#ifdef _WIN32
 
 bool ProjectExporter::_update_icon_resources(const std::filesystem::path& p_exe, const std::vector<uint8_t>& p_ico)
 {
@@ -92,6 +97,8 @@ bool ProjectExporter::_set_exe_icon(const std::filesystem::path& p_exe, const st
     }
     return false;
 }
+
+#endif
 
 Error ProjectExporter::run(const Project& p_project, const std::filesystem::path& p_destination, std::filesystem::path& r_out)
 {
@@ -154,10 +161,14 @@ Error ProjectExporter::run(const Project& p_project, const std::filesystem::path
         if (ec) log_write("Export: couldn't copy '%s' (%s).", src.string().c_str(), ec.message().c_str());
     }
 
+#ifdef _WIN32
     const std::filesystem::path icon = out / Project::FILE_ICON;
     if (std::filesystem::exists(icon, ec) && !_set_exe_icon(exe, icon)) {
         log_write("Export: couldn't set the executable icon from '%s'.", icon.string().c_str());
     }
+#else
+    std::filesystem::permissions(exe, std::filesystem::perms::owner_exec | std::filesystem::perms::group_exec | std::filesystem::perms::others_exec, std::filesystem::perm_options::add, ec);
+#endif
 
     r_out = exe;
     return OK;

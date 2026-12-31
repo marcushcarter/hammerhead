@@ -126,13 +126,6 @@ void Project::unload()
     settings = {};
 }
 
-std::string Project::export_exe() const
-{
-    std::string exe = settings.export_exe.empty() ? default_export_name() : settings.export_exe;
-    if (std::filesystem::path(exe).extension() != ".exe") exe += ".exe";
-    return exe;
-}
-
 Error Project::save() const
 {
     using enum Error;

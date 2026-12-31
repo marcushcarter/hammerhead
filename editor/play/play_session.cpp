@@ -1,6 +1,11 @@
 #include <editor/play/play_session.h>
 #include <core/application/launch_args.h>
+#include <core/io/path.h>
+#include <drivers/sdl/process_sdl.h>
+#include <SDL3/SDL_timer.h>
+#ifdef _WIN32
 #include <windows.h>
+#endif
 #include <string>
 #include <vector>
 
@@ -9,7 +14,7 @@ namespace hh {
 Error PlaySession::initialize()
 {
     using enum Error;
-
+#ifdef _WIN32
     HANDLE j = CreateJobObjectW(nullptr, nullptr);
     ERR_FAIL_COND_V_MSG(!j, FAILED, "PlaySession: CreateJobObject failed.");
 
@@ -22,57 +27,53 @@ Error PlaySession::initialize()
     }
 
     job = j;
+#endif
     return OK;
 }
 
 void PlaySession::shutdown()
 {
-    if (running) TerminateProcess((HANDLE)process, 0);
-    _close_handles();
-    running = false;
-    stopping = false;
-
-    if (job) {
-        CloseHandle((HANDLE)job);
-        job = nullptr;
-    }
-}
-
-void PlaySession::_close_handles()
-{
     if (process) {
-        CloseHandle((HANDLE)process);
+        if (running) SDL_KillProcess(process, true);
+        SDL_DestroyProcess(process);
         process = nullptr;
     }
-    process_id = 0;
+    running = false;
+    stopping = false;
+#ifdef _WIN32
+    if (job) CloseHandle((HANDLE)job);
+    job = nullptr;
+#endif
 }
 
-void PlaySession::_on_exit()
+void PlaySession::_tie_to_editor(uint32_t p_process_id)
 {
-    DWORD code = 0;
-    GetExitCodeProcess((HANDLE)process, &code);
+#ifdef _WIN32
+    AllowSetForegroundWindow(p_process_id);
+    HANDLE game = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, FALSE, p_process_id);
+    if (!game || !AssignProcessToJobObject((HANDLE)job, game)) log_write("PlaySession: AssignProcessToJobObject failed (%lu); game will not close with the editor.", GetLastError());
+    if (game) CloseHandle(game);
+#else
+    (void)p_process_id;
+#endif
+}
 
-    last_exit_code = code;
-    last_crashed = !terminated && code != 0;
+void PlaySession::_on_exit(int p_code)
+{
+    last_exit_code = p_code;
+    last_crashed = !terminated && p_code != 0;
 
     if (terminated) log_write("Play: game terminated.");
-    else if (code == 0) log_write("Play: game exited.");
-    else if (code >= 0xC0000000u) log_write("Play: game crashed (exception 0x%08lX). Editor unaffected.", code);
-    else log_write("Play: game exited with error code %lu (see its crash log). Editor unaffected.", code);
+    else if (p_code == 0) log_write("Play: game exited.");
+    else if (p_code < 0) log_write("Play: game crashed (0x%08X). Editor unaffected.", (uint32_t)p_code);
+    else log_write("Play: game exited with error code %d (see its crash log). Editor unaffected.", p_code);
 
-    _close_handles();
+    SDL_DestroyProcess(process);
+    process = nullptr;
     root.clear();
     running = false;
     stopping = false;
     terminated = false;
-}
-
-static BOOL CALLBACK _close_process_windows(HWND p_hwnd, LPARAM p_pid)
-{
-    DWORD pid = 0;
-    GetWindowThreadProcessId(p_hwnd, &pid);
-    if (pid == (DWORD)p_pid) PostMessageW(p_hwnd, WM_CLOSE, 0, 0);
-    return TRUE;
 }
 
 Error PlaySession::launch(const std::filesystem::path& p_project_root, const std::filesystem::path& p_world)
@@ -81,48 +82,29 @@ Error PlaySession::launch(const std::filesystem::path& p_project_root, const std
     if (running) return OK;
     ERR_FAIL_COND_V_MSG(p_project_root.empty(), FAILED, "PlaySession: no project loaded.");
 
-    wchar_t exe[MAX_PATH]{};
-    const DWORD n = GetModuleFileNameW(nullptr, exe, MAX_PATH);
-    ERR_FAIL_COND_V_MSG(n == 0 || n == MAX_PATH, FAILED, "PlaySession: GetModuleFileName failed.");
-
+    const std::filesystem::path exe = Paths::executable();
+    ERR_FAIL_COND_V_MSG(exe.empty(), FAILED, "PlaySession: couldn't find the editor's own executable.");
     const std::filesystem::path v_root = _normalize_root(p_project_root);
 
-    std::wstring cmd = L"\"";
-    cmd += exe;
-    cmd += LaunchArgs::parse_command_line().debug ? L"\" --debug --game --pie --project \"" : L"\" --game --pie --project \"";
-    cmd += v_root.wstring();
-    cmd += L"\"";
-    if (!p_world.empty()) {
-        cmd += L" --world \"";
-        cmd += p_world.wstring();
-        cmd += L"\"";
-    }
-    std::vector<wchar_t> cmd_buf(cmd.begin(), cmd.end());
-    cmd_buf.push_back(L'\0');
+    std::vector<std::string> args = { path_to_utf8(exe), "--game", "--pie", "--project", path_to_utf8(v_root) };
+    if (launch_args().debug) args.push_back("--debug");
+    if (!p_world.empty()) args.insert(args.end(), { "--world", path_to_utf8(p_world) });
 
-    STARTUPINFOW si{};
-    si.cb = sizeof(si);
-    PROCESS_INFORMATION pi{};
-    if (!CreateProcessW(exe, cmd_buf.data(), nullptr, nullptr, FALSE, CREATE_SUSPENDED, nullptr, nullptr, &si, &pi)) {
-        log_write("PlaySession: CreateProcess failed (%lu).", GetLastError());
+    process = drivers::SDLProcess::start(args, {}, SDL_PROCESS_STDIO_NULL, SDL_PROCESS_STDIO_INHERITED);
+    if (!process) {
+        log_write("PlaySession: couldn't start the game (%s).", SDL_GetError());
         return FAILED;
     }
+    const uint32_t process_id = (uint32_t)SDL_GetNumberProperty(SDL_GetProcessProperties(process), SDL_PROP_PROCESS_PID_NUMBER, 0);
+    _tie_to_editor(process_id);
 
-    if (job && !AssignProcessToJobObject((HANDLE)job, pi.hProcess)) log_write("PlaySession: AssignProcessToJobObject failed (%lu); game will not close with the editor.", GetLastError());
-
-    AllowSetForegroundWindow(pi.dwProcessId);
-    ResumeThread(pi.hThread);
-    CloseHandle(pi.hThread);
-
-    process = pi.hProcess;
-    process_id = pi.dwProcessId;
     this->root = v_root;
     running = true;
     stopping = false;
     terminated = false;
     stop_deadline_ms = 0;
 
-    log_write("Play: launched game (pid %lu) for '%s'.", pi.dwProcessId, root.string().c_str());
+    log_write("Play: launched game (pid %u) for '%s'.", process_id, root.string().c_str());
     return OK;
 }
 
@@ -142,13 +124,13 @@ void PlaySession::stop()
 
     if (stopping) {
         terminated = true;
-        TerminateProcess((HANDLE)process, 0);
+        SDL_KillProcess(process, true);
         return;
     }
 
-    EnumWindows(_close_process_windows, (LPARAM)process_id);
+    SDL_KillProcess(process, false);
     stopping = true;
-    stop_deadline_ms = GetTickCount64() + STOP_TIMEOUT_MS;
+    stop_deadline_ms = SDL_GetTicks() + STOP_TIMEOUT_MS;
 }
 
 void PlaySession::poll()
@@ -162,15 +144,17 @@ void PlaySession::poll()
         return;
     }
 
-    if (WaitForSingleObject((HANDLE)process, 0) == WAIT_OBJECT_0) {
-        _on_exit();
+    if (SDL_WaitProcess(process, false, nullptr)) {
+        int code = 0;
+        SDL_WaitProcess(process, false, &code);
+        _on_exit(code);
         return;
     }
 
-    if (stopping && !terminated && GetTickCount64() >= stop_deadline_ms) {
+    if (stopping && !terminated && SDL_GetTicks() >= stop_deadline_ms) {
         log_write("Play: game did not close within %u ms, terminating.", STOP_TIMEOUT_MS);
         terminated = true;
-        TerminateProcess((HANDLE)process, 0);
+        SDL_KillProcess(process, true);
     }
 }
 

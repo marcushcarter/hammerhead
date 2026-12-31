@@ -1,5 +1,5 @@
 #pragma once
-#include <sal.h>
+#include <core/base/printf_format.h>
 #include <cstdio>
 #include <deque>
 #include <mutex>
@@ -31,7 +31,7 @@ struct LogSink
 };
 
 LogSink& log_sink();
-void log_write(_Printf_format_string_ const char* p_fmt, ...);
+void log_write(PRINTF_FORMAT const char* p_fmt, ...);
 
 }
 
