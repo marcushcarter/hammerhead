@@ -1,6 +1,7 @@
 #pragma once
 #include <core/base/cpu_profiler.h>
 #include <core/base/error.h>
+#include <core/base/fiber.h>
 #include <atomic>
 #include <condition_variable>
 #include <cstdint>
@@ -58,7 +59,7 @@ struct JobCounter
 
 struct JobFiber
 {
-    void* handle = nullptr;
+    Fiber fiber;
     uint32_t pinned_thread = UINT32_MAX;
     JobPriority priority = JobPriority::NORMAL;
     CpuProfiler::FiberZones zones{};
@@ -151,11 +152,9 @@ struct JobSystem
     std::atomic<bool> running{ false };
     std::vector<std::unique_ptr<Worker>> workers;
     JobFiber main_fiber;
-    bool _main_converted = false;
 
     Worker* _worker() const;
     void _worker_thread(uint32_t p_index);
-    void _pin_current_thread(uint32_t p_index);
     Error initialize(const JobSystemCreateInfo& p_info = {});
     void shutdown();
     bool main_adopt();
@@ -291,7 +290,7 @@ struct JobSystem
     std::vector<JobFiber*> _fiber_free;
     std::vector<JobFiber*> _fiber_all;
 
-    static void __stdcall _fiber_entry(void* p_param);
+    static void _fiber_entry(void* p_param);
     JobFiber* _fiber_acquire();
     void _fiber_loop();
     void _fiber_release(JobFiber* p_fiber);

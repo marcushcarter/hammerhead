@@ -1,9 +1,7 @@
 #include <core/base/jobs.h>
-#include <windows.h>
-#include <immintrin.h>
+#include <core/base/thread.h>
 #include <cstdio>
 #include <cstdlib>
-#include <cwchar>
 
 namespace hh {
 
@@ -11,7 +9,7 @@ void SpinLock::lock()
 {
     for (;;) {
         if (state.exchange(1, std::memory_order_acquire) == 0) return;
-        while (state.load(std::memory_order_relaxed) != 0) _mm_pause();
+        while (state.load(std::memory_order_relaxed) != 0) cpu_pause();
     }
 }
 
@@ -19,13 +17,7 @@ static thread_local JobSystem::Worker* t_worker = nullptr;
 
 static void _thread_name(const char* p_name)
 {
-    using SetThreadDescriptionFn = HRESULT(WINAPI*)(HANDLE, PCWSTR);
-    static const SetThreadDescriptionFn fn = (SetThreadDescriptionFn)(void*)GetProcAddress(GetModuleHandleW(L"kernel32.dll"), "SetThreadDescription");
-    if (fn) {
-        wchar_t wide[32];
-        std::swprintf(wide, 32, L"%hs", p_name);
-        fn(GetCurrentThread(), wide);
-    }
+    thread_set_name(p_name);
     cpu_profiler().set_thread_name(p_name);
 }
 
@@ -52,8 +44,8 @@ Error JobSystem::initialize(const JobSystemCreateInfo& p_info)
     if (running.load()) return OK;
 
     info = p_info;
-    const uint32_t active = (uint32_t)GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
-    const uint32_t logical = active ? active : 1;
+    info.pin_threads = info.pin_threads && THREAD_PINNING;
+    const uint32_t logical = thread_processor_count();
     const uint32_t worker_count = info.worker_count ? info.worker_count : logical;
     const uint32_t background_count = info.background_count ? info.background_count : (logical / 2 > 2 ? logical / 2 : 2);
 
@@ -81,14 +73,11 @@ Error JobSystem::initialize(const JobSystemCreateInfo& p_info)
 
 bool JobSystem::main_adopt()
 {
-    main_fiber.handle = ConvertThreadToFiberEx(nullptr, FIBER_FLAG_FLOAT_SWITCH);
-    _main_converted = main_fiber.handle != nullptr;
-    if (!main_fiber.handle) main_fiber.handle = GetCurrentFiber();
-    if (!main_fiber.handle || main_fiber.handle == (void*)(uintptr_t)0x1E00) return false;
+    if (!main_fiber.fiber.thread_to_fiber()) return false;
     main_fiber.pinned_thread = MAIN_THREAD;
     workers[MAIN_THREAD]->current = &main_fiber;
     t_worker = workers[MAIN_THREAD].get();
-    if (info.pin_threads) _pin_current_thread(MAIN_THREAD);
+    if (info.pin_threads) thread_pin(MAIN_THREAD);
     cpu_profiler().main_lane_adopt();
     return true;
 }
@@ -96,12 +85,9 @@ bool JobSystem::main_adopt()
 void JobSystem::main_release()
 {
     cpu_profiler().main_lane_release();
-    if (_main_converted) ConvertFiberToThread();
-    _main_converted = false;
+    main_fiber.fiber.fiber_to_thread();
     t_worker = nullptr;
-    DWORD_PTR process = 0;
-    DWORD_PTR system = 0;
-    if (info.pin_threads && GetProcessAffinityMask(GetCurrentProcess(), &process, &system) && process) SetThreadAffinityMask(GetCurrentThread(), process);
+    if (info.pin_threads) thread_unpin();
 }
 
 void JobSystem::shutdown()
@@ -137,20 +123,19 @@ void JobSystem::shutdown()
     const uint32_t parked = (uint32_t)(_fiber_all.size() - _fiber_free.size());
     if (parked) log_write("JobSystem: %u fiber(s) were still waiting on counters at shutdown.", parked);
     for (JobFiber* f : _fiber_all) {
-        DeleteFiber(f->handle);
+        f->fiber.destroy();
         delete f;
     }
     _fiber_all.clear();
     _fiber_free.clear();
 
-    if (_main_converted) ConvertFiberToThread();
-    _main_converted = false;
+    main_fiber.fiber.fiber_to_thread();
     main_fiber = {};
     t_worker = nullptr;
     workers.clear();
 }
 
-__declspec(noinline) JobSystem::Worker* JobSystem::_worker() const
+NO_INLINE JobSystem::Worker* JobSystem::_worker() const
 {
     return t_worker;
 }
@@ -163,11 +148,10 @@ void JobSystem::_worker_thread(uint32_t p_index)
     char name[32];
     std::snprintf(name, sizeof(name), "Job Worker %u", p_index);
     _thread_name(name);
-    if (info.pin_threads) _pin_current_thread(p_index);
+    if (info.pin_threads) thread_pin(p_index);
 
-    w.home.handle = ConvertThreadToFiberEx(nullptr, FIBER_FLAG_FLOAT_SWITCH);
-    if (!w.home.handle) {
-        log_write("JobSystem: worker %u could not become a fiber (%lu).", p_index, GetLastError());
+    if (!w.home.fiber.thread_to_fiber()) {
+        log_write("JobSystem: worker %u could not become a fiber.", p_index);
         t_worker = nullptr;
         return;
     }
@@ -176,7 +160,7 @@ void JobSystem::_worker_thread(uint32_t p_index)
 
     _switch(&w.home, _fiber_acquire(), SwitchAction::NONE, nullptr);
 
-    ConvertFiberToThread();
+    w.home.fiber.fiber_to_thread();
     t_worker = nullptr;
 }
 
@@ -185,7 +169,7 @@ void JobSystem::_background_thread(uint32_t p_index)
     char name[32];
     std::snprintf(name, sizeof(name), "Background %u", p_index);
     _thread_name(name);
-    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL);
+    thread_set_background_priority();
 
     CpuProfiler& cpu = cpu_profiler();
     for (;;) {
@@ -202,12 +186,6 @@ void JobSystem::_background_thread(uint32_t p_index)
         cpu.zone_end();
         if (job.counter) _counter_decrement(job.counter, 1);
     }
-}
-
-void JobSystem::_pin_current_thread(uint32_t p_index)
-{
-    if (p_index >= 64) return;
-    SetThreadAffinityMask(GetCurrentThread(), (DWORD_PTR)1 << p_index);
 }
 
 uint32_t JobSystem::thread_index() const
@@ -250,8 +228,8 @@ void JobSystem::_os_wait(JobCounter& r_counter, uint32_t p_target)
 {
     uint32_t spins = 0;
     while (r_counter.value.load(std::memory_order_acquire) != p_target) {
-        if (++spins < 256) _mm_pause();
-        else SwitchToThread();
+        if (++spins < 256) cpu_pause();
+        else std::this_thread::yield();
     }
     r_counter.lock.lock();
     r_counter.lock.unlock();
@@ -389,7 +367,7 @@ void JobSystem::_idle(Worker& r_worker)
 {
     for (uint32_t i = 0; i < SPIN_BEFORE_SLEEP; i++) {
         if (_has_work(r_worker) || !running.load(std::memory_order_relaxed)) return;
-        _mm_pause();
+        cpu_pause();
     }
 
     const uint32_t seen = r_worker.wake.load();
@@ -441,7 +419,7 @@ void JobSystem::_wake_all()
     }
 }
 
-void __stdcall JobSystem::_fiber_entry(void* p_param)
+void JobSystem::_fiber_entry(void* p_param)
 {
     JobSystem* js = static_cast<JobSystem*>(p_param);
     js->_after_switch();
@@ -460,11 +438,7 @@ JobFiber* JobSystem::_fiber_acquire()
     _fiber_lock.unlock();
 
     JobFiber* f = new JobFiber();
-    f->handle = CreateFiberEx(info.fiber_stack_commit, info.fiber_stack_reserve, FIBER_FLAG_FLOAT_SWITCH, (LPFIBER_START_ROUTINE)&JobSystem::_fiber_entry, this);
-    if (!f->handle) {
-        log_write("JobSystem: CreateFiberEx failed (%lu).", GetLastError());
-        std::abort();
-    }
+    if (!f->fiber.create(&JobSystem::_fiber_entry, this, info.fiber_stack_commit, info.fiber_stack_reserve)) std::abort();
     _fiber_lock.lock();
     _fiber_all.push_back(f);
     _fiber_lock.unlock();
@@ -507,7 +481,7 @@ void JobSystem::_fiber_release(JobFiber* p_fiber)
     _fiber_lock.unlock();
 }
 
-__declspec(noinline) void JobSystem::_switch(JobFiber* p_from, JobFiber* p_to, SwitchAction p_action, SpinLock* p_lock)
+NO_INLINE void JobSystem::_switch(JobFiber* p_from, JobFiber* p_to, SwitchAction p_action, SpinLock* p_lock)
 {
     Worker* w = _worker();
     cpu_profiler().fiber_suspend(p_from->zones);
@@ -515,11 +489,11 @@ __declspec(noinline) void JobSystem::_switch(JobFiber* p_from, JobFiber* p_to, S
     w->previous_action = p_action;
     w->previous_lock = p_lock;
     w->current = p_to;
-    SwitchToFiber(p_to->handle);
+    Fiber::switch_to(p_from->fiber, p_to->fiber);
     _after_switch();
 }
 
-__declspec(noinline) void JobSystem::_after_switch()
+NO_INLINE void JobSystem::_after_switch()
 {
     Worker* w = _worker();
     JobFiber* prev = w->previous;
