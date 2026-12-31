@@ -370,6 +370,12 @@ Error Application::run()
     window_visible = sdl.window_is_visible(main_window);
 
     Error err = OK;
+    sdl.on_window_moving = [&] {
+        if (err != OK) return;
+        const float cap = fps_cap();
+        if (cap > 0.0f) frame_limiter.wait(cap);
+        err = _frame();
+    };
     while (!load_cancelled) {
         const BackgroundPolicy policy = background_policy();
 
@@ -388,6 +394,7 @@ Error Application::run()
             sdl.wait_events(remaining.count() > 0 ? (uint32_t)remaining.count() : 0u);
             cpu.zone_end();
         }
+        if (err != OK) break;
         if (sdl.window_should_close(main_window)) {
             if (on_close_requested()) break;
             sdl.window_cancel_close(main_window);
@@ -407,6 +414,7 @@ Error Application::run()
         err = _frame();
         if (err != OK) break;
     }
+    sdl.on_window_moving = nullptr;
 
     dd.device_wait_idle();
     on_shutdown();

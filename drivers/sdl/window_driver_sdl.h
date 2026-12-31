@@ -3,6 +3,7 @@
 #include <SDL3/SDL.h>
 #include <atomic>
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -21,12 +22,15 @@ struct WindowDriverSDL
     SDL_Cursor* grab_cursor = nullptr;
     SDL_Cursor* grab_cursor_previous = nullptr;
     int grab_cursor_scale = 0;
+    std::function<void()> on_window_moving;
+    bool pumping = false;
 
     Error initialize();
     void shutdown();
     void poll_events();
     bool wait_events(uint32_t p_timeout_ms);
     void _process_event(const SDL_Event& p_event);
+    static bool SDLCALL _moving_watch(void* p_data, SDL_Event* p_event);
 
     static std::wstring utf8_to_wide(std::string_view p_text);
     static std::string wide_to_utf8(std::wstring_view p_text);
@@ -68,6 +72,7 @@ struct WindowDriverSDL
         std::atomic<bool> close_requested = false;
         uint32_t width = 0;
         uint32_t height = 0;
+        bool maximized = false;
 
         Frame frame = Frame::SYSTEM;
         bool resizable = true;

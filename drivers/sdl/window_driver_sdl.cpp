@@ -51,11 +51,13 @@ Error WindowDriverSDL::initialize()
         log_write("SDL: %s", SDL_GetError());
         ERR_FAIL_COND_V_MSG(true, FAILED, "Couldn't initialize SDL.");
     }
+    SDL_AddEventWatch(_moving_watch, this);
     return OK;
 }
 
 void WindowDriverSDL::shutdown()
 {
+    SDL_RemoveEventWatch(_moving_watch, this);
     if (grab_cursor) SDL_DestroyCursor(grab_cursor);
     grab_cursor = nullptr;
     grab_cursor_previous = nullptr;
@@ -66,14 +68,39 @@ void WindowDriverSDL::shutdown()
 void WindowDriverSDL::poll_events()
 {
     SDL_Event event;
+    pumping = true;
     while (SDL_PollEvent(&event)) _process_event(event);
+    pumping = false;
 }
 
 bool WindowDriverSDL::wait_events(uint32_t p_timeout_ms)
 {
+    pumping = true;
     const bool pending = SDL_WaitEventTimeout(nullptr, (Sint32)std::min(p_timeout_ms, (uint32_t)INT32_MAX));
     poll_events();
     return pending;
+}
+
+bool WindowDriverSDL::_moving_watch(void* p_data, SDL_Event* p_event)
+{
+    if (p_event->type != SDL_EVENT_WINDOW_EXPOSED || p_event->window.data1 != 1) return true;
+    WindowDriverSDL& driver = *static_cast<WindowDriverSDL*>(p_data);
+    if (!driver.pumping || !driver.on_window_moving) return true;
+
+    SDL_Window* handle = SDL_GetWindowFromEvent(p_event);
+    const auto found = std::find_if(driver.windows.begin(), driver.windows.end(), [&](const Window* p_w) { return p_w->handle == handle; });
+    if (!handle || found == driver.windows.end()) return true;
+    Window& window = **found;
+
+    if (driver.window_is_maximized(window) != window.maximized) _window_update_size(window);
+    int w = 0;
+    int h = 0;
+    if (!SDL_GetWindowSizeInPixels(handle, &w, &h) || (uint32_t)w != window.width || (uint32_t)h != window.height) return true;
+
+    driver.pumping = false;
+    driver.on_window_moving();
+    driver.pumping = true;
+    return true;
 }
 
 void WindowDriverSDL::_process_event(const SDL_Event& p_event)
@@ -196,6 +223,7 @@ void WindowDriverSDL::_window_update_size(Window& r_window)
     if (!SDL_GetWindowSizeInPixels(r_window.handle, &w, &h)) return;
     r_window.width = (uint32_t)w;
     r_window.height = (uint32_t)h;
+    r_window.maximized = (SDL_GetWindowFlags(r_window.handle) & SDL_WINDOW_MAXIMIZED) != 0;
     if (r_window.frame == Frame::CUSTOM && r_window.has_ctrls) _window_layout_controls(r_window);
 }
 
