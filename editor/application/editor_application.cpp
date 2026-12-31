@@ -24,7 +24,7 @@
 #include <vector>
 #include <editor/ui/ui_style.h>
 #include <editor/ui/ui_widgets.h>
-#include <drivers/windows/dialogs_win32.h>
+#include <drivers/sdl/dialogs_sdl.h>
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <IconsFontAwesome6.h>
@@ -42,9 +42,10 @@ static constexpr float SCENE_CAMERA_DISTANCE = 5.0f;
 
 Error EditorApplication::on_window_created()
 {
-    win32.window_set_custom_titlebar(main_window, true);
-    win32.window_set_title(main_window, "Hammerhead Editor");
-    return win32.window_set_icon(main_window, EmbeddedResource::load_icon(L"APP_ICON"));
+    sdl.window_set_custom_titlebar(main_window, true);
+    sdl.window_set_title(main_window, "Hammerhead Editor");
+    const EmbeddedResource::Blob icon = EmbeddedResource::load(L"ICON_PNG");
+    return sdl.window_set_app_icon(main_window, icon.data, icon.size);
 }
 
 Error EditorApplication::on_init()
@@ -102,7 +103,7 @@ Error EditorApplication::on_init()
     err = thumbnails.initialize(dd);
     ERR_FAIL_COND_V(err != OK, err);
 
-    _ctx.win32 = &win32;
+    _ctx.sdl = &sdl;
     _ctx.main_window = &main_window;
     _ctx.imgui = &imgui;
     _ctx.git = &git;
@@ -211,7 +212,7 @@ Error EditorApplication::on_init()
 void EditorApplication::_apply_theme()
 {
     settings.theme.apply();
-    if (win32.window_set_titlebar_color(main_window, (COLORREF)Theme::to_colorref(ImGui::GetStyle().Colors[ImGuiCol_MenuBarBg])) != Error::OK) log_write("Editor: custom titlebar color unsupported (needs Windows 11).");
+    if (sdl.window_set_titlebar_color(main_window, Theme::to_colorref(ImGui::GetStyle().Colors[ImGuiCol_MenuBarBg])) != Error::OK) log_write("Editor: custom titlebar color unsupported (needs Windows 11).");
 }
 
 void EditorApplication::on_shutdown()
@@ -391,7 +392,7 @@ void EditorApplication::on_update(float p_dt)
         _save_project_state();
         settings.dirty = false;
     }
-    win32.window_set_grab_cursor(main_window, ui_grab_cursor_take());
+    sdl.window_set_grab_cursor(main_window, ui_grab_cursor_take());
 }
 
 void EditorApplication::on_background_tick()
@@ -407,8 +408,8 @@ void EditorApplication::on_background_tick()
     imports_notified = imports.completed.size();
     if (finished.empty()) return;
     const std::string message = finished.size() == 1 ? finished.front() + " finished importing." : std::to_string(finished.size()) + " assets finished importing.";
-    win32.notify(main_window, "Import complete", message);
-    win32.window_flash(main_window);
+    sdl.notify(main_window, "Import complete", message);
+    sdl.window_flash(main_window);
 }
 
 void EditorApplication::_tick_imports()
@@ -544,7 +545,7 @@ bool EditorApplication::_confirm_cancel_imports(const wchar_t* p_action)
     if (count > 0) {
         const std::wstring heading = count == 1 ? L"1 item is still importing" : std::to_wstring(count) + L" items are still importing";
         const std::wstring body = std::wstring(p_action) + L" will cancel every import in progress.";
-        if (!drivers::Win32Dialogs::ask(L"Hammerhead Editor", heading.c_str(), body.c_str(), L"Cancel Imports", L"Keep Importing")) return false;
+        if (!drivers::SDLDialogs::ask(L"Hammerhead Editor", heading.c_str(), body.c_str(), L"Cancel Imports", L"Keep Importing")) return false;
         imports.cancel_all();
     }
     imports.wait_all();
@@ -663,7 +664,7 @@ void EditorApplication::_restore_documents()
 void EditorApplication::_queue_last_project(const std::filesystem::path& p_last)
 {
     if (p_last.empty() || !settings.reopen_last_project) return;
-    if (GetAsyncKeyState(VK_SHIFT) & 0x8000) {
+    if (drivers::WindowDriverSDL::shift_held()) {
         log_write("Editor: Shift held, not reopening '%s'.", p_last.string().c_str());
         return;
     }
@@ -886,7 +887,7 @@ void EditorApplication::_update_window_title()
     }
     if (title == _window_title) return;
     _window_title = title;
-    win32.window_set_title(main_window, _window_title.c_str());
+    sdl.window_set_title(main_window, _window_title.c_str());
 }
 
 void EditorApplication::_draw_top_bar()
@@ -904,8 +905,8 @@ void EditorApplication::_draw_top_bar()
         const ImVec2 origin = ImGui::GetWindowPos();
         const float width = ImGui::GetWindowWidth();
         const float caption_x = origin.x + width - ui.titlebar.caption_width * 3.0f;
-        win32.window_titlebar_reset(main_window, (int)H);
-        const auto block = [&](float p_x0, float p_x1) { win32.window_titlebar_add_rect(main_window, (long)(p_x0 - origin.x), 0, (long)(p_x1 - origin.x), (long)H); };
+        sdl.window_titlebar_reset(main_window, (int)H);
+        const auto block = [&](float p_x0, float p_x1) { sdl.window_titlebar_add_rect(main_window, (int)(p_x0 - origin.x), 0, (int)(p_x1 - origin.x), (int)H); };
         _top_bar_logo(origin, H);
         if (project.loaded()) {
             g_topbar.x = origin.x + H;
@@ -930,7 +931,7 @@ void EditorApplication::_top_bar_caption_buttons(ImVec2 p_origin, float p_width,
     const float btn_w = ui.titlebar.caption_width;
     const float x0 = p_origin.x + p_width - btn_w * 3.0f;
     const ImVec2 mouse = ImGui::GetIO().MousePos;
-    const auto rect = [&](float p_x) { return RECT{ (long)(p_x - p_origin.x), 0, (long)(p_x + btn_w - p_origin.x), (long)p_height }; };
+    const auto rect = [&](float p_x) { return SDL_Rect{ (int)(p_x - p_origin.x), 0, (int)btn_w, (int)p_height }; };
     const auto button = [&](float p_x, int p_glyph) {
         const ImVec2 a(p_x, p_origin.y);
         const ImVec2 b(p_x + btn_w, p_origin.y + p_height);
@@ -956,9 +957,9 @@ void EditorApplication::_top_bar_caption_buttons(ImVec2 p_origin, float p_width,
         }
     };
     button(x0, 0);
-    button(x0 + btn_w, win32.window_is_maximized(main_window) ? 2 : 1);
+    button(x0 + btn_w, sdl.window_is_maximized(main_window) ? 2 : 1);
     button(x0 + btn_w * 2.0f, 3);
-    win32.window_titlebar_set_controls(main_window, rect(x0), rect(x0 + btn_w), rect(x0 + btn_w * 2.0f));
+    sdl.window_titlebar_set_controls(main_window, rect(x0), rect(x0 + btn_w), rect(x0 + btn_w * 2.0f));
 }
 
 void EditorApplication::_top_bar_logo(ImVec2 p_origin, float p_height)
@@ -977,7 +978,7 @@ void EditorApplication::_top_bar_menus()
         if (ImGui::MenuItem("Save All", nullptr, false, workspace.scene.any_dirty() || documents.any_dirty() || workspace.resource_viewer.any_dirty() || workspace.material_editor.any_dirty())) save_all();
         ImGui::Separator();
         if (ImGui::MenuItem("Close Project")) close_project();
-        if (ImGui::MenuItem("Quit", "Alt+F4")) win32.window_request_close(main_window);
+        if (ImGui::MenuItem("Quit", "Alt+F4")) sdl.window_request_close(main_window);
         _topbar_menu_end();
     }
 

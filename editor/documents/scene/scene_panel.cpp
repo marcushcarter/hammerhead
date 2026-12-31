@@ -11,7 +11,7 @@
 #include <core/scene/scene.h>
 #include <core/scene/template.h>
 #include <core/scene/components.h>
-#include <drivers/windows/dialogs_win32.h>
+#include <drivers/sdl/dialogs_sdl.h>
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <algorithm>
@@ -659,7 +659,7 @@ void ScenePanel::_delete_selection(EditorContext& ctx)
     _entity_label(_entity_name(world, top.front()), top.front(), label);
     const std::wstring counts = std::to_wstring(children) + (children == 1 ? L" child?" : L" children?");
     const std::wstring heading = top.size() == 1 ? L"Delete \"" + std::filesystem::path(reinterpret_cast<const char8_t*>(label)).wstring() + L"\" and its " + counts : L"Delete " + std::to_wstring(top.size()) + L" entities and their " + counts;
-    if (drivers::Win32Dialogs::confirm(L"Delete", heading.c_str(), L"This can't be undone.")) _delete_now(ctx, false);
+    if (drivers::SDLDialogs::confirm(L"Delete", heading.c_str(), L"This can't be undone.")) _delete_now(ctx, false);
 }
 
 void ScenePanel::_delete_now(EditorContext& ctx, bool p_keep_children)

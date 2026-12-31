@@ -20,9 +20,10 @@ struct SplashSpark
 
 struct SplashScreen
 {
+    static constexpr float LOGO_SECONDS = 4.35f;
     static constexpr float FADE_SECONDS = 0.35f;
     static constexpr float PAUSE_SECONDS = 0.5f;
-    static constexpr float ZOOM_SECONDS = 3.6f;
+    static constexpr float ZOOM_SECONDS = 4.8f;
     static constexpr float MAX_STEP_SECONDS = 0.05f;
     static constexpr float FRAME_SECONDS = 1.0f / 60.0f;
     static constexpr uint32_t MAX_HEIGHT = 1080;

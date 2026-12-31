@@ -21,18 +21,17 @@ Error Application::_initialize(const ApplicationCreateInfo& p_create_info)
     profiling.enabled = wants_profiling();
     cpu_profiler().enabled = profiling.enabled;
 
-    Error err = win32.initialize();
+    Error err = sdl.initialize();
     ERR_FAIL_COND_V(err != OK, err);
-    drivers::WindowDriverWin32::WindowCreateInfo window_ci;
+    drivers::WindowDriverSDL::WindowCreateInfo window_ci;
     window_ci.title = p_create_info.window_title;
     window_ci.width = p_create_info.width;
     window_ci.height = p_create_info.height;
-    window_ci.frame = wants_custom_titlebar() ? drivers::WindowDriverWin32::Frame::CUSTOM : drivers::WindowDriverWin32::Frame::SYSTEM;
+    window_ci.frame = wants_custom_titlebar() ? drivers::WindowDriverSDL::Frame::CUSTOM : drivers::WindowDriverSDL::Frame::SYSTEM;
     window_ci.imgui = true;
-    window_ci.quit_on_destroy = true;
-    err = win32.window_create(main_window, window_ci);
+    err = sdl.window_create(main_window, window_ci);
     ERR_FAIL_COND_V(err != OK, err);
-    // win32.window_set_minimum_size(main_window, 900, 600);
+    // sdl.window_set_minimum_size(main_window, 900, 600);
 
     err = on_window_created();
     ERR_FAIL_COND_V(err != OK, err);
@@ -47,7 +46,7 @@ Error Application::_load()
 
     load_times.step("Vulkan");
     cd.validation = debug;
-    Error err = cd.full_initialize_windows(main_window.hwnd);
+    Error err = cd.full_initialize(main_window.handle);
     ERR_FAIL_COND_V(err != OK, err);
 
     err = dd.initialize(cd, cd.optimal_device_index, 3);
@@ -70,7 +69,7 @@ Error Application::_load()
 
     load_times.step("ImGui");
     drivers::ImGuiDriverCreateInfo imgui_ci{};
-    imgui_ci.hwnd = main_window.hwnd;
+    imgui_ci.window = main_window.handle;
     imgui_ci.instance = cd.instance;
     imgui_ci.physical_device = dd.physical_device;
     imgui_ci.device = dd.device;
@@ -96,7 +95,7 @@ Error Application::_load()
     err = on_init();
     ERR_FAIL_COND_V(err != OK, err);
 
-    frame_stats.initialize(main_window.hwnd);
+    frame_stats.initialize(sdl.window_refresh_rate(main_window));
     err = frame_limiter.initialize();
     ERR_FAIL_COND_V(err != OK, err);
 
@@ -104,31 +103,31 @@ Error Application::_load()
         err = renderer.offscreen_begin();
         ERR_FAIL_COND_V(err != OK, err);
     } else {
-        win32.window_set_cloaked(main_window, true);
-        win32.window_show(main_window);
+        sdl.window_set_cloaked(main_window, true);
+        sdl.window_show(main_window);
     }
     last_time = std::chrono::steady_clock::now();
     load_times.step("First frames");
     for (uint32_t i = 0; i < REDRAW_FRAMES && !load_cancelled; i++) {
-        if (!splash.active) win32.poll_events();
+        if (!splash.active) sdl.poll_events();
         err = _frame();
         ERR_FAIL_COND_V(err != OK, err);
     }
-    if (!splash.active) win32.window_set_cloaked(main_window, false);
+    if (!splash.active) sdl.window_set_cloaked(main_window, false);
     load_times.finish();
     return OK;
 }
 
 Error Application::_load_behind_splash()
 {
-    using Win32 = drivers::WindowDriverWin32;
+    using Driver = drivers::WindowDriverSDL;
 
-    if (main_window.frame == Win32::Frame::CUSTOM) {
-        splash.button_w = (float)Win32::LOADING_BUTTON_WIDTH;
-        splash.button_h = (float)Win32::LOADING_BUTTON_HEIGHT;
-        splash.button_glyph = (float)Win32::LOADING_BUTTON_GLYPH;
+    if (main_window.frame == Driver::Frame::CUSTOM) {
+        splash.button_w = (float)Driver::LOADING_BUTTON_WIDTH;
+        splash.button_h = (float)Driver::LOADING_BUTTON_HEIGHT;
+        splash.button_glyph = (float)Driver::LOADING_BUTTON_GLYPH;
     }
-    win32.window_loading_begin(main_window);
+    sdl.window_loading_begin(main_window);
 
     Error err = Error::OK;
     bool adopted = false;
@@ -141,24 +140,24 @@ Error Application::_load_behind_splash()
     });
 
     for (;;) {
-        win32.poll_events();
-        win32.window_loading_update(main_window, !splash.attached);
+        sdl.poll_events();
+        sdl.window_loading_update(main_window, !splash.attached);
         splash.hover = (uint32_t)main_window.loading_hover;
-        if (!load_cancelled && win32.window_should_close(main_window)) {
+        if (!load_cancelled && sdl.window_should_close(main_window)) {
             load_cancelled = true;
             splash.muted = true;
-            win32.window_hide(main_window);
+            sdl.window_hide(main_window);
             on_load_cancelled();
         }
         if (splash.loaded && (load_cancelled || err != Error::OK || !splash.playing())) break;
-        win32.wait_events(16);
+        sdl.wait_events(16);
     }
     loader.join();
     adopted = job_system().main_adopt();
 
     splash.stop_thread();
     renderer.offscreen_end();
-    win32.window_loading_end(main_window);
+    sdl.window_loading_end(main_window);
     if (ImGui::GetCurrentContext()) {
         ImGui::GetIO().ClearEventsQueue();
         ImGui::GetIO().ClearInputKeys();
@@ -229,8 +228,8 @@ void Application::shutdown()
     dd.shutdown();
     cd.shutdown();
 
-    win32.window_free(main_window);
-    win32.shutdown();
+    sdl.window_free(main_window);
+    sdl.shutdown();
 
     frame_limiter.shutdown();
     cpu_profiler().shutdown();
@@ -266,7 +265,7 @@ Error Application::_frame()
     last_time = now;
     if (delta > 0.25) delta = 0.25;
 
-    if (!win32.window_is_focused(main_window)) ImGui::GetIO().AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+    if (!sdl.window_is_focused(main_window)) ImGui::GetIO().AddMousePosEvent(-FLT_MAX, -FLT_MAX);
 
     cpu.zone_begin("ImGui Begin");
     imgui.begin_frame(renderer.frame_number, renderer.frame_count, renderer.resize_epoch);
@@ -342,13 +341,13 @@ Error Application::_frame()
 
 void Application::_update_window_state()
 {
-    const bool focused = win32.window_is_focused(main_window);
-    const bool visible = win32.window_is_visible(main_window);
-    const bool focus_gained = win32.window_consume_focus_gained(main_window);
+    const bool focused = sdl.window_is_focused(main_window);
+    const bool visible = sdl.window_is_visible(main_window);
+    const bool focus_gained = sdl.window_consume_focus_gained(main_window);
     const bool regained = (focused && !window_focused) || (visible && !window_visible) || (focus_gained && focused);
 
     if (regained) last_time = std::chrono::steady_clock::now();
-    if (win32.window_consume_resized(main_window)) redraw_frames = REDRAW_FRAMES;
+    if (sdl.window_consume_resized(main_window)) redraw_frames = REDRAW_FRAMES;
     if (focused != window_focused) {
         window_focused = focused;
         on_focus_changed(focused);
@@ -367,8 +366,8 @@ Error Application::run()
     CpuProfiler& cpu = cpu_profiler();
     last_time = std::chrono::steady_clock::now();
     background_last_tick = last_time;
-    window_focused = win32.window_is_focused(main_window);
-    window_visible = win32.window_is_visible(main_window);
+    window_focused = sdl.window_is_focused(main_window);
+    window_visible = sdl.window_is_visible(main_window);
 
     Error err = OK;
     while (!load_cancelled) {
@@ -381,17 +380,17 @@ Error Application::run()
                 frame_limiter.wait(cap);
                 cpu.zone_end();
             }
-            win32.poll_events();
+            sdl.poll_events();
         } else {
             const auto elapsed = std::chrono::steady_clock::now() - background_last_tick;
             const auto remaining = std::chrono::milliseconds(policy.housekeeping_ms) - std::chrono::ceil<std::chrono::milliseconds>(elapsed);
             cpu.zone_begin("Background Wait", CpuProfiler::FLAG_WAIT);
-            win32.wait_events(remaining.count() > 0 ? (uint32_t)remaining.count() : 0u);
+            sdl.wait_events(remaining.count() > 0 ? (uint32_t)remaining.count() : 0u);
             cpu.zone_end();
         }
-        if (win32.window_should_close(main_window)) {
+        if (sdl.window_should_close(main_window)) {
             if (on_close_requested()) break;
-            win32.window_cancel_close(main_window);
+            sdl.window_cancel_close(main_window);
         }
 
         _update_window_state();

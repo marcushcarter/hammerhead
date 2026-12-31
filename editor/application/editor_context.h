@@ -2,7 +2,7 @@
 #include <functional>
 #include <filesystem>
 #include <vector>
-#include <drivers/windows/window_driver_win32.h>
+#include <drivers/sdl/window_driver_sdl.h>
 #include <core/assets/guid.h>
 
 namespace hh {
@@ -40,8 +40,8 @@ enum class AssetType : uint32_t;
 
 struct EditorContext
 {
-    drivers::WindowDriverWin32* win32 = nullptr;
-    drivers::WindowDriverWin32::Window* main_window = nullptr;
+    drivers::WindowDriverSDL* sdl = nullptr;
+    drivers::WindowDriverSDL::Window* main_window = nullptr;
     drivers::ImGuiDriver* imgui = nullptr;
     drivers::GitDriver* git = nullptr;
 

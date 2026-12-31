@@ -5,7 +5,7 @@
 #include <core/project/project.h>
 #include <editor/assets/content_cooker.h>
 #include <editor/assets/import/icon_cooker.h>
-#include <drivers/windows/dialogs_win32.h>
+#include <drivers/sdl/dialogs_sdl.h>
 #include <drivers/upscalers/upscaler_sdks.h>
 #include <cstring>
 #include <fstream>
@@ -168,14 +168,14 @@ void ProjectExporter::run_with_dialog(Project& r_project)
     if (!r_project.loaded()) return;
     if (r_project.save() != Error::OK) log_write("Export: failed to save the project settings.");
 
-    const std::filesystem::path destination = drivers::Win32Dialogs::open_folder(L"Export Project");
+    const std::filesystem::path destination = drivers::SDLDialogs::open_folder(L"Export Project");
     if (destination.empty()) return;
 
     const std::filesystem::path folder = _folder_name(r_project);
     std::error_code ec;
     if (std::filesystem::exists(destination / folder, ec) && !std::filesystem::is_empty(destination / folder, ec)) {
         const std::wstring heading = L"Replace \"" + folder.wstring() + L"\"?";
-        if (!drivers::Win32Dialogs::confirm(L"Export Project", heading.c_str(), L"The existing export's Data folder and executable are replaced. Other files in it are left alone.")) return;
+        if (!drivers::SDLDialogs::confirm(L"Export Project", heading.c_str(), L"The existing export's Data folder and executable are replaced. Other files in it are left alone.")) return;
     }
 
     std::filesystem::path exe;

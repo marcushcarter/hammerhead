@@ -5,7 +5,7 @@
 
 namespace hh {
 
-namespace drivers { struct WindowDriverWin32; }
+namespace drivers { struct WindowDriverSDL; }
 
 struct Theme
 {

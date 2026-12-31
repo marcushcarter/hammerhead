@@ -1,6 +1,5 @@
 #pragma once
 #include <core/base/cpu_profiler.h>
-#include <windows.h>
 #include <cstdint>
 
 namespace hh {
@@ -38,7 +37,7 @@ struct FrameStats
     uint32_t refresh_hz = 0;
     bool visible = true;
 
-    void initialize(HWND p_hwnd);
+    void initialize(uint32_t p_refresh_hz);
     void update(const CpuProfiler& p_profiler, float p_gpu_ms);
 
     uint32_t _row(const char* p_name, bool p_wait);

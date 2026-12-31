@@ -15,8 +15,8 @@
 #include <core/rendering/renderer.h>
 #include <core/scene/archive.h>
 #include <core/scene/scene.h>
-#include <drivers/windows/dialogs_win32.h>
-#include <drivers/windows/window_driver_win32.h>
+#include <drivers/sdl/dialogs_sdl.h>
+#include <drivers/sdl/window_driver_sdl.h>
 #include <drivers/toml/toml_helpers.h>
 #include <toml++/toml.hpp>
 #include <string_view>
@@ -185,8 +185,8 @@ bool confirm_reference_tabs(EditorContext& ctx, const std::vector<AssetReference
         for (const AssetReference& r : p_refs) {
             if (r.kind != AssetReference::Kind::ASSET || r.path != *path) continue;
             const std::string_view name = t->title();
-            const std::wstring heading = L"'" + drivers::WindowDriverWin32::utf8_to_wide(name) + L"' has unsaved changes";
-            if (!drivers::Win32Dialogs::ask(L"Hammerhead Editor", heading.c_str(), L"Replacing references reloads it from disk and discards those changes.", L"Replace", L"Cancel")) return false;
+            const std::wstring heading = L"'" + drivers::WindowDriverSDL::utf8_to_wide(name) + L"' has unsaved changes";
+            if (!drivers::SDLDialogs::ask(L"Hammerhead Editor", heading.c_str(), L"Replacing references reloads it from disk and discards those changes.", L"Replace", L"Cancel")) return false;
             break;
         }
     }

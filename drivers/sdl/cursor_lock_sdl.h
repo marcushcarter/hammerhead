@@ -1,17 +1,19 @@
 #pragma once
-#include <cstdint>
+
+struct SDL_Window;
 
 namespace hh::drivers {
 
-struct CursorLockWin32
+struct CursorLockSDL
 {
-    long anchor_x = 0;
-    long anchor_y = 0;
+    SDL_Window* window = nullptr;
+    float anchor_x = 0.0f;
+    float anchor_y = 0.0f;
     bool active = false;
 
-    static void on_raw_input(int64_t p_lparam);
+    static void on_motion(float p_dx, float p_dy);
 
-    void _clip();
+    void _lock();
     void begin();
     void begin_at(float p_client_x, float p_client_y);
     void end(float p_offset_x = 0.0f, float p_offset_y = 0.0f);

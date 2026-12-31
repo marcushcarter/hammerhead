@@ -1,7 +1,7 @@
 #include <editor/tools/settings/editor_settings_tool.h>
 #include <editor/application/editor_settings.h>
 #include <editor/ui/ui_widgets.h>
-#include <drivers/windows/window_driver_win32.h>
+#include <drivers/sdl/window_driver_sdl.h>
 #include <imgui.h>
 #include <imgui_internal.h>
 #include <cfloat>

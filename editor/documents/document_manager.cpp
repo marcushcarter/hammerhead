@@ -1,8 +1,8 @@
 #include <editor/documents/document_manager.h>
 #include <imgui_internal.h>
 #include <editor/ui/ui_style.h>
-#include <drivers/windows/dialogs_win32.h>
-#include <drivers/windows/window_driver_win32.h>
+#include <drivers/sdl/dialogs_sdl.h>
+#include <drivers/sdl/window_driver_sdl.h>
 #include <string>
 #include <cstdio>
 
@@ -78,9 +78,9 @@ void DocumentManager::_process_closes(EditorContext& ctx)
 
 bool DocumentManager::_confirm_discard(EditorContext& ctx, EditorDocument& r_document)
 {
-    using Choice = drivers::Win32Dialogs::SaveChoice;
-    const std::wstring heading = L"'" + drivers::WindowDriverWin32::utf8_to_wide(r_document.title()) + L"' has unsaved changes";
-    const Choice choice = drivers::Win32Dialogs::ask_save(L"Hammerhead Editor", heading.c_str(), L"Do you want to save them before closing?", L"Save and Close");
+    using Choice = drivers::SDLDialogs::SaveChoice;
+    const std::wstring heading = L"'" + drivers::WindowDriverSDL::utf8_to_wide(r_document.title()) + L"' has unsaved changes";
+    const Choice choice = drivers::SDLDialogs::ask_save(L"Hammerhead Editor", heading.c_str(), L"Do you want to save them before closing?", L"Save and Close");
     if (choice == Choice::CANCEL) return false;
     if (choice == Choice::SAVE) return r_document.save(ctx) == Error::OK;
     return true;
@@ -88,7 +88,7 @@ bool DocumentManager::_confirm_discard(EditorContext& ctx, EditorDocument& r_doc
 
 bool DocumentManager::confirm_discard_all(EditorContext& ctx)
 {
-    using Choice = drivers::Win32Dialogs::SaveChoice;
+    using Choice = drivers::SDLDialogs::SaveChoice;
     uint32_t count = 0;
     EditorDocument* only = nullptr;
     for (const auto& w : documents) {
@@ -99,7 +99,7 @@ bool DocumentManager::confirm_discard_all(EditorContext& ctx)
     if (count == 0) return true;
     if (count == 1) return _confirm_discard(ctx, *only);
     const std::wstring heading = std::to_wstring(count) + L" documents have unsaved changes";
-    const Choice choice = drivers::Win32Dialogs::ask_save(L"Hammerhead Editor", heading.c_str(), L"Do you want to save them before closing?", L"Save All and Close");
+    const Choice choice = drivers::SDLDialogs::ask_save(L"Hammerhead Editor", heading.c_str(), L"Do you want to save them before closing?", L"Save All and Close");
     if (choice == Choice::CANCEL) return false;
     if (choice == Choice::DISCARD) return true;
     bool ok = true;

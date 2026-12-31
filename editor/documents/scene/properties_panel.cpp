@@ -20,7 +20,7 @@
 #include <editor/assets/import/mesh_cooker.h>
 #include <editor/assets/import/terrain_cooker.h>
 #include <core/project/project.h>
-#include <drivers/windows/dialogs_win32.h>
+#include <drivers/sdl/dialogs_sdl.h>
 #include <IconsFontAwesome6.h>
 #include <filesystem>
 #include <editor/viewport/shape_gizmo.h>
@@ -326,7 +326,7 @@ void PropertiesPanel::_draw_scene(EditorContext& ctx, Scene& world)
         _name("Heightmap");
         ImGui::BeginDisabled(!entry || busy);
         if (ImGui::Button(ICON_FA_FILE_IMPORT "  Import...", ImVec2(-FLT_MIN, 0.0f))) {
-            const std::wstring file = drivers::Win32Dialogs::open_file(L"Heightmaps\0*.png;*.tga;*.bmp;*.jpg;*.jpeg\0All Files\0*.*\0");
+            const std::filesystem::path file = drivers::SDLDialogs::open_file({ { "Heightmaps", "png;tga;bmp;jpg;jpeg" }, { "All Files", "*" } });
             if (!file.empty()) TerrainCooker::import_heightmap(ctx, world.guid, entry->path, file, world.terrain);
         }
         ImGui::EndDisabled();

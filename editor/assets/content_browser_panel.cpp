@@ -15,7 +15,7 @@
 #include <core/io/path.h>
 #include <core/project/project.h>
 #include <core/rendering/renderer.h>
-#include <drivers/windows/dialogs_win32.h>
+#include <drivers/sdl/dialogs_sdl.h>
 #include <editor/assets/import/asset_import_tracker.h>
 #include <editor/assets/import/import_dialog.h>
 #include <editor/assets/import/reimport.h>
@@ -886,14 +886,13 @@ void ContentBrowserPanel::_import(EditorContext& ctx)
     const std::filesystem::path folder = _target_folder();
     std::error_code ec;
     if (!std::filesystem::exists(folder, ec)) return;
-    std::vector<std::wstring> files = drivers::Win32Dialogs::open_files(
-        L"All Supported\0*.png;*.jpg;*.jpeg;*.tga;*.bmp;*.fbx;*.gltf;*.glb;*.obj;*.dae;*.stl;*.ply;*.3ds;*.blend\0"
-        L"Models\0*.fbx;*.gltf;*.glb;*.obj;*.dae;*.stl;*.ply;*.3ds;*.blend\0"
-        L"Images\0*.png;*.jpg;*.jpeg;*.tga;*.bmp\0"
-        L"All Files\0*.*\0"
-    );
-    for (const std::wstring& f : files) {
-        const std::filesystem::path source = f;
+    const std::vector<std::filesystem::path> files = drivers::SDLDialogs::open_files({
+        { "All Supported", "png;jpg;jpeg;tga;bmp;fbx;gltf;glb;obj;dae;stl;ply;3ds;blend" },
+        { "Models", "fbx;gltf;glb;obj;dae;stl;ply;3ds;blend" },
+        { "Images", "png;jpg;jpeg;tga;bmp" },
+        { "All Files", "*" },
+    });
+    for (const std::filesystem::path& source : files) {
         if (!ctx.import_dialog->push(ctx, source, folder)) log_write("Skipped unsupported import: %s", source.string().c_str());
     }
     if (!files.empty() && folder != root) open_folders.insert(folder);
@@ -1022,7 +1021,7 @@ void ContentBrowserPanel::_delete_selection()
         return;
     }
     const std::wstring heading = folders == 1 ? L"Delete \"" + first->filename().wstring() + L"\" with " + std::to_wstring(contents) + L" items?" : L"Delete " + std::to_wstring(folders) + L" folders with " + std::to_wstring(contents) + L" items?";
-    if (drivers::Win32Dialogs::confirm(folders == 1 ? L"Delete Folder" : L"Delete Folders", heading.c_str(), L"Deleted files go to the Recycle Bin.")) delete_requested = true;
+    if (drivers::SDLDialogs::confirm(folders == 1 ? L"Delete Folder" : L"Delete Folders", heading.c_str(), L"Deleted files go to the Recycle Bin.")) delete_requested = true;
 }
 
 void ContentBrowserPanel::_delete_now(EditorContext& ctx)

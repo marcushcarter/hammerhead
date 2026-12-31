@@ -3,11 +3,12 @@
 #include <drivers/upscalers/upscaler_sdks.h>
 #include <core/base/error.h>
 #include <core/base/vsync_mode.h>
-#include <windows.h>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
 #include <string>
+
+struct SDL_Window;
 
 namespace hh::drivers {
 
@@ -46,7 +47,7 @@ struct ContextDriverVulkan
     Error _find_validation_layers();
     Error _initialize_instance();
     Error initialize();
-    Error full_initialize_windows(HWND p_hwnd);
+    Error full_initialize(SDL_Window* p_window);
     void shutdown();
     VkInstance instance_get() const;
     const Functions& functions_get() const;
@@ -87,7 +88,7 @@ struct ContextDriverVulkan
         VsyncMode vsync_mode = VsyncMode::OFF;
         VkPresentModeKHR present_mode = VK_PRESENT_MODE_FIFO_KHR;
         bool needs_resize = false;
-        HWND hwnd = nullptr;
+        SDL_Window* window = nullptr;
         bool hdr = false;
         bool display_hdr = false;
         float display_peak_nits = 1000.0f;
@@ -95,7 +96,7 @@ struct ContextDriverVulkan
 
     Surface surface;
 
-    Error surface_create(HWND p_hwnd);
+    Error surface_create(SDL_Window* p_window);
     void surface_set_size(uint32_t p_width, uint32_t p_height);
     void surface_set_vsync_mode(VsyncMode p_mode);
     void surface_set_hdr(bool p_hdr);

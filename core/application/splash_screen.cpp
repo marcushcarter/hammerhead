@@ -63,7 +63,7 @@ void SplashScreen::_advance()
         ending_time += step;
         return;
     }
-    ending = loaded;
+    ending = loaded && time >= LOGO_SECONDS;
 }
 
 void SplashScreen::_frame()

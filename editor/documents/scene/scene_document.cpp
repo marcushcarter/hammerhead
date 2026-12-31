@@ -5,8 +5,8 @@
 #include <core/rendering/renderer.h>
 #include <algorithm>
 #include <cmath>
-#include <drivers/windows/dialogs_win32.h>
-#include <drivers/windows/window_driver_win32.h>
+#include <drivers/sdl/dialogs_sdl.h>
+#include <drivers/sdl/window_driver_sdl.h>
 #include <editor/assets/asset_registry.h>
 #include <editor/assets/import/terrain_cooker.h>
 #include <core/project/project.h>
@@ -66,10 +66,10 @@ const std::filesystem::path* SceneDocument::_path(EditorContext& ctx) const
 
 bool SceneDocument::_confirm_discard(EditorContext& ctx, int32_t p_index, const wchar_t* p_body, const wchar_t* p_save)
 {
-    using Choice = drivers::Win32Dialogs::SaveChoice;
+    using Choice = drivers::SDLDialogs::SaveChoice;
     const std::string name = p_index == SCENE ? _name : templates[p_index]->name();
-    const std::wstring heading = L"'" + drivers::WindowDriverWin32::utf8_to_wide(name) + L"' has unsaved changes";
-    const Choice choice = drivers::Win32Dialogs::ask_save(L"Hammerhead Editor", heading.c_str(), p_body, p_save);
+    const std::wstring heading = L"'" + drivers::WindowDriverSDL::utf8_to_wide(name) + L"' has unsaved changes";
+    const Choice choice = drivers::SDLDialogs::ask_save(L"Hammerhead Editor", heading.c_str(), p_body, p_save);
     if (choice == Choice::CANCEL) return false;
     if (choice == Choice::DISCARD) return true;
     return p_index == SCENE ? _save_scene(ctx) == Error::OK : templates[p_index]->save(ctx) == Error::OK;

@@ -3,13 +3,14 @@
 #include <drivers/vulkan/submission_thread.h>
 #include <core/base/error.h>
 #include <vulkan/vulkan.h>
-#include <windows.h>
+
+struct SDL_Window;
 
 namespace hh::drivers {
 
 struct ImGuiDriverCreateInfo
 {
-    HWND hwnd = nullptr;
+    SDL_Window* window = nullptr;
     VkInstance instance = VK_NULL_HANDLE;
     VkPhysicalDevice physical_device = VK_NULL_HANDLE;
     VkDevice device = VK_NULL_HANDLE;

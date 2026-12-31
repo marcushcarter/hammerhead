@@ -1,4 +1,5 @@
 #include <core/io/embedded_resource.h>
+#include <windows.h>
 
 namespace hh {
 
@@ -10,11 +11,6 @@ EmbeddedResource::Blob EmbeddedResource::load(const wchar_t* p_resource_name)
     HGLOBAL mem = LoadResource(mod, res);
     if (!mem) return {};
     return { LockResource(mem), SizeofResource(mod, res) };
-}
-
-HICON EmbeddedResource::load_icon(const wchar_t* p_resource_name)
-{
-    return LoadIconW(GetModuleHandleW(nullptr), p_resource_name);
 }
 
 }

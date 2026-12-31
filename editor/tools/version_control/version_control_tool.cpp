@@ -4,7 +4,7 @@
 #include <editor/ui/ui_widgets.h>
 #include <editor/ui/toolbar_row.h>
 #include <editor/ui/ui_style.h>
-#include <drivers/windows/dialogs_win32.h>
+#include <drivers/sdl/dialogs_sdl.h>
 #include <core/project/project.h>
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -136,7 +136,7 @@ void VersionControlTool::_go_to(EditorContext& ctx, const std::string& p_hash)
         ctx.reload_project_callback([g, p_hash] { g->go_to_now(p_hash); });
         return;
     }
-    if (!drivers::Win32Dialogs::confirm(L"Uncommitted Changes", L"Discard uncommitted changes and continue?", L"You have changes that aren't committed. Continuing throws them away and new files are deleted. Commit first if you want to keep them.")) return;
+    if (!drivers::SDLDialogs::confirm(L"Uncommitted Changes", L"Discard uncommitted changes and continue?", L"You have changes that aren't committed. Continuing throws them away and new files are deleted. Commit first if you want to keep them.")) return;
     ctx.reload_project_callback([g, p_hash] {
         if (g->discard_now()) g->go_to_now(p_hash);
     });
@@ -171,7 +171,7 @@ void VersionControlTool::_draw_controls(EditorContext& ctx)
         ui_warning("A %s started outside the editor isn't finished. Committing and switching may fail until it's aborted.", drivers::GitDriver::operation_name(cached.operation));
         ImGui::BeginDisabled(!ctx.reload_project_callback);
         if (ImGui::SmallButton("Abort")) {
-            if (drivers::Win32Dialogs::confirm(L"Abort", L"Abort the unfinished operation?", L"The project goes back to how it was before it started. Changes it made are discarded.")) {
+            if (drivers::SDLDialogs::confirm(L"Abort", L"Abort the unfinished operation?", L"The project goes back to how it was before it started. Changes it made are discarded.")) {
                 drivers::GitDriver* g = ctx.git;
                 ctx.reload_project_callback([g] { g->operation_abort_now(); });
             }
@@ -266,7 +266,7 @@ void VersionControlTool::_draw_controls(EditorContext& ctx)
         ui_pop_buttons();
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered(tip)) ImGui::SetTooltip("Throw away every change since the last commit");
-        if (discard && drivers::Win32Dialogs::confirm(L"Discard Changes", L"Discard all uncommitted changes?", L"The project goes back to the commit you're on. Every change since then is lost and new files are deleted. This can't be undone.")) {
+        if (discard && drivers::SDLDialogs::confirm(L"Discard Changes", L"Discard all uncommitted changes?", L"The project goes back to the commit you're on. Every change since then is lost and new files are deleted. This can't be undone.")) {
             drivers::GitDriver* g = ctx.git;
             ctx.reload_project_callback([g] { g->discard_now(); });
         }
@@ -331,7 +331,7 @@ void VersionControlTool::_draw_controls(EditorContext& ctx)
                 std::snprintf(remote_url, sizeof(remote_url), "%s", cached.remote_url.c_str());
             }
             ImGui::SameLine();
-            if (ImGui::Button("Disconnect", ImVec2(full, 0.0f)) && drivers::Win32Dialogs::confirm(L"Disconnect", L"Disconnect from GitHub?", L"Your commits stay here. Nothing on GitHub is deleted. You can connect a repository again at any time.")) {
+            if (ImGui::Button("Disconnect", ImVec2(full, 0.0f)) && drivers::SDLDialogs::confirm(L"Disconnect", L"Disconnect from GitHub?", L"Your commits stay here. Nothing on GitHub is deleted. You can connect a repository again at any time.")) {
                 git.remote_remove();
                 editing_remote = false;
             }
@@ -537,7 +537,7 @@ void VersionControlTool::_draw_commit_menu(EditorContext& ctx)
             const std::wstring dirty_note = dirty ? L" Your uncommitted changes are discarded too." : L"";
             if (only_commit && !main) {
                 std::wstring body = std::wstring(L"This is the only commit on the branch, so the whole branch is deleted") + (g.uploaded ? L", including its copy on GitHub" : L"") + L". You'll be moved to main." + dirty_note + L" This can't be undone.";
-                if (drivers::Win32Dialogs::confirm(L"Delete Commit", L"Delete this commit?", body.c_str())) {
+                if (drivers::SDLDialogs::confirm(L"Delete Commit", L"Delete this commit?", body.c_str())) {
                     const std::string name = g.name;
                     ctx.reload_project_callback([git, name, dirty] {
                         if (dirty && !git->discard_now()) return;
@@ -546,7 +546,7 @@ void VersionControlTool::_draw_commit_menu(EditorContext& ctx)
                 }
             } else {
                 std::wstring body = std::wstring(L"The commit is removed and you're moved to the previous commit on this branch.") + (row_unuploaded[(size_t)menu_row] ? L"" : L" It was uploaded, so it's removed from GitHub too.") + dirty_note + L" This can't be undone.";
-                if (drivers::Win32Dialogs::confirm(L"Delete Commit", L"Delete this commit?", body.c_str())) {
+                if (drivers::SDLDialogs::confirm(L"Delete Commit", L"Delete this commit?", body.c_str())) {
                     const std::string name = g.name;
                     ctx.reload_project_callback([git, name, dirty] {
                         if (dirty && !git->discard_now()) return;
@@ -563,7 +563,7 @@ void VersionControlTool::_draw_commit_menu(EditorContext& ctx)
             wchar_t count[64];
             std::swprintf(count, 64, L"%u commit(s)", commits);
             std::wstring body = std::wstring(count) + L" only exist on this branch and will be lost." + (g.uploaded ? L" Its copy on GitHub is deleted too." : L" It was never uploaded, so there's no backup.") + (on_branch ? L" You'll be moved to main." + dirty_note : L"") + L" This can't be undone.";
-            if (drivers::Win32Dialogs::confirm(L"Delete Branch", L"Delete this branch?", body.c_str())) {
+            if (drivers::SDLDialogs::confirm(L"Delete Branch", L"Delete this branch?", body.c_str())) {
                 const std::string name = g.name;
                 if (on_branch) {
                     ctx.reload_project_callback([git, name, dirty] {

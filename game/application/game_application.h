@@ -8,7 +8,7 @@
 #include <core/game/locomotion_system.h>
 #include <core/game/look_at_system.h>
 #include <core/game/movement_system.h>
-#include <drivers/windows/cursor_lock_win32.h>
+#include <drivers/sdl/cursor_lock_sdl.h>
 #include <imgui.h>
 #include <filesystem>
 #include <string>
@@ -30,11 +30,11 @@ struct GameApplication : Application
     MovementSystem movement_system;
     LocomotionSystem locomotion_system;
     LookAtSystem look_at_system;
-    drivers::CursorLockWin32 cursor_lock;
+    drivers::CursorLockSDL cursor_lock;
     static constexpr ImGuiKey MENU_KEY = ImGuiKey_Insert;
     bool mouse_captured = false;
     DevMenu dev_menu;
-    std::vector<drivers::WindowDriverWin32::Monitor> monitors;
+    std::vector<drivers::WindowDriverSDL::Monitor> monitors;
 
     void _load_world();
     void _apply_settings(const UserSettings& p_settings);

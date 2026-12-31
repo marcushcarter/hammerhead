@@ -6,8 +6,8 @@
 #include <editor/assets/import/asset_import_tracker.h>
 #include <editor/documents/document_manager.h>
 #include <editor/assets/import/import_dialog.h>
-#include <drivers/windows/dialogs_win32.h>
-#include <drivers/windows/window_driver_win32.h>
+#include <drivers/sdl/dialogs_sdl.h>
+#include <drivers/sdl/window_driver_sdl.h>
 #include <string>
 #include <string_view>
 #include <core/assets/asset_common.h>
@@ -97,8 +97,8 @@ static std::filesystem::path _scope(const ReimportTarget& p_target)
 static bool _confirm_reload(const EditorDocument& p_window)
 {
     const std::string_view name = p_window.title();
-    const std::wstring heading = L"'" + drivers::WindowDriverWin32::utf8_to_wide(name) + L"' has unsaved changes";
-    return drivers::Win32Dialogs::ask(L"Hammerhead Editor", heading.c_str(), L"Reimporting reloads it from the new files and discards those changes.", L"Reimport", L"Cancel");
+    const std::wstring heading = L"'" + drivers::WindowDriverSDL::utf8_to_wide(name) + L"' has unsaved changes";
+    return drivers::SDLDialogs::ask(L"Hammerhead Editor", heading.c_str(), L"Reimporting reloads it from the new files and discards those changes.", L"Reimport", L"Cancel");
 }
 
 static bool _confirm_documents(EditorContext& ctx, const std::vector<ReimportTarget>& p_targets)

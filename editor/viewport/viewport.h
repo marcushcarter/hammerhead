@@ -7,7 +7,7 @@
 #include <editor/play/shape_spawner.h>
 #include <editor/application/editor_context.h>
 #include <core/scene/scene.h>
-#include <drivers/windows/cursor_lock_win32.h>
+#include <drivers/sdl/cursor_lock_sdl.h>
 #include <imgui.h>
 #include <cstdint>
 #include <string>
@@ -50,7 +50,7 @@ struct Viewport
 
     TransformGizmo gizmo;
     ShapeGizmo shape_gizmo;
-    drivers::CursorLockWin32 cursor_lock;
+    drivers::CursorLockSDL cursor_lock;
     CollisionMeshCache collision_meshes;
     std::vector<Entity> _view_selection;
     const EditorPlay* play = nullptr;

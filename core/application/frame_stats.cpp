@@ -5,14 +5,9 @@
 
 namespace hh {
 
-void FrameStats::initialize(HWND p_hwnd)
+void FrameStats::initialize(uint32_t p_refresh_hz)
 {
-    MONITORINFOEXW mi{};
-    mi.cbSize = sizeof(mi);
-    DEVMODEW dm{};
-    dm.dmSize = sizeof(dm);
-    if (GetMonitorInfoW(MonitorFromWindow(p_hwnd, MONITOR_DEFAULTTONEAREST), &mi) && EnumDisplaySettingsW(mi.szDevice, ENUM_CURRENT_SETTINGS, &dm))
-        refresh_hz = dm.dmDisplayFrequency;
+    refresh_hz = p_refresh_hz;
 }
 
 uint32_t FrameStats::_row(const char* p_name, bool p_wait)

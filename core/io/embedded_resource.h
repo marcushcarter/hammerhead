@@ -1,5 +1,5 @@
 #pragma once
-#include <windows.h>
+#include <cstddef>
 
 namespace hh {
 
@@ -12,7 +12,6 @@ struct EmbeddedResource
     };
 
     static Blob load(const wchar_t* p_resource_name);
-    static HICON load_icon(const wchar_t* p_resource_name);
 };
 
 }

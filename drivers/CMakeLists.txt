@@ -3,6 +3,12 @@ file(GLOB_RECURSE APP_DRIVERS_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/*.h"
 )
 
+if(WIN32)
+    list(FILTER APP_DRIVERS_SOURCES EXCLUDE REGEX "_unix\\.cpp$")
+else()
+    list(FILTER APP_DRIVERS_SOURCES EXCLUDE REGEX "_windows\\.cpp$")
+endif()
+
 add_library(app_drivers STATIC ${APP_DRIVERS_SOURCES})
 
 target_include_directories(app_drivers
@@ -17,12 +23,13 @@ target_link_libraries(app_drivers
 PUBLIC
     compiler_options
     Vulkan::Vulkan
+    SDL3::SDL3-static
     imgui
     IconFontCppHeaders
     toml
     upscaler_sdks
-    dwmapi
-    winmm
-    dxgi
-    comctl32
 )
+
+if(WIN32)
+    target_link_libraries(app_drivers PUBLIC dwmapi winmm dxgi comctl32)
+endif()

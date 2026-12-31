@@ -1,5 +1,6 @@
 #include <drivers/imgui/imgui_driver.h>
-#include <backends/imgui_impl_win32.h>
+#include <drivers/sdl/window_driver_sdl.h>
+#include <backends/imgui_impl_sdl3.h>
 #include <backends/imgui_impl_vulkan.h>
 #include <implot.h>
 #include <imgui_internal.h>
@@ -41,16 +42,10 @@ Error ImGuiDriver::initialize(const ImGuiDriverCreateInfo& p_create_info)
 
     VkResult err = vkCreateDescriptorPool(device, &pool_ci, nullptr, &descriptor_pool);
     ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, FAILED, "Failed to initialize ImGui descriptor pool.");
-    ERR_FAIL_COND_V_MSG(!ImGui_ImplWin32_Init(p_create_info.hwnd), FAILED, "Failed to initialize ImGui Win32 backend.");
 
-    ImGuiPlatformIO& platform_io = ImGui::GetPlatformIO();
-    platform_io.Platform_CreateVkSurface = [](ImGuiViewport* vp, ImU64 vk_instance, const void* vk_allocator, ImU64* out_vk_surface) -> int {
-        VkWin32SurfaceCreateInfoKHR surface_ci{ VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR };
-        surface_ci.hinstance = GetModuleHandleW(nullptr);
-        surface_ci.hwnd = static_cast<HWND>(vp->PlatformHandle);
-
-        return vkCreateWin32SurfaceKHR(reinterpret_cast<VkInstance>(vk_instance), &surface_ci, reinterpret_cast<const VkAllocationCallbacks*>(vk_allocator), reinterpret_cast<VkSurfaceKHR*>(out_vk_surface));
-    };
+    bool platform_ready = false;
+    WindowDriverSDL::run_on_main([&] { platform_ready = ImGui_ImplSDL3_InitForVulkan(p_create_info.window); });
+    ERR_FAIL_COND_V_MSG(!platform_ready, FAILED, "Failed to initialize ImGui SDL3 backend.");
 
     ImGui_ImplVulkan_InitInfo init_info{};
     init_info.Instance = p_create_info.instance;
@@ -76,7 +71,7 @@ void ImGuiDriver::shutdown()
 {
     texture_cache.shutdown();
     ImGui_ImplVulkan_Shutdown();
-    ImGui_ImplWin32_Shutdown();
+    ImGui_ImplSDL3_Shutdown();
     ImPlot::DestroyContext();
     ImGui::DestroyContext();
 
@@ -89,7 +84,7 @@ void ImGuiDriver::shutdown()
 void ImGuiDriver::begin_frame(uint64_t p_frame_number, uint32_t p_frame_count, uint64_t p_resize_epoch)
 {
     ImGui_ImplVulkan_NewFrame();
-    ImGui_ImplWin32_NewFrame();
+    WindowDriverSDL::run_on_main([] { ImGui_ImplSDL3_NewFrame(); });
     ImGui::NewFrame();
     texture_cache.begin_frame(p_frame_number, p_frame_count, p_resize_epoch);
 }

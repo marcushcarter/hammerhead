@@ -46,19 +46,19 @@ Error GameApplication::on_window_created()
     err = project.load(project_root, false);
     ERR_FAIL_COND_V(err != OK, err);
 
-    win32.window_set_title(main_window, project.window_title());
-    win32.window_set_size(main_window, project.settings.width, project.settings.height);
-    monitors = drivers::WindowDriverWin32::monitors();
+    sdl.window_set_title(main_window, project.window_title());
+    sdl.window_set_size(main_window, project.settings.width, project.settings.height);
+    monitors = drivers::WindowDriverSDL::monitors();
     if (Setting* display = settings_find(&UserSettings::display); display && !monitors.empty()) {
         display->levels.clear();
-        for (const drivers::WindowDriverWin32::Monitor& m : monitors) display->levels.push_back(m.name);
+        for (const drivers::WindowDriverSDL::Monitor& m : monitors) display->levels.push_back(m.name);
     }
-    dev_menu.load(Paths::local_data(L"games/" + drivers::WindowDriverWin32::utf8_to_wide(project.name)) / UserSettings::FILE_NAME);
+    dev_menu.load(Paths::local_data(L"games/" + drivers::WindowDriverSDL::utf8_to_wide(project.name)) / UserSettings::FILE_NAME);
     _apply_settings(dev_menu.applied);
 
     std::error_code ec;
     const std::filesystem::path icon = project.icon_path();
-    if (project.settings.window_icon.valid() && std::filesystem::exists(icon, ec) && win32.window_set_icon_file(main_window, icon.wstring()) != OK) {
+    if (project.settings.window_icon.valid() && std::filesystem::exists(icon, ec) && sdl.window_set_icon_file(main_window, icon) != OK) {
         log_write("Game: couldn't load the window icon '%s'.", icon.string().c_str());
     }
 
@@ -89,14 +89,14 @@ Error GameApplication::on_init()
 
 void GameApplication::_apply_settings(const UserSettings& p_settings)
 {
-    using Fullscreen = drivers::WindowDriverWin32::Fullscreen;
-    const HMONITOR monitor = p_settings.display >= 0 && p_settings.display < (int)monitors.size() ? monitors[p_settings.display].handle : nullptr;
+    using Fullscreen = drivers::WindowDriverSDL::Fullscreen;
+    const SDL_DisplayID monitor = p_settings.display >= 0 && p_settings.display < (int)monitors.size() ? monitors[p_settings.display].handle : 0;
     switch (p_settings.screen_mode) {
-        case 0: win32.window_set_fullscreen(main_window, Fullscreen::EXCLUSIVE, monitor); break;
-        case 1: win32.window_set_fullscreen(main_window, Fullscreen::BORDERLESS, monitor); break;
+        case 0: sdl.window_set_fullscreen(main_window, Fullscreen::EXCLUSIVE, monitor); break;
+        case 1: sdl.window_set_fullscreen(main_window, Fullscreen::BORDERLESS, monitor); break;
         default:
-            win32.window_set_fullscreen(main_window, Fullscreen::OFF);
-            win32.window_move_to_monitor(main_window, monitor);
+            sdl.window_set_fullscreen(main_window, Fullscreen::OFF);
+            sdl.window_move_to_monitor(main_window, monitor);
             break;
     }
 }
@@ -123,14 +123,14 @@ void GameApplication::on_update(float p_dt)
         title_frame_avg = frame_stats.frame_avg;
         char title[256];
         std::snprintf(title, sizeof(title), "%s - %.2f ms (%.0f fps)", project.window_title().c_str(), title_frame_avg, 1000.0f / title_frame_avg);
-        win32.window_set_title(main_window, title);
+        sdl.window_set_title(main_window, title);
     }
 }
 
 void GameApplication::on_simulate(float p_dt)
 {
     ImGuiIO& io = ImGui::GetIO();
-    const bool focused = win32.window_is_focused(main_window);
+    const bool focused = sdl.window_is_focused(main_window);
 #if APP_DEV_TOOLS
     if (focused && ImGui::IsKeyPressed(MENU_KEY, false)) {
         if (!dev_menu.open) dev_menu.show();

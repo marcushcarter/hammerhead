@@ -8,7 +8,7 @@
 #include <core/project/project.h>
 #include <drivers/git/git_driver.h>
 #include <drivers/toml/toml_helpers.h>
-#include <drivers/windows/dialogs_win32.h>
+#include <drivers/sdl/dialogs_sdl.h>
 #include <editor/ui/ui_style.h>
 #include <editor/ui/ui_widgets.h>
 #include <imgui.h>
@@ -511,13 +511,13 @@ void ProjectManager::_draw_inspector(EditorContext& ctx)
         const std::wstring name = std::filesystem::path(reinterpret_cast<const char8_t*>(e.name.c_str())).wstring();
         const std::wstring heading = L"Delete \"" + name + L"\"?";
         const std::wstring body = L"The project folder and everything in it are permanently deleted, including its version history:\n\n" + e.path.wstring() + L"\n\nA copy uploaded to GitHub isn't affected. This can't be undone.";
-        if (drivers::Win32Dialogs::confirm(L"Delete Project", heading.c_str(), body.c_str())) {
+        if (drivers::SDLDialogs::confirm(L"Delete Project", heading.c_str(), body.c_str())) {
             if (Project::destroy(e.path) == Error::OK) {
                 recent.erase(recent.begin() + selected);
                 save_recents();
                 selected = -1;
             } else {
-                drivers::Win32Dialogs::warning(L"Delete Project", L"The project couldn't be fully deleted.", L"Some files may be in use by another program. Close anything using the project folder and try again. Details are in the Output Log.", false);
+                drivers::SDLDialogs::warning(L"Delete Project", L"The project couldn't be fully deleted.", L"Some files may be in use by another program. Close anything using the project folder and try again. Details are in the Output Log.");
             }
         }
     }
@@ -668,9 +668,9 @@ void ProjectManager::_draw_new_project(EditorContext& ctx)
     ImGui::SameLine();
     ui_push_buttons(UiButton::NEUTRAL);
     if (ImGui::Button("Browse", ImVec2(pm.browse_width, 0.0f))) {
-        const std::wstring picked = drivers::Win32Dialogs::open_folder(L"Choose project path");
+        const std::filesystem::path picked = drivers::SDLDialogs::open_folder(L"Choose project path");
         if (!picked.empty()) {
-            std::snprintf(new_project_location, sizeof(new_project_location), "%s", _u8_string(std::filesystem::path(picked)).c_str());
+            std::snprintf(new_project_location, sizeof(new_project_location), "%s", _u8_string(picked).c_str());
             _new_project_validate();
         }
     }

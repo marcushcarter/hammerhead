@@ -1,7 +1,12 @@
 #include <drivers/vulkan/context_driver_vulkan.h>
 #include <core/version.h>
-#include <windows.h>
-#include <dxgi1_6.h>
+#include <drivers/sdl/window_driver_sdl.h>
+#include <SDL3/SDL_vulkan.h>
+
+#if defined(_WIN32)
+    #include <windows.h>
+    #include <dxgi1_6.h>
+#endif
 
 namespace hh::drivers {
 
@@ -41,8 +46,10 @@ Error ContextDriverVulkan::_initialize_instance_extensions()
 
     enabled_instance_extension_names.clear();
 
-    _register_requested_instance_extension(VK_KHR_SURFACE_EXTENSION_NAME, true);
-    _register_requested_instance_extension(VK_KHR_WIN32_SURFACE_EXTENSION_NAME, true);
+    Uint32 window_extension_count = 0;
+    const char* const* window_extensions = SDL_Vulkan_GetInstanceExtensions(&window_extension_count);
+    ERR_FAIL_COND_V_MSG(!window_extensions, FAILED, "SDL_Vulkan_GetInstanceExtensions failed.");
+    for (Uint32 i = 0; i < window_extension_count; ++i) _register_requested_instance_extension(window_extensions[i], true);
 
     _register_requested_instance_extension(VK_EXT_DEBUG_UTILS_EXTENSION_NAME, true);
     _register_requested_instance_extension(VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME, false);
@@ -255,7 +262,7 @@ Error ContextDriverVulkan::initialize()
     return OK;
 }
 
-Error ContextDriverVulkan::full_initialize_windows(HWND p_hwnd)
+Error ContextDriverVulkan::full_initialize(SDL_Window* p_window)
 {
     using enum Error;
 
@@ -263,7 +270,7 @@ Error ContextDriverVulkan::full_initialize_windows(HWND p_hwnd)
     ERR_FAIL_COND_V(err != OK, err);
 
     // can be called for other backends
-    err = surface_create(p_hwnd);
+    err = surface_create(p_window);
     ERR_FAIL_COND_V(err != OK, err);
 
     // can be manually selected
@@ -293,19 +300,15 @@ void ContextDriverVulkan::shutdown()
     }
 }
 
-Error ContextDriverVulkan::surface_create(HWND p_hwnd)
+Error ContextDriverVulkan::surface_create(SDL_Window* p_window)
 {
     using enum Error;
 
-    VkWin32SurfaceCreateInfoKHR surface_ci{ VK_STRUCTURE_TYPE_WIN32_SURFACE_CREATE_INFO_KHR };
-    surface_ci.hinstance = GetModuleHandleW(nullptr);
-    surface_ci.hwnd = p_hwnd;
+    bool created = false;
+    WindowDriverSDL::run_on_main([&] { created = SDL_Vulkan_CreateSurface(p_window, instance, nullptr, &surface.surface); });
+    ERR_FAIL_COND_V_MSG(!created, FAILED, "SDL_Vulkan_CreateSurface failed.");
 
-    VkResult err = vkCreateWin32SurfaceKHR(instance, &surface_ci, nullptr, &surface.surface);
-    ERR_FAIL_COND_V_MSG(err != VK_SUCCESS, FAILED,
-        "vkCreateWin32SurfaceKHR failed.");
-
-    surface.hwnd = p_hwnd;
+    surface.window = p_window;
     surface.needs_resize = true;
 
     return OK;
@@ -339,8 +342,10 @@ void ContextDriverVulkan::surface_query_display()
 {
     surface.display_hdr = false;
     surface.display_peak_nits = 1000.0f;
-    if (!surface.hwnd) return;
-    const HMONITOR monitor = MonitorFromWindow(surface.hwnd, MONITOR_DEFAULTTONEAREST);
+    if (!surface.window) return;
+#if defined(_WIN32)
+    const HWND hwnd = static_cast<HWND>(SDL_GetPointerProperty(SDL_GetWindowProperties(surface.window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+    const HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
     IDXGIFactory1* factory = nullptr;
     if (FAILED(CreateDXGIFactory1(IID_PPV_ARGS(&factory)))) return;
     bool found = false;
@@ -361,6 +366,9 @@ void ContextDriverVulkan::surface_query_display()
         adapter->Release();
     }
     factory->Release();
+#else
+    surface.display_hdr = SDL_GetBooleanProperty(SDL_GetWindowProperties(surface.window), SDL_PROP_WINDOW_HDR_ENABLED_BOOLEAN, false);
+#endif
 }
 
 static void _resolve_queue_families(VkPhysicalDevice p_device, VkSurfaceKHR p_surface, const std::vector<VkQueueFamilyProperties>& p_queue_properties, int& r_graphics, int& r_present, int& r_transfer, int& r_compute)

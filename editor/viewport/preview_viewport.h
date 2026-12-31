@@ -3,7 +3,7 @@
 #include <editor/viewport/orbit_camera.h>
 #include <editor/application/editor_context.h>
 #include <editor/viewport/shape_gizmo.h>
-#include <drivers/windows/cursor_lock_win32.h>
+#include <drivers/sdl/cursor_lock_sdl.h>
 #include <imgui.h>
 #include <functional>
 
@@ -23,7 +23,7 @@ struct PreviewViewport
     ImVec2 pick_pos = ImVec2(0.0f, 0.0f);
 
     OrbitDrag drag;
-    drivers::CursorLockWin32 cursor_lock;
+    drivers::CursorLockSDL cursor_lock;
     float lock_travel = 0.0f;
     OrbitCamera::Input camera_input;
 

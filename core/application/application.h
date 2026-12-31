@@ -1,5 +1,5 @@
 #pragma once
-#include <drivers/windows/window_driver_win32.h>
+#include <drivers/sdl/window_driver_sdl.h>
 #include <drivers/vulkan/device_driver_vulkan.h>
 #include <drivers/vulkan/context_driver_vulkan.h>
 #include <drivers/imgui/imgui_driver.h>
@@ -42,8 +42,8 @@ struct Application
 {
     static constexpr uint32_t REDRAW_FRAMES = 3;
 
-    drivers::WindowDriverWin32 win32;
-    drivers::WindowDriverWin32::Window main_window;
+    drivers::WindowDriverSDL sdl;
+    drivers::WindowDriverSDL::Window main_window;
     drivers::ContextDriverVulkan cd;
     drivers::DeviceDriverVulkan dd;
     drivers::ImGuiDriver imgui;
