@@ -48,17 +48,11 @@ ParticleSurface particle_surface(vec3 p_position) {
     s.mesh_known = false;
 
     if (any(notEqual(uvec2(pc.terrain), uvec2(0u))) && pc.terrain.height_scale > 0.0) {
-        const vec4 origin = pc.terrain.origin_spacing;
-        const vec2 at = (p_position.xz - origin.xz) / origin.w;
-        if (all(greaterThanEqual(at, vec2(0.0))) && all(lessThanEqual(at, vec2(pc.terrain.samples_x - 1u, pc.terrain.samples_y - 1u)))) {
-            float step;
-            const float height = origin.y + terrain_height(pc.terrain, at, step);
-            const vec3 n = terrain_normal(pc.terrain, vec3(p_position.x, height, p_position.z));
-            const float d = (p_position.y - height) * n.y;
-            if (d < s.distance) {
-                s.distance = d;
-                s.normal = n;
-            }
+        const vec3 n = terrain_normal(pc.terrain, p_position.xz);
+        const float d = (p_position.y - terrain_height(pc.terrain, p_position.xz)) * n.y;
+        if (d < s.distance) {
+            s.distance = d;
+            s.normal = n;
         }
     }
 

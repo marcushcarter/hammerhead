@@ -41,7 +41,7 @@ struct SdfInstance {
 
 const uint SDF_MATERIAL_NONE = 0xFFFFFFFFu;
 const uint SDF_MATERIAL_TERRAIN = 0xFFFFFFFEu;
-const vec3 SDF_TERRAIN_ALBEDO = vec3(1.0);
+const vec3 SDF_TERRAIN_ALBEDO = vec3(0.09, 0.15, 0.045);
 const uint SDF_MATERIAL_INDEX_MASK = 0xFFFFFu;
 const uint SDF_MATERIAL_TINT_SHIFT = 20u;
 

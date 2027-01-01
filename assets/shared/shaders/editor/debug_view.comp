@@ -70,7 +70,7 @@ vec3 pixel_world(ivec2 coord, ivec2 size) {
 }
 
 float patch_shade(TerrainPatch tp) {
-    return 0.75 + 0.25 * float(hash2(tp.origin_x, tp.origin_z) & 255u) / 255.0;
+    return 0.75 + 0.25 * float(hash2(uint(tp.origin_x), uint(tp.origin_z)) & 255u) / 255.0;
 }
 
 const vec3 OTHER_GEOMETRY = vec3(0.04);
@@ -121,7 +121,7 @@ void main() {
             if (vis_is_terrain(raw)) {
                 if (terrain_valid()) {
                     const TerrainPatch tp = pc.terrain.patches.data[vis_terrain_patch(raw)];
-                    color = hash_color(hash2(hash2(tp.origin_x, tp.origin_z), (tp.packed & 0xFFu) * 256u + vis_triangle(raw)));
+                    color = hash_color(hash2(hash2(uint(tp.origin_x), uint(tp.origin_z)), (tp.packed & 0xFFu) * 256u + vis_triangle(raw)));
                 }
             } else if (vis_is_particle(raw)) {
                 color = hash_color(hash2(vis_particle(raw), vis_triangle(raw)));
@@ -178,10 +178,11 @@ void main() {
                     color = level_color(tp.packed & 15u) * patch_shade(tp);
                 } else {
                     TerrainBuffer t = pc.terrain;
-                    const uint lod = t.tile_table.data[tp.tile].lod;
-                    const uvec2 tile = uvec2(tp.tile % t.tiles_x, tp.tile / t.tiles_x);
-                    const float shade = ((tile.x + tile.y) & 1u) == 0u ? 1.0 : 0.78;
-                    color = srgb_to_linear(lod == TERRAIN_LOD_NONE ? STREAM_STARVED : TERRAIN_RESIDENT_COLORS[min(lod, 3u)]) * shade;
+                    const bool stored = tp.tile != TERRAIN_NO_TILE;
+                    const uint lod = stored ? t.tile_table.data[tp.tile].lod : TERRAIN_LOD_NONE;
+                    const ivec2 tile = ivec2(tp.origin_x, tp.origin_z) >> 8;
+                    const float shade = ((tile.x + tile.y) & 1) == 0 ? 1.0 : 0.78;
+                    color = srgb_to_linear(!stored ? STREAM_STATIC : lod == TERRAIN_LOD_NONE ? STREAM_STARVED : TERRAIN_RESIDENT_COLORS[min(lod, 3u)]) * shade;
                 }
             }
         }

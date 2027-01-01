@@ -361,7 +361,7 @@ void PhysicsSystem::_sync_terrain(GameSession& r_session)
     const std::filesystem::path terrain_path = terrain_guid.valid() && project ? project->content_path(terrain_guid) : std::filesystem::path();
     _anchors.clear();
     _anchors.push_back(r_session.camera.position);
-    terrain.update(physics, terrain_guid, terrain_path, world.terrain.revision, _anchors);
+    terrain.update(physics, terrain_guid, terrain_path, world.terrain, _anchors);
 }
 
 void PhysicsSystem::update(GameSession& r_session, float p_dt)

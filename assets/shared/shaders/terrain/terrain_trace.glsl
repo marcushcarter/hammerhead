@@ -5,16 +5,15 @@
 
 const float TERRAIN_TRACE_TILE = float(TERRAIN_TILE_QUADS);
 const uint TERRAIN_TRACE_LEAVES = 32u;
-const float TERRAIN_TRACE_LEAF = float(TERRAIN_TILE_QUADS / TERRAIN_TRACE_LEAVES);
+const float TERRAIN_TRACE_LEAF = float(TERRAIN_TILE_QUADS) / float(TERRAIN_TRACE_LEAVES);
 const uint TERRAIN_TRACE_SAMPLES = 8u;
 const uint TERRAIN_TRACE_BISECT = 6u;
 const float TERRAIN_TRACE_PAD = 0.05;
 const float TERRAIN_TRACE_FAR = 3.0e38;
 
-vec2 terrain_trace_range(TerrainBuffer p_t, uint p_node) {
+vec2 terrain_trace_range(TerrainBuffer p_t, float p_base, uint p_node) {
     const uint w = p_t.bounds.data[p_node];
-    const float base = p_t.origin_spacing.y + p_t.height_min;
-    return vec2(base + float(w & 0xFFFFu) * p_t.height_scale - TERRAIN_TRACE_PAD, base + float(w >> 16u) * p_t.height_scale + TERRAIN_TRACE_PAD);
+    return vec2(p_base + float(w & 0xFFFFu) * p_t.height_scale - TERRAIN_TRACE_PAD, p_base + float(w >> 16u) * p_t.height_scale + TERRAIN_TRACE_PAD);
 }
 
 float terrain_trace_exit(vec2 p_so, vec2 p_sd, vec2 p_cell, float p_size) {
@@ -33,7 +32,7 @@ bool terrain_trace_overlap(vec3 p_o, vec3 p_d, float p_a, float p_b, vec2 p_rang
 }
 
 float terrain_trace_gap(TerrainBuffer p_t, uint p_tile, uint p_level, vec3 p_o, vec3 p_d, vec2 p_so, vec2 p_sd, float p_at) {
-    return p_o.y + p_d.y * p_at - (p_t.origin_spacing.y + terrain_level_height(p_t, p_tile, p_level, p_so + p_sd * p_at));
+    return p_o.y + p_d.y * p_at - terrain_level_height(p_t, p_tile, p_level, p_so + p_sd * p_at);
 }
 
 bool terrain_trace_leaf(TerrainBuffer p_t, uint p_tile, uint p_level, vec3 p_o, vec3 p_d, vec2 p_so, vec2 p_sd, float p_a, float p_b, out float r_t) {
@@ -61,19 +60,19 @@ bool terrain_trace_leaf(TerrainBuffer p_t, uint p_tile, uint p_level, vec3 p_o, 
     return false;
 }
 
-bool terrain_trace_tile(TerrainBuffer p_t, uint p_tile, uvec2 p_tile_xy, vec3 p_o, vec3 p_d, vec2 p_so, vec2 p_sd, float p_a, float p_b, out float r_t) {
-    const uint lod = p_t.tile_table.data[p_tile].lod;
-    const uint level = lod == TERRAIN_LOD_NONE ? TERRAIN_COARSE_LEVEL : lod;
-    const vec2 tile_origin = vec2(p_tile_xy) * TERRAIN_TRACE_TILE;
+bool terrain_trace_tile(TerrainBuffer p_t, uint p_tile, vec2 p_cell, vec3 p_o, vec3 p_d, vec2 p_so, vec2 p_sd, float p_a, float p_b, out float r_t) {
+    const TerrainTile entry = p_t.tile_table.data[p_tile];
+    const uint level = terrain_tile_level(entry);
+    const vec2 tile_origin = p_cell * TERRAIN_TRACE_TILE;
     const vec2 lo = p_so - tile_origin;
-    const uint leaf_base = p_t.tiles_x * p_t.tiles_y + p_tile * TERRAIN_TRACE_LEAVES * TERRAIN_TRACE_LEAVES;
+    const uint leaf_base = TERRAIN_GRID_CELLS + p_t.tile_count + p_tile * TERRAIN_TRACE_LEAVES * TERRAIN_TRACE_LEAVES;
     float t = p_a;
     for (uint guard = 0u; guard < 2u * TERRAIN_TRACE_LEAVES + 2u && t < p_b; guard++) {
         const vec2 s = lo + p_sd * mix(t, p_b, 1e-4);
         const vec2 cell = clamp(floor(s / TERRAIN_TRACE_LEAF), vec2(0.0), vec2(float(TERRAIN_TRACE_LEAVES - 1u)));
         const float exit = max(min(p_b, terrain_trace_exit(lo, p_sd, cell, TERRAIN_TRACE_LEAF)), t);
         const uint node = leaf_base + uint(cell.y) * TERRAIN_TRACE_LEAVES + uint(cell.x);
-        if (terrain_trace_overlap(p_o, p_d, t, exit, terrain_trace_range(p_t, node))) {
+        if (terrain_trace_overlap(p_o, p_d, t, exit, terrain_trace_range(p_t, entry.base, node))) {
             if (terrain_trace_leaf(p_t, p_tile, level, p_o, p_d, p_so, p_sd, t, exit, r_t)) return true;
         }
         if (exit >= p_b) break;
@@ -85,34 +84,43 @@ bool terrain_trace_tile(TerrainBuffer p_t, uint p_tile, uvec2 p_tile_xy, vec3 p_
 bool terrain_trace(TerrainBuffer p_t, vec3 p_o, vec3 p_d, float p_tmax, out float r_t) {
     r_t = p_tmax;
     if (p_t.height_scale <= 0.0) return false;
-    const vec3 origin = p_t.origin_spacing.xyz;
-    const float spacing = p_t.origin_spacing.w;
-    const vec2 extent = vec2(p_t.samples_x - 1u, p_t.samples_y - 1u);
-    const vec3 box_lo = vec3(origin.x, origin.y + p_t.height_min, origin.z);
-    const vec3 box_hi = vec3(origin.x + extent.x * spacing, origin.y + p_t.height_min + 65535.0 * p_t.height_scale, origin.z + extent.y * spacing);
+    const float plane = p_d.y < 0.0 && p_o.y >= p_t.ground ? (p_t.ground - p_o.y) / p_d.y : TERRAIN_TRACE_FAR;
+    const float extent = float(TERRAIN_GRID_HALF) * TERRAIN_TRACE_TILE;
     const vec3 inv = 1.0 / p_d;
-    const vec3 ta = (box_lo - p_o) * inv;
-    const vec3 tb = (box_hi - p_o) * inv;
+    const vec3 ta = (vec3(-extent, p_t.height_lo - TERRAIN_TRACE_PAD, -extent) - p_o) * inv;
+    const vec3 tb = (vec3(extent, p_t.height_hi + TERRAIN_TRACE_PAD, extent) - p_o) * inv;
     const vec3 tn = min(ta, tb);
     const vec3 tf = max(ta, tb);
-    const float t0 = max(max(tn.x, max(tn.y, tn.z)), 0.0);
-    const float t1 = min(min(tf.x, min(tf.y, tf.z)), p_tmax);
-    if (t0 > t1) return false;
+    const float slab1 = min(tf.y, p_tmax);
+    if (max(tn.y, 0.0) > slab1) return false;
+    const float grid0 = max(max(tn.x, tn.z), 0.0);
+    const float grid1 = min(tf.x, tf.z);
+    if (p_t.tile_count == 0u || grid0 > grid1 || plane < grid0) {
+        r_t = min(plane, p_tmax);
+        return plane <= p_tmax;
+    }
 
-    const vec2 so = (p_o.xz - origin.xz) / spacing;
-    const vec2 sd = p_d.xz / spacing;
-    const vec2 tiles = vec2(p_t.tiles_x, p_t.tiles_y);
-    float t = t0;
-    for (uint guard = 0u; guard < p_t.tiles_x + p_t.tiles_y + 2u && t < t1; guard++) {
-        const vec2 s = so + sd * mix(t, t1, 1e-4);
-        const vec2 cell = clamp(floor(s / TERRAIN_TRACE_TILE), vec2(0.0), tiles - 1.0);
-        const float exit = max(min(t1, terrain_trace_exit(so, sd, cell, TERRAIN_TRACE_TILE)), t);
-        const uint tile = uint(cell.y) * p_t.tiles_x + uint(cell.x);
-        if (terrain_trace_overlap(p_o, p_d, t, exit, terrain_trace_range(p_t, tile))) {
-            if (terrain_trace_tile(p_t, tile, uvec2(cell), p_o, p_d, so, sd, t, exit, r_t)) return true;
+    const float t1 = min(slab1, grid1);
+    float t = max(tn.y, grid0);
+    for (uint guard = 0u; guard < 2u * uint(TERRAIN_GRID_TILES) + 2u && t < t1; guard++) {
+        const vec2 s = p_o.xz + p_d.xz * mix(t, t1, 1e-4);
+        const vec2 cell = clamp(floor(s / TERRAIN_TRACE_TILE), vec2(-float(TERRAIN_GRID_HALF)), vec2(float(TERRAIN_GRID_HALF) - 1.0));
+        const float exit = max(min(t1, terrain_trace_exit(p_o.xz, p_d.xz, cell, TERRAIN_TRACE_TILE)), t);
+        const uint tile = terrain_cell_tile(p_t, ivec2(cell));
+        if (tile == TERRAIN_NO_TILE) {
+            if (plane <= exit) {
+                r_t = max(plane, t);
+                return true;
+            }
+        } else if (terrain_trace_overlap(p_o, p_d, t, exit, terrain_trace_range(p_t, p_t.tile_table.data[tile].base, TERRAIN_GRID_CELLS + tile))) {
+            if (terrain_trace_tile(p_t, tile, cell, p_o, p_d, p_o.xz, p_d.xz, t, exit, r_t)) return true;
         }
         if (exit >= t1) break;
         t = exit;
+    }
+    if (grid1 < slab1 && plane <= p_tmax) {
+        r_t = max(plane, grid1);
+        return true;
     }
     r_t = p_tmax;
     return false;

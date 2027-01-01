@@ -19,6 +19,11 @@ struct TerrainCache
     static constexpr uint32_t SMALL_SLOT_SAMPLES = terrain_lod_samples(1) * terrain_lod_samples(1);
     static constexpr uint32_t FINE_SLOT_WORDS = (FINE_SLOT_SAMPLES + 1) / 2;
     static constexpr uint32_t SMALL_SLOT_WORDS = (SMALL_SLOT_SAMPLES + 1) / 2;
+    static constexpr uint32_t COARSE_SLOT_SAMPLES = terrain_coarse_samples();
+    static constexpr uint32_t COARSE_SLOT_WORDS = COARSE_SLOT_SAMPLES / 2;
+    static constexpr uint32_t COARSE_UPLOAD_TILES = 512;
+    static constexpr int32_t GROUND_EXTENT = 32768;
+    static constexpr float FLAT_PATCH_PAD = 0.05f;
     static constexpr uint32_t STREAMED_LODS = TERRAIN_COARSE_LEVEL;
     static constexpr uint32_t MAX_INFLIGHT = 8;
     static constexpr VkDeviceSize UPLOAD_BUDGET = 8u * 1024 * 1024;
@@ -62,9 +67,10 @@ struct TerrainCache
     Guid _requested;
     TerrainSource source;
     std::vector<Tile> tiles;
-    vec3 origin = vec3(0.0f);
     float ranges[TERRAIN_LEVELS] = {};
-    bool coarse_pending = true;
+    uint32_t coarse_next = 0;
+    float ground = 0.0f;
+    std::vector<uint8_t> occupied[TERRAIN_LEVELS];
     std::vector<uint32_t> free_fine;
     std::vector<uint32_t> free_small;
     std::vector<Retired> retired;
@@ -93,7 +99,6 @@ struct TerrainCache
 
     drivers::DeviceDriverVulkan::Buffer heights;
     VkDeviceSize grads_words = 0;
-    std::vector<uint32_t> coarse_grads;
     drivers::DeviceDriverVulkan::Buffer bounds;
     std::vector<drivers::DeviceDriverVulkan::Buffer> staging;
     std::vector<drivers::DeviceDriverVulkan::Buffer> patch_buffers;
@@ -108,14 +113,18 @@ struct TerrainCache
 
     void register_path(Guid p_guid, const std::filesystem::path& p_path);
 
-    void update(Guid p_terrain, const CameraUniform& p_camera, uint64_t p_frame_number, uint32_t p_slot);
+    void update(Guid p_terrain, bool p_enabled, float p_ground, const CameraUniform& p_camera, uint64_t p_frame_number, uint32_t p_slot);
     bool active() const { return frame_active && patch_count > 0; }
-    bool loaded() const { return source.valid(); }
+    bool coarse_ready() const { return coarse_next >= source.tile_count(); }
 
     void _compute_ranges();
     void _activate(Guid p_terrain);
     void _deactivate();
     void _upload_bounds();
+    void _upload_coarse();
+    void _update_ground(float p_ground);
+    void _build_occupancy();
+    bool _occupied(uint32_t p_level, int32_t p_x, int32_t p_z) const;
     void _plan_streaming(const vec3& p_camera);
     void _receive(uint64_t p_frame_number);
     bool _alloc_slot(uint32_t p_lod, uint64_t p_frame_number, uint32_t& r_slot);
@@ -123,9 +132,9 @@ struct TerrainCache
     bool _stage(const void* p_data, VkDeviceSize p_bytes, VkDeviceSize p_dst);
     static void _build_grads(const uint16_t* p_heights, uint32_t p_w, uint32_t p_h, uint32_t* r_grads);
     void _select(const vec3& p_camera);
-    bool _select_node(const vec3& p_camera, uint32_t p_tile, uint32_t p_level, uint32_t p_i, uint32_t p_j, bool p_root);
-    void _emit(uint32_t p_tile, uint32_t p_level, uint32_t p_i, uint32_t p_j, uint32_t p_quarter, float p_height_lo, float p_height_hi);
-    void _node_box(uint32_t p_tile, uint32_t p_level, uint32_t p_i, uint32_t p_j, vec3& r_min, vec3& r_max) const;
+    bool _select_node(const vec3& p_camera, uint32_t p_tile, uint32_t p_level, int32_t p_x, int32_t p_z, bool p_root);
+    void _emit(uint32_t p_tile, uint32_t p_level, int32_t p_x, int32_t p_z, uint32_t p_quarter, float p_height_lo, float p_height_hi);
+    void _node_box(uint32_t p_tile, uint32_t p_level, int32_t p_x, int32_t p_z, vec3& r_min, vec3& r_max) const;
     VkDeviceSize _slot_word(uint32_t p_slot) const;
 };
 

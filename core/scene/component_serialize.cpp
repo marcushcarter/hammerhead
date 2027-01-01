@@ -103,11 +103,10 @@ void serialize(Archive& a, PhysicsSettings& r_c)
 
 void serialize(Archive& a, TerrainSettings& r_c)
 {
-    a.field("spacing", r_c.spacing);
+    a.field("enabled", r_c.enabled);
+    a.field("base_height", r_c.ground_height);
     a.field("height_min", r_c.height_min);
     a.field("height_max", r_c.height_max);
-    a.field("size", r_c.size);
-    a.field("base_height", r_c.base_height);
 }
 
 

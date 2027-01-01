@@ -5,20 +5,22 @@
 #include <string>
 #include <vector>
 #include <type_traits>
+#include <cmath>
 #include <cstdint>
 
 namespace hh {
 
-static constexpr uint32_t TERRAIN_FORMAT_VERSION = 1;
+static constexpr uint32_t TERRAIN_FORMAT_VERSION = 2;
 static constexpr uint32_t TERRAIN_BASE_FORMAT_VERSION = 1;
 static constexpr uint32_t TERRAIN_TILE_QUADS = 256;
 static constexpr uint32_t TERRAIN_APRON = 1;
 static constexpr uint32_t TERRAIN_LOD_COUNT = 6;
-static constexpr uint32_t TERRAIN_COARSE_STEP = 16;
+static constexpr uint32_t TERRAIN_COARSE_LOD = 4;
 static constexpr uint32_t TERRAIN_PAGE_ALIGN = 4096;
-static constexpr float TERRAIN_DEFAULT_SPACING = 1.0f;
-static constexpr float TERRAIN_DEFAULT_HEIGHT_MIN = 0.0f;
-static constexpr float TERRAIN_DEFAULT_HEIGHT_MAX = 512.0f;
+static constexpr int32_t TERRAIN_GRID_TILES = 128;
+static constexpr int32_t TERRAIN_GRID_HALF = TERRAIN_GRID_TILES / 2;
+static constexpr uint32_t TERRAIN_MAX_TILES = 4096;
+static constexpr float TERRAIN_HEIGHT_STEP = 1.0f / 128.0f;
 
 constexpr uint32_t terrain_lod_quads(uint32_t p_lod) { return TERRAIN_TILE_QUADS >> p_lod; }
 constexpr uint32_t terrain_lod_samples(uint32_t p_lod) { return terrain_lod_quads(p_lod) + 1 + 2 * TERRAIN_APRON; }
@@ -29,24 +31,21 @@ constexpr uint32_t terrain_bounds_nodes()
     return n;
 }
 
+constexpr uint32_t terrain_coarse_samples() { return (terrain_lod_samples(TERRAIN_COARSE_LOD) * terrain_lod_samples(TERRAIN_COARSE_LOD) + 1) / 2 * 2; }
+constexpr bool terrain_cell_valid(int32_t p_x, int32_t p_z) { return p_x >= -TERRAIN_GRID_HALF && p_x < TERRAIN_GRID_HALF && p_z >= -TERRAIN_GRID_HALF && p_z < TERRAIN_GRID_HALF; }
+constexpr uint32_t terrain_cell_index(int32_t p_x, int32_t p_z) { return (uint32_t)((p_z + TERRAIN_GRID_HALF) * TERRAIN_GRID_TILES + p_x + TERRAIN_GRID_HALF); }
+inline int32_t terrain_height_steps(float p_height) { return (int32_t)std::lround(p_height / TERRAIN_HEIGHT_STEP); }
+
 struct TerrainPayloadHeader
 {
     uint32_t format_version;
     uint32_t tile_quads;
     uint32_t apron;
     uint32_t lod_count;
-    uint32_t tiles_x;
-    uint32_t tiles_y;
-    uint32_t samples_x;
-    uint32_t samples_y;
-    float spacing;
-    float height_min;
-    float height_max;
-    uint32_t layer_count;
-    uint32_t coarse_step;
-    uint32_t coarse_w;
-    uint32_t coarse_h;
+    uint32_t tile_count;
+    uint32_t coarse_lod;
     uint32_t bounds_nodes;
+    float height_step;
     uint64_t bounds_offset;
     uint64_t bounds_size;
     uint64_t coarse_offset;
@@ -54,16 +53,16 @@ struct TerrainPayloadHeader
     uint64_t directory_offset;
     uint64_t directory_size;
 };
-static_assert(sizeof(TerrainPayloadHeader) == 112, "TerrainPayloadHeader layout changed");
+static_assert(sizeof(TerrainPayloadHeader) == 80, "TerrainPayloadHeader layout changed");
 static_assert(std::is_trivially_copyable_v<TerrainPayloadHeader>, "must be blittable");
 
 struct TerrainTileEntry
 {
     uint64_t offset;
+    int32_t x;
+    int32_t z;
+    int32_t base;
     uint32_t height_size;
-    uint32_t weights_size;
-    uint32_t holes_size;
-    uint32_t _pad;
 };
 static_assert(sizeof(TerrainTileEntry) == 24, "TerrainTileEntry layout changed");
 static_assert(std::is_trivially_copyable_v<TerrainTileEntry>, "must be blittable");

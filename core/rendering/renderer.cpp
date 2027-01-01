@@ -516,7 +516,7 @@ void Renderer::_terrain_update(RenderView& r_view, const Scene& p_world)
         return;
     }
     const CpuScope scope("Terrain");
-    resources.terrain.update(p_world.guid, r_view.frame.camera, frame_number, current_frame);
+    resources.terrain.update(p_world.guid, p_world.terrain.enabled, p_world.terrain.ground_height, r_view.frame.camera, frame_number, current_frame);
     resources.terrain.owner = &r_view;
 }
 

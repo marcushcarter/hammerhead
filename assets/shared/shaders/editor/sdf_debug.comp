@@ -66,7 +66,8 @@ vec3 world_view(ivec2 p_coord) {
     float tt;
     if (terrain && terrain_trace(pc.terrain, origin, dir, TERRAIN_FAR, tt)) {
         const vec3 p = origin + dir * tt;
-        return flat_light(SDF_TERRAIN_ALBEDO, terrain_normal(pc.terrain, p));
+        const vec3 n = terrain_normal(pc.terrain, p.xz);
+        return flat_light(terrain_albedo(n), n);
     }
     return SKY;
 }

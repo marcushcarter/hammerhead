@@ -9,9 +9,8 @@
 
 namespace hh {
 
-static constexpr uint32_t MAX_COARSE_SAMPLES = 1025u * 1025u;
-static constexpr uint32_t MAX_TILES = 64u * 64u;
-static constexpr uint32_t COARSE_POOL_WORDS = MAX_COARSE_SAMPLES + 1;
+static constexpr uint32_t COARSE_POOL_WORDS = TERRAIN_MAX_TILES * TerrainCache::COARSE_SLOT_WORDS;
+static constexpr uint32_t GRID_CELLS = (uint32_t)(TERRAIN_GRID_TILES * TERRAIN_GRID_TILES);
 
 static bool _read_range(const std::filesystem::path& p_path, uint64_t p_offset, uint64_t p_bytes, void* r_dst)
 {
@@ -45,7 +44,7 @@ Error TerrainCache::initialize(drivers::DeviceDriverVulkan& r_dd, uint32_t p_fra
     for (uint32_t i = 0; i < frame_count; i++) {
         staging[i] = dd->buffer_create({ .size = UPLOAD_BUDGET, .usage = VK_BUFFER_USAGE_TRANSFER_SRC_BIT, .device_local = false, .host_visible = true, .name = "terrain_staging" });
         patch_buffers[i] = dd->buffer_create({ .size = (VkDeviceSize)TERRAIN_MAX_PATCHES * sizeof(TerrainPatch), .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, .device_local = false, .host_visible = true, .pool = dd->bar_pool(), .name = "terrain_patches" });
-        tile_buffers[i] = dd->buffer_create({ .size = (VkDeviceSize)MAX_TILES * sizeof(TerrainTileGpu), .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, .device_local = false, .host_visible = true, .pool = dd->bar_pool(), .name = "terrain_tiles" });
+        tile_buffers[i] = dd->buffer_create({ .size = (VkDeviceSize)TERRAIN_MAX_TILES * sizeof(TerrainTileGpu), .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, .device_local = false, .host_visible = true, .pool = dd->bar_pool(), .name = "terrain_tiles" });
         uniform_buffers[i] = dd->buffer_create({ .size = sizeof(TerrainUniform), .usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, .device_local = false, .host_visible = true, .pool = dd->bar_pool(), .name = "terrain_uniform" });
         ERR_FAIL_COND_V(!staging[i].buffer || !patch_buffers[i].buffer || !tile_buffers[i].buffer || !uniform_buffers[i].buffer, FAILED);
     }
@@ -108,40 +107,68 @@ void TerrainCache::_activate(Guid p_terrain)
     _deactivate();
     _requested = p_terrain;
     const auto it = paths.find(p_terrain.value);
-    if (it == paths.end()) return;
-    if (source.open(p_terrain, it->second) != Error::OK) {
-        log_write("Terrain: couldn't open '%s'.", it->second.string().c_str());
-        return;
-    }
-    const TerrainPayloadHeader& h = source.header;
-    const uint32_t coarse_words = ((uint32_t)source.coarse.size() + 1) / 2;
-    if ((uint64_t)h.coarse_w * h.coarse_h > MAX_COARSE_SAMPLES || source.tile_count() > MAX_TILES || coarse_words > COARSE_POOL_WORDS) {
-        log_write("Terrain: '%s' is bigger than the streaming limits.", it->second.string().c_str());
+    std::error_code ec;
+    if (it != paths.end() && std::filesystem::exists(it->second, ec) && source.open(p_terrain, it->second) != Error::OK) {
+        log_write("Terrain: couldn't read '%s', showing flat ground. Rebuild the terrain to update it.", it->second.string().c_str());
         source.close();
-        return;
     }
     guid = p_terrain;
     tiles.assign(source.tile_count(), Tile{});
-    origin = source.origin();
-    coarse_pending = true;
-    coarse_grads.clear();
+    coarse_next = 0;
     _compute_ranges();
 
-    tile_table.assign(source.tile_count(), TerrainTileGpu{ 0u, TERRAIN_LOD_NONE });
+    tile_table.resize(source.tile_count());
+    for (uint32_t t = 0; t < source.tile_count(); t++) tile_table[t] = { 0u, TERRAIN_LOD_NONE, source.tile_base(t), terrain_cell_index(source.tiles[t].x, source.tiles[t].z) };
     free_fine.clear();
     free_small.clear();
     for (uint32_t i = TERRAIN_FINE_SLOTS; i-- > 0;) free_fine.push_back(i);
     for (uint32_t i = TERRAIN_SMALL_SLOTS; i-- > 0;) free_small.push_back(TERRAIN_FINE_SLOTS + i);
     retired.clear();
-    height_lo = h.height_min;
-    height_hi = h.height_max;
+    _build_occupancy();
     _upload_bounds();
-    signature = hash_combine(p_terrain.value, ++_activations);
+    _activations++;
+    signature = 0;
+}
+
+void TerrainCache::_update_ground(float p_ground)
+{
+    const float snapped = (float)terrain_height_steps(p_ground) * TERRAIN_HEIGHT_STEP;
+    if (signature != 0 && snapped == ground) return;
+    ground = snapped;
+    height_lo = height_hi = ground;
+    for (uint32_t t = 0; t < source.tile_count(); t++) {
+        float lo, hi;
+        source.node_range(t, 0, 0, 0, lo, hi);
+        height_lo = std::min(height_lo, lo);
+        height_hi = std::max(height_hi, hi);
+    }
+    uint32_t bits;
+    std::memcpy(&bits, &ground, sizeof(bits));
+    signature = hash_combine(hash_combine(guid.value, _activations), bits);
+}
+
+void TerrainCache::_build_occupancy()
+{
+    for (uint32_t l = TERRAIN_COARSE_LEVEL + 1; l < TERRAIN_LEVELS; l++) {
+        const uint32_t shift = l - TERRAIN_COARSE_LEVEL;
+        const uint32_t n = (uint32_t)TERRAIN_GRID_TILES >> shift;
+        occupied[l].assign((size_t)n * n, 0);
+        for (const TerrainTileEntry& tile : source.tiles) occupied[l][(size_t)((uint32_t)(tile.z + TERRAIN_GRID_HALF) >> shift) * n + ((uint32_t)(tile.x + TERRAIN_GRID_HALF) >> shift)] = 1;
+    }
+}
+
+bool TerrainCache::_occupied(uint32_t p_level, int32_t p_x, int32_t p_z) const
+{
+    static constexpr int32_t HALF = TERRAIN_GRID_HALF * (int32_t)TERRAIN_TILE_QUADS;
+    if (p_x < -HALF || p_z < -HALF || p_x >= HALF || p_z >= HALF) return false;
+    const uint32_t size = TERRAIN_PATCH_QUADS << p_level;
+    const uint32_t n = (uint32_t)(2 * HALF) / size;
+    return occupied[p_level][(size_t)((uint32_t)(p_z + HALF) / size) * n + (uint32_t)(p_x + HALF) / size] != 0;
 }
 
 void TerrainCache::_compute_ranges()
 {
-    const float base = (float)TERRAIN_PATCH_QUADS * source.header.spacing * lod_range_scale;
+    const float base = (float)TERRAIN_PATCH_QUADS * lod_range_scale;
     for (uint32_t l = 0; l < TERRAIN_LEVELS; l++) ranges[l] = base * (float)(1u << l);
 }
 
@@ -172,13 +199,14 @@ void TerrainCache::_upload_bounds()
 {
     const uint32_t tiles_n = source.tile_count();
     const uint32_t leaves = 1u << TRACE_LEAF_LEVEL;
-    std::vector<uint32_t> words((size_t)tiles_n * (1 + leaves * leaves));
+    std::vector<uint32_t> words((size_t)GRID_CELLS + (size_t)tiles_n * (1 + leaves * leaves), TERRAIN_LOD_NONE);
     const uint32_t nodes = source.header.bounds_nodes;
     const uint32_t leaf_base = source.bounds_level_base[TRACE_LEAF_LEVEL];
     for (uint32_t t = 0; t < tiles_n; t++) {
         const uint16_t* tile = source.bounds.data() + 2 * (size_t)t * nodes;
-        words[t] = (uint32_t)tile[0] | ((uint32_t)tile[1] << 16);
-        uint32_t* dst = words.data() + tiles_n + (size_t)t * leaves * leaves;
+        words[tile_table[t].cell] = t;
+        words[GRID_CELLS + t] = (uint32_t)tile[0] | ((uint32_t)tile[1] << 16);
+        uint32_t* dst = words.data() + GRID_CELLS + tiles_n + (size_t)t * leaves * leaves;
         for (uint32_t n = 0; n < leaves * leaves; n++) {
             const uint16_t* node = tile + 2 * (leaf_base + n);
             dst[n] = (uint32_t)node[0] | ((uint32_t)node[1] << 16);
@@ -189,6 +217,25 @@ void TerrainCache::_upload_bounds()
     if (!bounds.buffer) return;
     const drivers::DeviceDriverVulkan::BufferUpload up{ &bounds, words.data(), bytes, 0 };
     dd->buffer_upload_batch(&up, 1);
+}
+
+void TerrainCache::_upload_coarse()
+{
+    static constexpr uint32_t ROW = terrain_lod_samples(TERRAIN_COARSE_LOD);
+    std::vector<uint32_t> grads;
+    while (!coarse_ready()) {
+        const uint32_t count = std::min(COARSE_UPLOAD_TILES, source.tile_count() - coarse_next);
+        const VkDeviceSize height_bytes = (VkDeviceSize)count * COARSE_SLOT_SAMPLES * sizeof(uint16_t);
+        const VkDeviceSize grad_bytes = (VkDeviceSize)count * COARSE_SLOT_SAMPLES * sizeof(uint32_t);
+        if (upload_used + height_bytes + grad_bytes > UPLOAD_BUDGET) return;
+        const uint16_t* samples = source.coarse.data() + (size_t)coarse_next * COARSE_SLOT_SAMPLES;
+        grads.assign((size_t)count * COARSE_SLOT_SAMPLES, 0u);
+        for (uint32_t t = 0; t < count; t++) _build_grads(samples + (size_t)t * COARSE_SLOT_SAMPLES, ROW, ROW, grads.data() + (size_t)t * COARSE_SLOT_SAMPLES);
+        const VkDeviceSize word = (VkDeviceSize)coarse_next * COARSE_SLOT_WORDS;
+        _stage(samples, height_bytes, word * sizeof(uint32_t));
+        _stage(grads.data(), grad_bytes, (grads_words + word * 2) * sizeof(uint32_t));
+        coarse_next += count;
+    }
 }
 
 VkDeviceSize TerrainCache::_slot_word(uint32_t p_slot) const
@@ -260,7 +307,8 @@ bool TerrainCache::_alloc_slot(uint32_t p_lod, uint64_t p_frame_number, uint32_t
         _release_slot(v.slot, p_frame_number);
         v.slot = TERRAIN_LOD_NONE;
         v.lod = TERRAIN_LOD_NONE;
-        tile_table[victim] = { 0u, TERRAIN_LOD_NONE };
+        tile_table[victim].word_base = 0u;
+        tile_table[victim].lod = TERRAIN_LOD_NONE;
         return false;
     }
     r_slot = pool.back();
@@ -304,7 +352,8 @@ void TerrainCache::_receive(uint64_t p_frame_number)
         tile.slot = slot;
         tile.lod = r->lod;
         tile.loading = TERRAIN_LOD_NONE;
-        tile_table[r->tile] = { (uint32_t)_slot_word(slot), r->lod };
+        tile_table[r->tile].word_base = (uint32_t)_slot_word(slot);
+        tile_table[r->tile].lod = r->lod;
     }
     ready.resize(kept);
 }
@@ -314,7 +363,7 @@ void TerrainCache::_plan_streaming(const vec3& p_camera)
     _order.clear();
     for (uint32_t t = 0; t < tiles.size(); t++) {
         vec3 lo, hi;
-        _node_box(t, TERRAIN_COARSE_LEVEL, 0, 0, lo, hi);
+        _node_box(t, TERRAIN_COARSE_LEVEL, source.tiles[t].x * (int32_t)TERRAIN_TILE_QUADS, source.tiles[t].z * (int32_t)TERRAIN_TILE_QUADS, lo, hi);
         Tile& tile = tiles[t];
         tile.distance = _box_distance(p_camera, lo, hi);
         tile.desired = TERRAIN_LOD_NONE;
@@ -352,53 +401,72 @@ void TerrainCache::_plan_streaming(const vec3& p_camera)
     }
 }
 
-void TerrainCache::_node_box(uint32_t p_tile, uint32_t p_level, uint32_t p_i, uint32_t p_j, vec3& r_min, vec3& r_max) const
+void TerrainCache::_node_box(uint32_t p_tile, uint32_t p_level, int32_t p_x, int32_t p_z, vec3& r_min, vec3& r_max) const
 {
-    const TerrainPayloadHeader& h = source.header;
     const float size = (float)(TERRAIN_PATCH_QUADS << p_level);
-    const float x0 = (float)((p_tile % h.tiles_x) * TERRAIN_TILE_QUADS) + (float)p_i * size;
-    const float z0 = (float)((p_tile / h.tiles_x) * TERRAIN_TILE_QUADS) + (float)p_j * size;
-    float lo, hi;
-    source.node_range(p_tile, TERRAIN_COARSE_LEVEL - p_level, p_i, p_j, lo, hi);
-    r_min = origin + vec3(x0 * h.spacing, lo, z0 * h.spacing);
-    r_max = origin + vec3((x0 + size) * h.spacing, hi, (z0 + size) * h.spacing);
+    float lo = ground - FLAT_PATCH_PAD;
+    float hi = ground + FLAT_PATCH_PAD;
+    if (p_tile != TERRAIN_LOD_NONE) {
+        const TerrainTileEntry& tile = source.tiles[p_tile];
+        const uint32_t shift = p_level + 4;
+        const uint32_t i = (uint32_t)(p_x - tile.x * (int32_t)TERRAIN_TILE_QUADS) >> shift;
+        const uint32_t j = (uint32_t)(p_z - tile.z * (int32_t)TERRAIN_TILE_QUADS) >> shift;
+        source.node_range(p_tile, TERRAIN_COARSE_LEVEL - p_level, i, j, lo, hi);
+    }
+    r_min = vec3((float)p_x, lo, (float)p_z);
+    r_max = vec3((float)p_x + size, hi, (float)p_z + size);
 }
 
-void TerrainCache::_emit(uint32_t p_tile, uint32_t p_level, uint32_t p_i, uint32_t p_j, uint32_t p_quarter, float p_height_lo, float p_height_hi)
+void TerrainCache::_emit(uint32_t p_tile, uint32_t p_level, int32_t p_x, int32_t p_z, uint32_t p_quarter, float p_height_lo, float p_height_hi)
 {
     if (patch_count >= TERRAIN_MAX_PATCHES) return;
-    const TerrainPayloadHeader& h = source.header;
-    const uint32_t size = TERRAIN_PATCH_QUADS << p_level;
-    patches[patch_count++] = { (p_tile % h.tiles_x) * TERRAIN_TILE_QUADS + p_i * size, (p_tile / h.tiles_x) * TERRAIN_TILE_QUADS + p_j * size, p_tile, p_level | (p_quarter << 4), p_height_lo, p_height_hi };
+    patches[patch_count++] = { p_x, p_z, p_tile, p_level | (p_quarter << 4), p_height_lo, p_height_hi };
 }
 
-bool TerrainCache::_select_node(const vec3& p_camera, uint32_t p_tile, uint32_t p_level, uint32_t p_i, uint32_t p_j, bool p_root)
+bool TerrainCache::_select_node(const vec3& p_camera, uint32_t p_tile, uint32_t p_level, int32_t p_x, int32_t p_z, bool p_root)
 {
     vec3 lo, hi;
-    _node_box(p_tile, p_level, p_i, p_j, lo, hi);
+    _node_box(p_tile, p_level, p_x, p_z, lo, hi);
     const float dist = _box_distance(p_camera, lo, hi);
-    if (!p_root && dist >= ranges[p_level]) return false;
+    const bool split = p_level > TERRAIN_COARSE_LEVEL && _occupied(p_level, p_x, p_z);
+    if (!split && !p_root && dist >= ranges[p_level]) return false;
 
-    const uint32_t lod = tiles[p_tile].lod;
-    const bool can_refine = p_level > 0 && lod != TERRAIN_LOD_NONE && lod <= p_level - 1;
-    if (!can_refine || dist >= ranges[p_level - 1]) {
-        for (uint32_t q = 0; q < 4; q++) _emit(p_tile, p_level, p_i, p_j, q, lo.y, hi.y);
+    bool can_refine = split;
+    if (!split && p_level > 0) {
+        if (p_tile == TERRAIN_LOD_NONE) can_refine = p_level > (tiles.empty() ? TERRAIN_COARSE_LEVEL : 0u);
+        else can_refine = tiles[p_tile].lod != TERRAIN_LOD_NONE && tiles[p_tile].lod <= p_level - 1;
+        can_refine = can_refine && dist < ranges[p_level - 1];
+    }
+    if (!can_refine) {
+        for (uint32_t q = 0; q < 4; q++) _emit(p_tile, p_level, p_x, p_z, q, lo.y, hi.y);
         return true;
     }
+    const int32_t half = (int32_t)(TERRAIN_PATCH_QUADS << (p_level - 1));
     for (uint32_t q = 0; q < 4; q++) {
-        if (!_select_node(p_camera, p_tile, p_level - 1, p_i * 2 + (q & 1), p_j * 2 + (q >> 1), false)) _emit(p_tile, p_level, p_i, p_j, q, lo.y, hi.y);
+        const int32_t x = p_x + (int32_t)(q & 1) * half;
+        const int32_t z = p_z + (int32_t)(q >> 1) * half;
+        uint32_t tile = p_tile;
+        bool root = false;
+        if (p_level - 1 == TERRAIN_COARSE_LEVEL) {
+            tile = source.tile_at(x >> 8, z >> 8);
+            root = tile != TERRAIN_LOD_NONE;
+        }
+        if (!_select_node(p_camera, tile, p_level - 1, x, z, root)) _emit(p_tile, p_level, p_x, p_z, q, lo.y, hi.y);
     }
     return true;
 }
 
 void TerrainCache::_select(const vec3& p_camera)
 {
+    static constexpr int32_t ROOT_SIZE = (int32_t)(TERRAIN_PATCH_QUADS << TERRAIN_ROOT_LEVEL);
     patch_count = 0;
-    if (coarse_pending) return;
-    for (uint32_t t = 0; t < tiles.size(); t++) _select_node(p_camera, t, TERRAIN_COARSE_LEVEL, 0, 0, true);
+    if (!coarse_ready()) return;
+    for (int32_t z = -GROUND_EXTENT; z < GROUND_EXTENT; z += ROOT_SIZE) {
+        for (int32_t x = -GROUND_EXTENT; x < GROUND_EXTENT; x += ROOT_SIZE) _select_node(p_camera, TERRAIN_LOD_NONE, TERRAIN_ROOT_LEVEL, x, z, true);
+    }
 }
 
-void TerrainCache::update(Guid p_terrain, const CameraUniform& p_camera, uint64_t p_frame_number, uint32_t p_slot)
+void TerrainCache::update(Guid p_terrain, bool p_enabled, float p_ground, const CameraUniform& p_camera, uint64_t p_frame_number, uint32_t p_slot)
 {
     frame_active = false;
     uploads.clear();
@@ -406,31 +474,17 @@ void TerrainCache::update(Guid p_terrain, const CameraUniform& p_camera, uint64_
     upload_slot = p_slot;
     patch_count = 0;
     if (!dd) return;
-    if (!p_terrain.valid()) {
-        if (_requested.valid() || source.valid()) {
+    if (!p_terrain.valid() || !p_enabled) {
+        if (_requested.valid() || guid.valid()) {
             _deactivate();
             _requested = {};
         }
         return;
     }
     if (p_terrain != _requested) _activate(p_terrain);
-    if (!source.valid()) return;
-
-    if (coarse_pending) {
-        const VkDeviceSize coarse_bytes = (VkDeviceSize)source.coarse.size() * sizeof(uint16_t);
-        const VkDeviceSize grad_bytes = (VkDeviceSize)source.coarse.size() * sizeof(uint32_t);
-        if (upload_used + ((coarse_bytes + 3) & ~(VkDeviceSize)3) + grad_bytes <= UPLOAD_BUDGET) {
-            if (coarse_grads.size() != source.coarse.size()) {
-                coarse_grads.resize(source.coarse.size());
-                _build_grads(source.coarse.data(), source.header.coarse_w, source.header.coarse_h, coarse_grads.data());
-            }
-            _stage(source.coarse.data(), coarse_bytes, 0);
-            _stage(coarse_grads.data(), grad_bytes, grads_words * sizeof(uint32_t));
-            coarse_grads.clear();
-            coarse_grads.shrink_to_fit();
-            coarse_pending = false;
-        }
-    }
+    if (!bounds.buffer) return;
+    _update_ground(p_ground);
+    _upload_coarse();
 
     const bool replay = freeze && frozen;
     if (!replay) {
@@ -460,13 +514,11 @@ void TerrainCache::update(Guid p_terrain, const CameraUniform& p_camera, uint64_
     }
     if (upload_used) dd->buffer_flush(staging[p_slot], 0, upload_used);
 
-    const TerrainPayloadHeader& h = source.header;
     TerrainUniform& u = _uniform;
     u = {};
-    u.origin_spacing = vec4(origin, h.spacing);
     u.morph_camera = vec4(frozen_camera, 0.0f);
     for (uint32_t l = 0; l < TERRAIN_LEVELS; l++) {
-        if (l == TERRAIN_COARSE_LEVEL) {
+        if (l == TERRAIN_ROOT_LEVEL) {
             u.morph[l] = vec4(FLT_MAX, 0.0f, 0.0f, 0.0f);
             continue;
         }
@@ -474,19 +526,15 @@ void TerrainCache::update(Guid p_terrain, const CameraUniform& p_camera, uint64_
         const float start = prev + (ranges[l] - prev) * MORPH_START;
         u.morph[l] = vec4(start, 1.0f / std::max(ranges[l] - start, 1e-3f), 0.0f, 0.0f);
     }
-    u.height_min = h.height_min;
-    u.height_scale = coarse_pending ? 0.0f : source.height_scale();
-    u.tiles_x = h.tiles_x;
-    u.tiles_y = h.tiles_y;
-    u.samples_x = h.samples_x;
-    u.samples_y = h.samples_y;
-    u.coarse_w = h.coarse_w;
-    u.coarse_h = h.coarse_h;
+    u.ground = ground;
+    u.height_scale = coarse_ready() ? TERRAIN_HEIGHT_STEP : 0.0f;
+    u.height_lo = height_lo;
+    u.height_hi = height_hi;
+    u.tile_count = source.tile_count();
+    u.grads_base = (uint32_t)grads_words;
     u.heights = heights.device_address;
     u.tile_table = tb.device_address;
     u.patches = pb.device_address;
-    u.coarse_base = 0;
-    u.grads_base = (uint32_t)grads_words;
     u.bounds = bounds.device_address;
     dd->buffer_update(ub, &u, sizeof(TerrainUniform));
     dd->buffer_flush(ub, 0, sizeof(TerrainUniform));

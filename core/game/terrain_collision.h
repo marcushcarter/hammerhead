@@ -1,8 +1,10 @@
 #pragma once
 #include <core/terrain/terrain_source.h>
 #include <core/physics/physics_world.h>
+#include <core/scene/scene_settings.h>
 #include <atomic>
 #include <memory>
+#include <unordered_map>
 #include <vector>
 
 namespace hh {
@@ -15,12 +17,14 @@ struct TerrainCollision
     static constexpr float FRICTION = 0.8f;
 
     struct Build {
-        uint32_t tile = 0;
+        uint64_t cell = 0;
         PhysicsHeightField field;
         std::atomic<bool> done{ false };
     };
 
-    struct Tile {
+    struct Cell {
+        int32_t x = 0;
+        int32_t z = 0;
         PhysicsBodyId body;
         bool loading = false;
         float distance = 0.0f;
@@ -28,20 +32,22 @@ struct TerrainCollision
 
     Guid guid;
     std::filesystem::path path;
-    uint32_t revision = 0;
+    TerrainSettings settings;
     TerrainSource source;
+    float ground = 0.0f;
     float lowest = 0.0f;
-    std::vector<Tile> tiles;
+    bool active = false;
+    std::unordered_map<uint64_t, Cell> cells;
     std::vector<std::shared_ptr<Build>> inflight;
-    std::vector<uint32_t> _order;
+    std::vector<uint64_t> _order;
 
-    bool valid() const { return source.valid(); }
-    void update(PhysicsWorld& r_physics, Guid p_terrain, const std::filesystem::path& p_path, uint32_t p_revision, const std::vector<vec3>& p_anchors);
+    bool valid() const { return active; }
+    void update(PhysicsWorld& r_physics, Guid p_terrain, const std::filesystem::path& p_path, const TerrainSettings& p_settings, const std::vector<vec3>& p_anchors);
     void clear(PhysicsWorld& r_physics);
 
-    void _open(Guid p_terrain, const std::filesystem::path& p_path);
+    static uint64_t _key(int32_t p_x, int32_t p_z) { return ((uint64_t)(uint32_t)p_z << 32) | (uint32_t)p_x; }
+    void _open();
     void _stream(PhysicsWorld& r_physics, const std::vector<vec3>& p_anchors);
-    void _tile_box(uint32_t p_tile, vec2& r_min, vec2& r_max) const;
 };
 
 }
